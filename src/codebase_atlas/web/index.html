@@ -56,6 +56,7 @@
           <button class="view-tab active" data-view="impact" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.5"></circle><circle cx="6" cy="19" r="2.5"></circle><circle cx="18" cy="19" r="2.5"></circle><path d="m10.8 7-3.6 9.7M13.2 7l3.6 9.7M8.5 19h7"></path></svg>Symbol impact</button>
           <button class="view-tab" data-view="map" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="6" rx="1"></rect><rect x="14" y="3" width="7" height="6" rx="1"></rect><rect x="9" y="15" width="7" height="6" rx="1"></rect><path d="m10 7 4-1m4 3-5 6"></path></svg>Module map</button>
           <button class="view-tab" data-view="routes" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6v5H4zM14 14h6v5h-6zM10 7.5h3a3 3 0 0 1 3 3V14"></path><path d="m13 12 3 3 3-3"></path></svg>Routes</button>
+          <button class="view-tab" data-view="history" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"></path><path d="M3 3v5h5M12 7v5l3 2"></path></svg>History &amp; blame</button>
           <span class="view-hint" id="view-hint">Select a symbol to trace where it is used</span>
         </div>
 
@@ -70,7 +71,7 @@
               <div class="symbol-heading">
                 <div class="symbol-title-line"><span id="symbol-kind" class="kind-badge">FUNCTION</span><h2 id="symbol-name">—</h2></div>
                 <p id="symbol-qualname" class="qualified-name"></p>
-                <button id="symbol-location" class="location-link" title="Show source location"></button>
+                <div id="symbol-heading-actions" class="symbol-heading-actions"><button id="symbol-location" class="location-link" title="Show source location"></button></div>
               </div>
               <div class="section-heading"><div><h3>Definition</h3><span>Source at declaration</span></div><span id="source-lines" class="line-range"></span></div>
               <div id="source-code" class="source-code" tabindex="0" aria-label="Source code"></div>
@@ -106,6 +107,15 @@
             <nav id="route-list" class="route-list" aria-label="HTTP routes"></nav>
             <section id="route-detail" class="route-detail" aria-live="polite"><div class="route-empty">Select a route to inspect its handler and local callees.</div></section>
           </div>
+        </section>
+        <section id="history-view" class="view-panel history-view" role="tabpanel" hidden aria-live="polite">
+          <div class="history-heading"><div><h2>Git history and blame</h2><p id="history-context">Select a symbol, route, or module to inspect its history.</p></div></div>
+          <div id="history-status" class="history-status">History is loaded for the selected source file.</div>
+          <div class="history-layout">
+            <section class="history-card"><div class="history-card-heading"><h3>Recent commits</h3><span id="history-commit-count" class="count-pill">0</span></div><div id="history-commits" class="history-commits"></div></section>
+            <section class="history-card"><div class="history-card-heading"><h3>Line blame</h3><span id="history-blame-range" class="history-muted"></span></div><div id="history-blame" class="history-blame"></div></section>
+          </div>
+          <section id="commit-detail" class="commit-detail" hidden></section>
         </section>
         <footer class="page-foot"><span>Atlas v<span id="atlas-version">1</span></span><span id="index-note">Symbols and references are indexed from local Python source.</span></footer>
       </main>

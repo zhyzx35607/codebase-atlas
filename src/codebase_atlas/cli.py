@@ -5,11 +5,13 @@ import json
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from . import __version__
 from .architecture import build_graph
 from .architecture.render import render_html as render_diagram_html
 from .architecture.render import render_mermaid, render_svg
+from .history import GitHistory
 from .indexer import index_project, scan
 from .review_risk import analyze
 from .review_risk.render import render_checklist, render_html, render_terminal
@@ -85,6 +87,63 @@ def _parser() -> argparse.ArgumentParser:
         "--markdown", type=Path, help="write a Markdown reviewer checklist"
     )
 
+    history_command = commands.add_parser(
+        "history", help="inspect Git commits, diffs, and line ownership"
+    )
+    history_views = history_command.add_subparsers(dest="history_view", required=True)
+
+    def add_history_options(command: argparse.ArgumentParser) -> None:
+        command.add_argument(
+            "--repo",
+            type=Path,
+            default=Path("."),
+            help="Git working directory (default: .)",
+        )
+        command.add_argument(
+            "--json", action="store_true", help="print machine-readable JSON"
+        )
+
+    file_history = history_views.add_parser(
+        "file", help="show recent commits affecting a file"
+    )
+    file_history.add_argument("path", help="repository-relative file path")
+    file_history.add_argument(
+        "--limit", type=int, default=20, help="maximum commits to show (default: 20)"
+    )
+    add_history_options(file_history)
+
+    symbol_history = history_views.add_parser(
+        "symbol", help="show commits affecting a symbol's lines"
+    )
+    symbol_history.add_argument(
+        "symbol", help="symbol name, qualified name, or index ID"
+    )
+    symbol_history.add_argument(
+        "--atlas", type=Path, help="scan output directory or index.json"
+    )
+    symbol_history.add_argument(
+        "--limit", type=int, default=20, help="maximum commits to show (default: 20)"
+    )
+    add_history_options(symbol_history)
+
+    commit_history = history_views.add_parser(
+        "commit", help="show a commit's changed files and diffs"
+    )
+    commit_history.add_argument("revision", help="commit hash or Git revision")
+    add_history_options(commit_history)
+
+    blame_history = history_views.add_parser(
+        "blame", help="show line ownership for a file"
+    )
+    blame_history.add_argument("path", help="repository-relative file path")
+    blame_history.add_argument(
+        "--line", type=int, required=True, help="first line to blame"
+    )
+    blame_history.add_argument(
+        "--end-line", type=int, help="last line to blame, inclusive"
+    )
+    add_history_options(blame_history)
+
     serve_command = commands.add_parser(
         "serve", help="serve a generated Atlas directory in your browser"
     )
@@ -100,11 +159,113 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+class _AtlasRequestHandler(SimpleHTTPRequestHandler):
+    def __init__(
+        self, *args: object, directory: str, project_root: Path | None, **kwargs: object
+    ) -> None:
+        self.project_root = project_root
+        super().__init__(*args, directory=directory, **kwargs)
+
+    def _json(self, result: dict[str, object]) -> None:
+        payload = json.dumps(result, ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self) -> None:
+        parsed = urlsplit(self.path)
+        if parsed.path not in {"/api/history", "/api/commit"}:
+            super().do_GET()
+            return
+        if self.project_root is None:
+            self._json(
+                {
+                    "available": False,
+                    "reason": "This Atlas index is not connected to a source directory. Re-run `atlas scan`.",
+                }
+            )
+            return
+
+        query = parse_qs(parsed.query)
+        history = GitHistory(self.project_root)
+        if parsed.path == "/api/commit":
+            revision = query.get("hash", [""])[0]
+            self._json(
+                history.commit(revision)
+                if revision
+                else {"available": False, "reason": "A commit hash is required."}
+            )
+            return
+
+        path = query.get("path", [""])[0]
+        if not path:
+            self._json(
+                {
+                    "available": False,
+                    "reason": "A repository-relative file path is required.",
+                    "commits": [],
+                    "blame": [],
+                }
+            )
+            return
+        try:
+            start_value = query.get("start", [None])[0]
+            end_value = query.get("end", [None])[0]
+            start = int(start_value) if start_value else None
+            end = int(end_value) if end_value else None
+            limit = int(query.get("limit", ["20"])[0])
+        except ValueError:
+            self._json(
+                {
+                    "available": False,
+                    "reason": "Line numbers and limit must be integers.",
+                    "commits": [],
+                    "blame": [],
+                }
+            )
+            return
+
+        result = history.file_history(path, start=start, end=end, limit=limit)
+        result["blame"] = []
+        if result.get("available"):
+            if start is None:
+                source = self.project_root / path
+                try:
+                    line_count = len(source.read_bytes().splitlines())
+                except OSError:
+                    line_count = 0
+                blame_start, blame_end = (1, min(line_count, 200))
+            else:
+                blame_start = max(1, start)
+                blame_end = max(blame_start, end if end is not None else blame_start)
+            if blame_end >= blame_start:
+                blame = history.blame(
+                    path, blame_start, min(blame_end, blame_start + 199)
+                )
+                result["blame"] = blame.get("blame", [])
+                if not blame.get("available"):
+                    result["blame_reason"] = blame.get("reason")
+        self._json(result)
+
+
 def _serve(atlas: Path, host: str, port: int) -> None:
     directory = atlas.expanduser().resolve()
     if not directory.is_dir():
         raise ValueError(f"Atlas directory does not exist: {directory}")
-    handler = partial(SimpleHTTPRequestHandler, directory=str(directory))
+    project_root = None
+    try:
+        index = json.loads((directory / "index.json").read_text(encoding="utf-8"))
+        source_root = index.get("source_root")
+        if isinstance(source_root, str):
+            project_root = (directory / source_root).resolve()
+    except (OSError, json.JSONDecodeError):
+        pass
+    handler = partial(
+        _AtlasRequestHandler, directory=str(directory), project_root=project_root
+    )
     server = ThreadingHTTPServer((host, port), handler)
     print(f"Serving {directory} at http://{host}:{server.server_port}", flush=True)
     try:
@@ -134,6 +295,109 @@ def _print_routes(routes: list[dict[str, object]]) -> None:
             print(
                 f"  prefix chain {' + '.join(str(prefix) for prefix in route['prefixes'])}"
             )
+
+
+def _symbol_index(project: Path, atlas: Path | None) -> list[dict[str, object]]:
+    if atlas is None:
+        return index_project(project)["symbols"]
+    index_path = atlas / "index.json" if atlas.is_dir() else atlas
+    index = json.loads(index_path.expanduser().read_text(encoding="utf-8"))
+    symbols = index.get("symbols", [])
+    if not isinstance(symbols, list):
+        raise TypeError(f"No symbols found in Atlas index: {index_path}")
+    return symbols
+
+
+def _history_result(args: argparse.Namespace) -> dict[str, object]:
+    history = GitHistory(args.repo)
+    if args.history_view == "file":
+        return history.file_history(args.path, limit=args.limit)
+    if args.history_view == "blame":
+        return history.blame(args.path, args.line, args.end_line)
+    if args.history_view == "commit":
+        return history.commit(args.revision)
+
+    symbols = _symbol_index(args.repo, args.atlas)
+    matches = [
+        symbol
+        for symbol in symbols
+        if args.symbol
+        in {
+            symbol.get("id"),
+            symbol.get("name"),
+            symbol.get("qualname"),
+            f"{symbol.get('module')}:{symbol.get('qualname')}",
+        }
+    ]
+    if not matches:
+        return {
+            "available": False,
+            "reason": f"No indexed symbol matches '{args.symbol}'.",
+            "commits": [],
+        }
+    if len(matches) > 1:
+        locations = ", ".join(
+            f"{symbol.get('path')}:{symbol.get('lineno')}" for symbol in matches[:8]
+        )
+        return {
+            "available": False,
+            "reason": f"Symbol '{args.symbol}' is ambiguous. Matches: {locations}",
+            "commits": [],
+        }
+    symbol = matches[0]
+    path = str(symbol.get("path", ""))
+    start = int(symbol.get("start_lineno", symbol.get("lineno", 1)))
+    end = int(symbol.get("end_lineno", start))
+    result = history.file_history(path, start=start, end=end, limit=args.limit)
+    result["symbol"] = symbol
+    result["start"] = start
+    result["end"] = end
+    return result
+
+
+def _print_history(result: dict[str, object], view: str) -> None:
+    if not result.get("available"):
+        print(
+            f"History unavailable: {result.get('reason', 'Git history could not be read.')}"
+        )
+        return
+    if view in {"file", "symbol"}:
+        symbol = result.get("symbol")
+        path = (
+            symbol.get("path") if isinstance(symbol, dict) else result.get("path", "")
+        )
+        print(f"History for {path}")
+        commits = result.get("commits", [])
+        if not commits:
+            print("No commits found.")
+        for commit in commits:
+            if not isinstance(commit, dict):
+                continue
+            print(
+                f"{commit.get('short_hash', '')}  {commit.get('date', '')}  {commit.get('author', '')}  {commit.get('subject', '')}"
+            )
+            for path in commit.get("files", []):
+                print(f"  {path}")
+    elif view == "blame":
+        print(f"Blame for {result.get('path', '')}")
+        for item in result.get("blame", []):
+            print(
+                f"{item.get('line')} {item.get('author')} {item.get('short_hash')} {item.get('date')} | {item.get('text')}"
+            )
+    else:
+        commit = result.get("commit", {})
+        print(
+            f"{commit.get('hash', '')}  {commit.get('date', '')}  {commit.get('author', '')}"
+        )
+        print(str(commit.get("subject", "")))
+        for item in commit.get("files", []):
+            print(
+                f"\n{item.get('status', '')} {item.get('path', '')} (+{item.get('additions', 0)} -{item.get('deletions', 0)})"
+            )
+            if item.get("patch"):
+                print(
+                    item["patch"], end="" if str(item["patch"]).endswith("\n") else "\n"
+                )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -188,6 +452,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(routes, indent=2))
             else:
                 _print_routes(routes)
+            return 0
+        if args.command == "history":
+            result = _history_result(args)
+            if args.json:
+                print(json.dumps(result, indent=2, ensure_ascii=False))
+            else:
+                _print_history(result, args.history_view)
             return 0
         if args.command == "review":
             report = analyze(args.repo, args.base, args.head)

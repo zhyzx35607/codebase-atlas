@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import io
 import json
+import os
 import shutil
 import tokenize
 from collections import defaultdict
@@ -966,6 +967,7 @@ def scan(root: str | Path, out: str | Path) -> dict[str, Any]:
     output = Path(out).expanduser().resolve()
     data = index_project(project)
     data["architecture"] = build_graph(data)
+    data["source_root"] = Path(os.path.relpath(project, output)).as_posix()
     output.mkdir(parents=True, exist_ok=True)
     (output / "index.json").write_text(
         json.dumps(data, indent=2) + "\n", encoding="utf-8"

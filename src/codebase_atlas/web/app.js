@@ -1,6 +1,6 @@
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { index: null, filter: 'all', query: '', symbol: null, module: null, route: null, routesQuery: '', view: 'impact', package: '', mapSymbol: null };
+  const state = { index: null, filter: 'all', query: '', symbol: null, module: null, route: null, routesQuery: '', view: 'impact', package: '', mapSymbol: null, historyRequest: 0, commitRequest: 0 };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const el = (tag, className, text) => {
@@ -32,10 +32,12 @@
     byId('impact-view').hidden = view !== 'impact';
     byId('map-view').hidden = view !== 'map';
     byId('routes-view').hidden = view !== 'routes';
+    byId('history-view').hidden = view !== 'history';
     if (view === 'map' && state.index) renderMap();
     byId('view-hint').textContent = view === 'impact'
       ? 'Select a symbol to trace where it is used'
-      : view === 'map' ? 'Filter packages and select a module to explore dependencies' : 'Select an endpoint to inspect its handler';
+      : view === 'map' ? 'Filter packages and select a module to explore dependencies'
+        : view === 'routes' ? 'Select an endpoint to inspect its handler' : 'Inspect commits, diffs, and line ownership';
   }
 
   function resultRecords() {
@@ -117,6 +119,12 @@
     byId('symbol-qualname').textContent = symbol.qualname || symbol.name;
     byId('symbol-location').textContent = symbolLocation(symbol);
     byId('source-lines').textContent = `L${symbol.lineno}–${symbol.end_lineno || symbol.lineno}`;
+    const historyLink = el('button', 'history-link', 'History & blame');
+    historyLink.type = 'button';
+    historyLink.addEventListener('click', () => showHistory(symbol.path, symbol.start_lineno || symbol.lineno, symbol.end_lineno || symbol.lineno, symbol.qualname || symbol.name));
+    byId('symbol-heading-history')?.remove();
+    historyLink.id = 'symbol-heading-history';
+    byId('symbol-heading-actions').append(historyLink);
     renderSource(symbol);
     renderImpact(symbol);
     setView('impact');
@@ -139,6 +147,161 @@
       row.append(el('span', 'code-text', line || ' '));
       root.append(row);
     });
+  }
+
+  function showHistory(path, start, end, label) {
+    state.commitRequest += 1;
+    byId('history-context').textContent = `${label} · ${path}${start ? `:${start}${end && end !== start ? `–${end}` : ''}` : ''}`;
+    byId('history-status').textContent = 'Loading Git history…';
+    byId('history-commit-count').textContent = '…';
+    byId('history-blame-range').textContent = '';
+    byId('history-commits').replaceChildren();
+    byId('history-blame').replaceChildren();
+    byId('commit-detail').hidden = true;
+    setView('history');
+    const requestId = ++state.historyRequest;
+    const params = new URLSearchParams({ path, limit: '20' });
+    if (start) params.set('start', String(start));
+    if (end) params.set('end', String(end));
+    fetch(`/api/history?${params}`, { cache: 'no-store' })
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      })
+      .then((result) => {
+        if (requestId !== state.historyRequest) return;
+        if (!result.available) {
+          showUnavailableHistory(result.reason || 'Git history is unavailable for this directory.');
+          return;
+        }
+        byId('history-status').textContent = result.reason || 'Recent commits and line ownership from this Git repository.';
+        renderHistoryCommits(result.commits || []);
+        renderBlame(result.blame || []);
+      })
+      .catch((error) => {
+        if (requestId !== state.historyRequest) return;
+        showUnavailableHistory(`Could not load Git history (${error.message}).`);
+      });
+  }
+
+  function showUnavailableHistory(message) {
+    byId('history-status').textContent = message;
+    byId('history-commit-count').textContent = '0';
+    byId('history-commits').replaceChildren(el('div', 'history-empty', message));
+    byId('history-blame').replaceChildren(el('div', 'history-empty', 'Line blame is unavailable.'));
+    byId('history-blame-range').textContent = '';
+  }
+
+  function renderHistoryCommits(commits) {
+    const root = byId('history-commits');
+    root.replaceChildren();
+    byId('history-commit-count').textContent = String(commits.length);
+    if (!commits.length) {
+      root.append(el('div', 'history-empty', 'No commits found for this file.'));
+      return;
+    }
+    for (const commit of commits) {
+      const button = el('button', 'history-commit');
+      button.type = 'button';
+      const top = el('span', 'history-commit-top');
+      top.append(el('span', 'commit-hash', commit.short_hash || String(commit.hash || '').slice(0, 8)));
+      top.append(el('span', 'commit-date', commit.date || 'Unknown date'));
+      button.append(top);
+      button.append(el('span', 'history-commit-subject', commit.subject || '(no commit message)'));
+      button.append(el('span', 'history-commit-author', commit.author || 'Unknown author'));
+      const files = Array.isArray(commit.files) ? commit.files : [];
+      if (files.length) button.append(el('span', 'history-commit-files', files.map((file) => typeof file === 'string' ? file : file.path).filter(Boolean).join(' · ')));
+      button.addEventListener('click', () => loadCommit(commit.hash || commit.short_hash));
+      root.append(button);
+    }
+  }
+
+  function renderBlame(lines) {
+    const root = byId('history-blame');
+    root.replaceChildren();
+    byId('history-blame-range').textContent = lines.length ? `${lines[0].line}–${lines[lines.length - 1].line}` : '';
+    if (!lines.length) {
+      root.append(el('div', 'history-empty', 'No blame lines were returned for this selection.'));
+      return;
+    }
+    for (const entry of lines) {
+      const row = el('div', 'blame-line');
+      row.append(el('span', 'blame-number', String(entry.line)));
+      const copy = el('div', 'blame-copy');
+      const meta = el('div', 'blame-meta');
+      const commit = el('button', 'blame-commit', entry.short_hash || String(entry.hash || '').slice(0, 8));
+      commit.type = 'button';
+      commit.addEventListener('click', () => loadCommit(entry.hash || entry.short_hash));
+      meta.append(commit, el('span', 'blame-author', entry.author || 'Unknown author'), el('span', 'blame-date', entry.date || ''));
+      copy.append(meta, el('pre', 'blame-text', entry.text || ''));
+      row.append(copy);
+      root.append(row);
+    }
+  }
+
+  function loadCommit(hash) {
+    if (!hash) return;
+    const detail = byId('commit-detail');
+    detail.hidden = false;
+    detail.replaceChildren(el('div', 'history-empty', 'Loading commit diff…'));
+    detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const requestId = ++state.commitRequest;
+    fetch(`/api/commit?${new URLSearchParams({ hash })}`, { cache: 'no-store' })
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      })
+      .then((result) => {
+        if (requestId !== state.commitRequest) return;
+        if (!result.available) {
+          detail.replaceChildren(el('div', 'history-empty', result.reason || 'Commit details are unavailable.'));
+          return;
+        }
+        renderCommitDetail(result.commit);
+      })
+      .catch((error) => {
+        if (requestId !== state.commitRequest) return;
+        detail.replaceChildren(el('div', 'history-empty', `Could not load commit diff (${error.message}).`));
+      });
+  }
+
+  function renderCommitDetail(commit) {
+    const root = byId('commit-detail');
+    root.replaceChildren();
+    root.hidden = false;
+    const heading = el('div', 'commit-detail-heading');
+    const copy = el('div', 'commit-detail-copy');
+    copy.append(el('h3', '', commit.subject || '(no commit message)'));
+    copy.append(el('p', '', `${commit.short_hash || String(commit.hash || '').slice(0, 8)} · ${commit.author || 'Unknown author'} · ${commit.date || 'Unknown date'}`));
+    heading.append(copy);
+    root.append(heading);
+    const files = Array.isArray(commit.files) ? commit.files : [];
+    if (!files.length) {
+      root.append(el('div', 'history-empty', 'This commit has no file patches available.'));
+      return;
+    }
+    for (const file of files) {
+      const section = el('details', 'diff-file');
+      section.open = true;
+      const summary = el('summary', 'diff-file-summary');
+      summary.append(el('span', 'diff-file-path', file.path || 'Unknown file'));
+      summary.append(el('span', 'diff-file-meta', `${file.status || 'modified'} · +${file.additions ?? 0} −${file.deletions ?? 0}`));
+      section.append(summary);
+      const patch = String(file.patch || '');
+      if (patch) {
+        const pre = el('pre', 'diff-patch');
+        for (const line of patch.split('\n')) {
+          const row = el('span', 'diff-line', line || ' ');
+          if (line.startsWith('+') && !line.startsWith('+++')) row.classList.add('added');
+          if (line.startsWith('-') && !line.startsWith('---')) row.classList.add('removed');
+          pre.append(row);
+        }
+        section.append(pre);
+      } else {
+        section.append(el('p', 'history-empty', 'Diff content is unavailable for this file.'));
+      }
+      root.append(section);
+    }
   }
 
   function makeImpactItem(title, meta, onClick, uncertain = false) {
@@ -312,6 +475,11 @@
     }
     const location = `${route.source_path || 'Unknown source'}:${route.lineno || 1}`;
     if (route.prefixes?.length) root.append(el('p', 'route-prefixes', `Literal prefixes: ${route.prefixes.join(', ')}`));
+
+    const historyButton = el('button', 'history-link route-history-link', 'View file history & blame');
+    historyButton.type = 'button';
+    historyButton.addEventListener('click', () => showHistory(route.source_path, route.lineno || 1, route.lineno || 1, `${route.methods?.join(', ') || 'Route'} ${route.path || route.path_expression || ''}`));
+    root.append(historyButton);
 
     const handler = routeHandler(route);
     const handlerSection = el('section', 'route-section');
@@ -538,6 +706,10 @@
       heading.append(impact);
     }
     container.append(heading);
+    const historyButton = el('button', 'history-link module-history-link', 'View file history & blame');
+    historyButton.type = 'button';
+    historyButton.addEventListener('click', () => showHistory(module.path, null, null, module.name));
+    container.append(historyButton);
     const list = el('div', 'module-symbol-list');
     for (const symbol of symbols) {
       const button = el('button', 'module-symbol' + (symbol === selected ? ' active' : ''), symbol.name + ' · L' + symbol.lineno);

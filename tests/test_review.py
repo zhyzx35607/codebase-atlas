@@ -44,16 +44,33 @@ def test_review_cli_links_changed_symbols_to_call_sites(tmp_path):
     html = tmp_path / "review.html"
     markdown = tmp_path / "checklist.md"
     run = subprocess.run(
-        ["codebase-atlas", "review", "--repo", repo, "--base", "main", "--head", "feature",
-         "--html", html, "--markdown", markdown],
-        check=True, capture_output=True, text=True,
+        [
+            "codebase-atlas",
+            "review",
+            "--repo",
+            repo,
+            "--base",
+            "main",
+            "--head",
+            "feature",
+            "--html",
+            html,
+            "--markdown",
+            markdown,
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
     )
 
     links = ReportLinks()
     links.feed(html.read_text(encoding="utf-8"))
     assert set(links.links.values()) <= links.sections.keys()
     checkout = links.links["changed-files", "checkout"]
-    for name, call_site in (("place_order", "checkout(item_id, quantity)"), ("quote_order", "checkout(item_id, 1)")):
+    for name, call_site in (
+        ("place_order", "checkout(item_id, quantity)"),
+        ("quote_order", "checkout(item_id, 1)"),
+    ):
         target = links.links[checkout, f"sample_shop.api.{name}"]
         assert call_site in "".join(links.sections[target])
     assert "checkout" in run.stdout and "apply_coupon" in run.stdout
@@ -72,26 +89,49 @@ def test_review_follows_package_exports_for_a_decorator_change(tmp_path):
     package = tmp_path / "src" / "shop"
     package.mkdir(parents=True)
     core = package / "_prices.py"
-    core.write_text("from functools import lru_cache\n@lru_cache(8)\ndef price():\n    return 10\n", encoding="utf-8")
-    (package / "__init__.py").write_text("from ._prices import price as quote\n__all__ = ['quote']\n", encoding="utf-8")
-    (package / "api.py").write_text("from shop import quote\ndef cart():\n    return quote() + quote()\n", encoding="utf-8")
+    core.write_text(
+        "from functools import lru_cache\n@lru_cache(8)\ndef price():\n    return 10\n",
+        encoding="utf-8",
+    )
+    (package / "__init__.py").write_text(
+        "from ._prices import price as quote\n__all__ = ['quote']\n", encoding="utf-8"
+    )
+    (package / "api.py").write_text(
+        "from shop import quote\ndef cart():\n    return quote() + quote()\n",
+        encoding="utf-8",
+    )
     subprocess.run(["git", "init", "--quiet", "-b", "main", tmp_path], check=True)
 
     def commit(message):
         subprocess.run(["git", "-C", tmp_path, "add", "."], check=True)
         subprocess.run(
-            ["git", "-C", tmp_path, "-c", "user.name=Fixture", "-c", "user.email=fixture@localhost",
-             "commit", "--quiet", "-m", message], check=True,
+            [
+                "git",
+                "-C",
+                tmp_path,
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@localhost",
+                "commit",
+                "--quiet",
+                "-m",
+                message,
+            ],
+            check=True,
         )
 
     commit("Expose quote")
-    core.write_text(core.read_text(encoding="utf-8").replace("cache(8)", "cache(16)"), encoding="utf-8")
+    core.write_text(
+        core.read_text(encoding="utf-8").replace("cache(8)", "cache(16)"),
+        encoding="utf-8",
+    )
     (tmp_path / "NOTES.md").write_text("Increase the quote cache.\n", encoding="utf-8")
     commit("Increase cache size")
 
     report = analyze(tmp_path, "HEAD^", "HEAD")
     assert {f["path"] for f in report["files"]} == {"src/shop/_prices.py", "NOTES.md"}
-    risk, = report["risks"]
+    (risk,) = report["risks"]
     assert risk["symbol"]["name"] == "price" and risk["symbol"]["change"] == "modified"
     assert "shop.quote" in risk["entry_points"] and risk["missing_tests"]
     assert [c["qualname"] for c in risk["callers"]] == ["cart"]

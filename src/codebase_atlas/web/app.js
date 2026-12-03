@@ -1,6 +1,6 @@
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { index: null, filter: 'all', query: '', symbol: null, module: null, route: null, routesQuery: '', view: 'impact' };
+  const state = { index: null, filter: 'all', query: '', symbol: null, module: null, route: null, routesQuery: '', view: 'impact', package: '', mapSymbol: null };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const el = (tag, className, text) => {
@@ -32,9 +32,10 @@
     byId('impact-view').hidden = view !== 'impact';
     byId('map-view').hidden = view !== 'map';
     byId('routes-view').hidden = view !== 'routes';
+    if (view === 'map' && state.index) renderMap();
     byId('view-hint').textContent = view === 'impact'
       ? 'Select a symbol to trace where it is used'
-      : view === 'map' ? 'Click a module to browse its symbols' : 'Select an endpoint to inspect its handler';
+      : view === 'map' ? 'Filter packages and select a module to explore dependencies' : 'Select an endpoint to inspect its handler';
   }
 
   function resultRecords() {
@@ -122,8 +123,7 @@
     renderResults();
   }
 
-  function renderSource(symbol) {
-    const root = byId('source-code');
+  function renderSource(symbol, root = byId('source-code')) {
     root.replaceChildren();
     if (!symbol.source) {
       root.append(el('div', 'source-empty', 'No source snippet was stored for this symbol.'));
@@ -383,55 +383,111 @@
     return node;
   }
 
+  function architectureGraph() {
+    if (state.index.architecture) return state.index.architecture;
+    const nodes = state.index.modules.map((module) => ({
+      ...module,
+      package: module.path.endsWith('__init__.py') ? module.id : module.id.split('.').slice(0, -1).join('.') || '(root)',
+      symbols: symbolsForModule(module.id),
+    }));
+    const edges = new Map();
+    function addEdge(source, target, kind) {
+      if (!source || !target || source === target) return;
+      const key = JSON.stringify([source, target]);
+      if (!edges.has(key)) edges.set(key, { source, target, kinds: [], count: 0 });
+      const edge = edges.get(key);
+      if (!edge.kinds.includes(kind)) edge.kinds.push(kind);
+      edge.count += 1;
+    }
+    for (const module of state.index.modules) {
+      for (const edge of module.imports || []) {
+        if (edge.resolved) addEdge(module.id, moduleForImport(edge)?.id, 'import');
+      }
+    }
+    const symbols = new Map(state.index.symbols.map((symbol) => [symbol.id, symbol]));
+    for (const reference of state.index.references) {
+      if (!reference.resolved || reference.confidence === 'heuristic') continue;
+      addEdge(symbols.get(reference.from)?.module || moduleForPath(reference.path)?.id, symbols.get(reference.to)?.module, 'reference');
+    }
+    return { nodes, edges: [...edges.values()] };
+  }
+
+  function visibleGraph() {
+    const graph = architectureGraph();
+    const nodes = graph.nodes.filter((node) => !state.package || node.package === state.package || node.package.startsWith(state.package + '.'));
+    const ids = new Set(nodes.map((node) => node.id));
+    return { nodes, edges: graph.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)) };
+  }
+
   function renderMap() {
     const root = byId('module-map');
     root.replaceChildren();
-    const modules = [...state.index.modules].sort((a, b) => String(a.path).localeCompare(String(b.path)));
-    const columns = Math.min(5, Math.max(1, Math.ceil(Math.sqrt(modules.length))));
-    const cellWidth = 204;
-    const cellHeight = 91;
-    const width = Math.max(760, columns * cellWidth + 24);
-    const rows = Math.ceil(modules.length / columns);
-    const height = Math.max(340, rows * cellHeight + 35);
-    const svg = svgElement('svg', { width, height, viewBox: `0 0 ${width} ${height}`, role: 'presentation' });
+    const { nodes, edges } = visibleGraph();
+    const packages = [...new Set(nodes.map((node) => node.package))].sort();
+    const columns = Math.min(3, Math.max(1, packages.length));
     const positions = new Map();
-    modules.forEach((module, index) => {
-      const col = index % columns;
-      const row = Math.floor(index / columns);
-      positions.set(module.id, { x: 15 + col * cellWidth, y: 16 + row * cellHeight });
-    });
-
-    const unresolvedCount = modules.reduce((sum, module) => sum + module.imports.filter((edge) => !edge.resolved).length, 0);
-    for (const module of modules) {
-      const start = positions.get(module.id);
-      for (const edge of module.imports) {
-        const target = moduleForImport(edge);
-        if (target && positions.has(target.id) && target.id !== module.id) {
-          const end = positions.get(target.id);
-          svg.append(svgElement('path', {
-            d: `M ${start.x + 84} ${start.y + 53} C ${start.x + 84} ${start.y + 70}, ${end.x + 84} ${end.y - 12}, ${end.x + 84} ${end.y + 1}`,
-            class: `map-edge${edge.resolved ? '' : ' unresolved'}`,
-          }));
-        } else if (!edge.resolved) {
-          svg.append(svgElement('path', {
-            d: `M ${start.x + 84} ${start.y + 53} v 12`,
-            class: 'map-edge unresolved',
-          }));
-        }
-      }
+    const clusters = [];
+    let rowY = 18;
+    for (let row = 0; row < packages.length; row += columns) {
+      let rowHeight = 0;
+      packages.slice(row, row + columns).forEach((name, col) => {
+        const members = nodes.filter((node) => node.package === name).sort((a, b) => a.id.localeCompare(b.id));
+        const x = 18 + col * 288;
+        const height = 50 + members.length * 76;
+        rowHeight = Math.max(rowHeight, height);
+        clusters.push({ name, x, y: rowY, height });
+        members.forEach((node, index) => positions.set(node.id, { x: x + 14, y: rowY + 38 + index * 76 }));
+      });
+      rowY += rowHeight + 28;
     }
-
-    for (const module of modules) {
+    const width = Math.max(760, columns * 288 + 10);
+    const height = Math.max(340, rowY);
+    const svg = svgElement('svg', { xmlns: SVG_NS, width, height, viewBox: '0 0 ' + width + ' ' + height, 'aria-label': 'Package architecture diagram' });
+    const defs = svgElement('defs');
+    const marker = svgElement('marker', { id: 'map-arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' });
+    marker.append(svgElement('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: 'context-stroke' }));
+    defs.append(marker);
+    svg.append(defs);
+    for (const cluster of clusters) {
+      svg.append(svgElement('rect', { class: 'map-cluster', x: cluster.x, y: cluster.y, width: 270, height: cluster.height, rx: 10 }));
+      const label = svgElement('text', { class: 'map-cluster-name', x: cluster.x + 14, y: cluster.y + 23 });
+      label.textContent = cluster.name;
+      svg.append(label);
+    }
+    const selectedVisible = nodes.some((node) => node.id === state.module);
+    const related = new Set([state.module]);
+    for (const edge of edges) {
+      if (edge.source === state.module) related.add(edge.target);
+      if (edge.target === state.module) related.add(edge.source);
+    }
+    for (const edge of edges) {
+      const start = positions.get(edge.source);
+      const end = positions.get(edge.target);
+      const outgoing = edge.source === state.module;
+      const incoming = edge.target === state.module;
+      const sx = start.x + (end.x >= start.x ? 240 : 0);
+      const ex = end.x + (end.x > start.x ? 0 : 240);
+      const bend = start.x === end.x ? sx + 29 : (sx + ex) / 2;
+      const d = 'M ' + sx + ' ' + (start.y + 28) + ' C ' + bend + ' ' + (start.y + 28) + ', ' + bend + ' ' + (end.y + 28) + ', ' + ex + ' ' + (end.y + 28);
+      const path = svgElement('path', { d, class: 'map-edge' + (outgoing ? ' outgoing' : incoming ? ' incoming' : selectedVisible ? ' dimmed' : ''), 'marker-end': 'url(#map-arrow)', 'data-source': edge.source, 'data-target': edge.target, fill: 'none' });
+      const title = svgElement('title');
+      title.textContent = edge.source + ' → ' + edge.target + ' (' + edge.kinds.join(', ') + ', ' + edge.count + ')';
+      path.append(title);
+      svg.append(path);
+    }
+    for (const module of nodes) {
       const point = positions.get(module.id);
-      const group = svgElement('g', { class: `map-node${state.module === module.id ? ' selected' : ''}`, transform: `translate(${point.x},${point.y})`, tabindex: '0', role: 'button', 'aria-label': `Open module ${module.name}` });
-      group.append(svgElement('rect', { width: 168, height: 53, rx: 7 }));
-      group.append(svgElement('circle', { class: 'map-node-dot', cx: 12, cy: 15, r: 3 }));
-      const name = svgElement('text', { class: 'map-node-name', x: 21, y: 18 });
-      name.textContent = String(module.name || module.id).slice(0, 23) + (String(module.name || module.id).length > 23 ? '…' : '');
+      const group = svgElement('g', { class: 'map-node' + (state.module === module.id ? ' selected' : '') + (selectedVisible && !related.has(module.id) ? ' dimmed' : ''), transform: 'translate(' + point.x + ',' + point.y + ')', tabindex: '0', role: 'button', 'aria-label': 'Open source for ' + module.name, 'data-module': module.id });
+      group.append(svgElement('rect', { width: 240, height: 56, rx: 7 }));
+      group.append(svgElement('circle', { class: 'map-node-dot', cx: 12, cy: 17, r: 3 }));
+      const title = svgElement('title');
+      title.textContent = module.id + ' · ' + module.path;
+      group.append(title);
+      const name = svgElement('text', { class: 'map-node-name', x: 21, y: 20 });
+      name.textContent = String(module.name || module.id).slice(0, 31) + (String(module.name || module.id).length > 31 ? '…' : '');
       group.append(name);
-      const symbolCount = symbolsForModule(module.id).length;
-      const meta = svgElement('text', { class: 'map-node-meta', x: 11, y: 39 });
-      meta.textContent = `${symbolCount} symbols · ${module.imports.length} imports`;
+      const meta = svgElement('text', { class: 'map-node-meta', x: 11, y: 41 });
+      meta.textContent = module.symbols.length + ' symbols · ' + edges.filter((edge) => edge.source === module.id).length + ' dependencies';
       group.append(meta);
       const activate = () => selectModule(module);
       group.addEventListener('click', activate);
@@ -443,47 +499,95 @@
       });
       svg.append(group);
     }
-    if (!modules.length) {
+    if (!nodes.length) {
       const message = svgElement('text', { x: 20, y: 36, fill: '#718294', 'font-size': '12' });
-      message.textContent = 'No Python modules in this index.';
+      message.textContent = 'No Python modules in this package.';
       svg.append(message);
     }
     root.append(svg);
-    byId('map-summary').textContent = `${modules.length} modules · ${modules.reduce((sum, module) => sum + module.imports.filter((edge) => edge.resolved).length, 0)} resolved imports · ${unresolvedCount} unresolved imports`;
+    byId('map-summary').textContent = nodes.length + ' modules · ' + packages.length + ' packages · ' + edges.length + ' dependencies';
     renderModuleSelection();
   }
 
   function selectModule(module) {
     state.module = module.id;
+    state.mapSymbol = null;
     renderMap();
     renderResults();
   }
 
   function renderModuleSelection() {
     const container = byId('module-selection');
-    if (!container) return;
     container.replaceChildren();
-    const module = moduleById(state.module);
+    const module = visibleGraph().nodes.find((node) => node.id === state.module);
     if (!module) {
-      container.append(el('div', 'module-prompt', 'Select a module node to browse its symbols.'));
+      container.append(el('div', 'module-prompt', 'Select a module node to read source and highlight dependencies.'));
       return;
     }
+    const symbols = [...module.symbols].sort((a, b) => a.lineno - b.lineno);
+    const selected = symbols.find((symbol) => symbol.id === state.mapSymbol) || symbols[0];
     const heading = el('div', 'module-selection-heading');
     const title = el('div', 'module-selection-copy');
-    title.append(el('strong', '', module.name));
-    title.append(el('span', '', module.path));
+    title.append(el('strong', '', selected ? module.name + ' · ' + (selected.qualname || selected.name) : module.name));
+    title.append(el('span', 'map-source-location', module.path + ':' + (selected?.lineno || 1)));
     heading.append(title);
-    heading.append(el('span', 'module-selection-count', `${symbolsForModule(module.id).length} symbols`));
+    if (selected) {
+      const impact = el('button', 'module-symbol', 'Explore symbol impact ↗');
+      impact.type = 'button';
+      impact.addEventListener('click', () => selectSymbol(selected));
+      heading.append(impact);
+    }
     container.append(heading);
     const list = el('div', 'module-symbol-list');
-    for (const symbol of symbolsForModule(module.id).slice(0, 50)) {
-      const button = el('button', 'module-symbol', `${symbol.name}  ·  ${symbol.kind}`);
+    for (const symbol of symbols) {
+      const button = el('button', 'module-symbol' + (symbol === selected ? ' active' : ''), symbol.name + ' · L' + symbol.lineno);
       button.type = 'button';
-      button.addEventListener('click', () => selectSymbol(symbol));
+      button.dataset.symbol = symbol.id;
+      button.addEventListener('click', () => {
+        state.mapSymbol = symbol.id;
+        renderModuleSelection();
+      });
       list.append(button);
     }
-    if (!list.childElementCount) list.append(el('span', 'module-prompt', 'This module has no indexed symbols.'));
     container.append(list);
+    const source = el('div', 'source-code map-source-code');
+    source.id = 'map-source-code';
+    source.tabIndex = 0;
+    source.setAttribute('aria-label', 'Selected module source');
+    renderSource(selected || { source: module.source, lineno: 1 }, source);
+    container.append(source);
+  }
+
+  function downloadMap(contents, extension, type) {
+    const url = URL.createObjectURL(new Blob([contents], { type }));
+    const link = el('a');
+    link.href = url;
+    link.download = 'architecture.' + extension;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportMermaid() {
+    const { nodes, edges } = visibleGraph();
+    const ids = new Map(nodes.map((node, index) => [node.id, 'm' + index]));
+    const label = (text) => String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const lines = ['flowchart LR'];
+    const packages = [...new Set(nodes.map((node) => node.package))].sort();
+    packages.forEach((name, index) => {
+      lines.push('  subgraph p' + index + '["' + label(name) + '"]');
+      nodes.filter((node) => node.package === name).forEach((node) => lines.push('    ' + ids.get(node.id) + '["' + label(node.id) + '"]'));
+      lines.push('  end');
+    });
+    edges.forEach((edge) => lines.push('  ' + ids.get(edge.source) + ' --> ' + ids.get(edge.target)));
+    downloadMap(lines.join(String.fromCharCode(10)) + String.fromCharCode(10), 'mmd', 'text/plain');
+  }
+
+  function exportSvg() {
+    const svg = byId('module-map').querySelector('svg').cloneNode(true);
+    const style = svgElement('style');
+    style.textContent = '.map-cluster{fill:#f0f5f8;stroke:#dbe4e9}.map-cluster-name{font:600 12px sans-serif;fill:#526b7c}.map-node rect{fill:#fff;stroke:#a6bcc9}.map-node-name{font:600 10px sans-serif;fill:#263c4c}.map-node-meta{font:9px monospace;fill:#718294}.map-node-dot{fill:#49a99d}.map-node.selected rect{fill:#edf8f6;stroke:#247b71;stroke-width:2}.map-edge{stroke:#789eaa;stroke-width:1.3;fill:none}.map-edge.outgoing{stroke:#13877b;stroke-width:2.5}.map-edge.incoming{stroke:#7853ba;stroke-width:2.5}.dimmed{opacity:.22}';
+    svg.prepend(style);
+    downloadMap(new XMLSerializer().serializeToString(svg), 'svg', 'image/svg+xml');
   }
 
   function initialize(index) {
@@ -503,6 +607,16 @@
     byId('atlas-version').textContent = index.version || '1';
     byId('index-status').textContent = 'Index ready';
     byId('index-note').textContent = `${state.index.references.filter((reference) => !reference.resolved || reference.confidence === 'heuristic').length.toLocaleString()} unresolved or heuristic references are marked in the index.`;
+    const packages = new Set();
+    architectureGraph().nodes.forEach((node) => {
+      const parts = node.package.split('.');
+      parts.forEach((_, index) => packages.add(parts.slice(0, index + 1).join('.')));
+    });
+    [...packages].sort().forEach((name) => {
+      const option = el('option', '', name);
+      option.value = name;
+      byId('map-package').append(option);
+    });
     renderResults();
     renderMap();
     renderRoutes();
@@ -522,6 +636,13 @@
     state.query = event.target.value;
     renderResults();
   });
+  byId('map-package').addEventListener('change', (event) => {
+    state.package = event.target.value;
+    if (!visibleGraph().nodes.some((node) => node.id === state.module)) state.module = null;
+    renderMap();
+  });
+  byId('map-export-mermaid').addEventListener('click', exportMermaid);
+  byId('map-export-svg').addEventListener('click', exportSvg);
   byId('routes-search').addEventListener('input', (event) => {
     state.routesQuery = event.target.value;
     renderRoutes();

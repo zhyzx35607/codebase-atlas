@@ -2,7 +2,6 @@ from flask import Blueprint, Flask, jsonify
 
 from .catalog import lookup_item
 
-
 items = Blueprint("items", __name__)
 
 

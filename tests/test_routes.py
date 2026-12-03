@@ -54,29 +54,49 @@ class RouteIndexTest(unittest.TestCase):
             scan(project, output)
             serialized = json.loads((output / "index.json").read_text(encoding="utf-8"))
 
-        fastapi_route = next(route for route in index["routes"] if route["handler_name"] == "list_items")
+        fastapi_route = next(
+            route for route in index["routes"] if route["handler_name"] == "list_items"
+        )
         self.assertEqual(fastapi_route["framework"], "fastapi")
         self.assertEqual(fastapi_route["methods"], ["GET", "POST"])
         self.assertEqual(fastapi_route["path"], "/v1/api/items")
         self.assertEqual(fastapi_route["prefixes"], ["/v1", "/api"])
-        self.assertIn(fastapi_route["handler"], {symbol["id"] for symbol in index["symbols"]})
+        self.assertIn(
+            fastapi_route["handler"], {symbol["id"] for symbol in index["symbols"]}
+        )
 
-        imported_router = next(route for route in index["routes"] if route["handler_name"] == "imported_router_items")
+        imported_router = next(
+            route
+            for route in index["routes"]
+            if route["handler_name"] == "imported_router_items"
+        )
         self.assertEqual(imported_router["path"], "/mounted/external/items")
         self.assertEqual(imported_router["module"], "sample.router_defs")
 
-        flask_route = next(route for route in index["routes"] if route["handler_name"] == "flask_items")
+        flask_route = next(
+            route for route in index["routes"] if route["handler_name"] == "flask_items"
+        )
         self.assertEqual(flask_route["framework"], "flask")
         self.assertEqual(flask_route["methods"], ["DELETE", "GET"])
         self.assertEqual(flask_route["path"], "/store/items")
         self.assertEqual(flask_route["prefixes"], ["/store"])
 
-        dynamic_route = next(route for route in index["routes"] if route["handler_name"] == "dynamic_item")
+        dynamic_route = next(
+            route
+            for route in index["routes"]
+            if route["handler_name"] == "dynamic_item"
+        )
         self.assertFalse(dynamic_route["resolved"])
         self.assertIsNone(dynamic_route["path"])
-        self.assertEqual(dynamic_route["path_expression"], "'/v1' + '/api' + make_path()")
+        self.assertEqual(
+            dynamic_route["path_expression"], "'/v1' + '/api' + make_path()"
+        )
 
-        call = next(reference for reference in serialized["references"] if reference["target"] == "load_item")
+        call = next(
+            reference
+            for reference in serialized["references"]
+            if reference["target"] == "load_item"
+        )
         self.assertTrue(call["resolved"])
         self.assertEqual(call["from"], fastapi_route["handler"])
 
@@ -99,7 +119,9 @@ class RouteIndexTest(unittest.TestCase):
             self.assertIn("/v1/health", terminal_output.getvalue())
             self.assertIn("prefix chain /v1", terminal_output.getvalue())
             self.assertIn("app.py:", terminal_output.getvalue())
-            self.assertIn("UNRESOLVED ('/v1' + make_health_path())", terminal_output.getvalue())
+            self.assertIn(
+                "UNRESOLVED ('/v1' + make_health_path())", terminal_output.getvalue()
+            )
 
             json_output = io.StringIO()
             with contextlib.redirect_stdout(json_output):

@@ -16,6 +16,24 @@ uv run codebase-atlas serve .atlas
 
 Open the local address printed by `serve`. Search for a symbol or endpoint, select it to view its source, and use the dependency and impact views to follow related code. Impact includes direct module importers and resolved callers. Unresolved and heuristic references are identified separately from established static references.
 
+## Explore architecture diagrams
+
+`scan` builds a package-clustered dependency graph from resolved imports and static cross-module calls. Select a package in the explorer to include its nested packages, then click a module to highlight its dependencies and inspect its indexed symbol source. The diagram is also written as Mermaid, SVG, and a self-contained HTML file.
+
+Try the scan-to-diagram smoke path with the bundled shop repository:
+
+```sh
+uv run atlas scan examples/architecture_demo --out /tmp/atlas-architecture-demo
+uv run atlas diagram /tmp/atlas-architecture-demo --format html
+```
+
+Open `/tmp/atlas-architecture-demo/architecture.html`, click `atlas_shop.api`, then choose `checkout` in the source inspector to view its source at `api.py:4`. The same scan output contains `architecture.svg` and `architecture.mmd`. Export another diagram from an existing index with a package filter:
+
+```sh
+uv run atlas diagram /tmp/atlas-architecture-demo --package atlas_shop.domain --format svg --out /tmp/domain.svg
+uv run atlas diagram /tmp/atlas-architecture-demo --format mermaid --out /tmp/architecture.mmd
+```
+
 ## Explore HTTP routes
 
 `routes` prints a project's discovered endpoints in the terminal. Add `--json` for machine-readable output. The route list includes the HTTP methods, path, handler location, and literal router or blueprint prefixes. Dynamic path expressions are marked unresolved. In the browser, open Routes, search for an endpoint, select its handler to open the source, then follow its local callees.
@@ -85,5 +103,7 @@ Open `/tmp/review.html`, select `checkout` in **Changed files**, then follow `sa
 ```sh
 uv sync --dev
 uv run pytest
+uv run ruff check .
+uv run ruff format --check .
 uv build
 ```

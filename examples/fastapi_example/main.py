@@ -2,7 +2,6 @@ from fastapi import APIRouter, FastAPI
 
 from .catalog import lookup_item
 
-
 app = FastAPI(title="Atlas FastAPI example")
 router = APIRouter(prefix="/api")
 

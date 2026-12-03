@@ -85,9 +85,13 @@
         </section>
 
         <section id="map-view" class="view-panel map-view" role="tabpanel" hidden>
-          <div class="map-heading"><div><h2>Module dependencies</h2><p>Resolved import edges connect modules. Select a node to inspect its symbols.</p></div><div class="map-legend"><span><i class="legend-line"></i>Resolved import</span><span><i class="legend-line heuristic"></i>Unresolved import</span></div></div>
-          <div class="map-frame"><div id="module-map" class="module-map" role="img" aria-label="Module dependency map"></div></div>
-          <div class="map-foot"><span id="map-summary">—</span><span>Click a module to browse its symbols</span></div>
+          <div class="map-heading"><div><h2>Architecture diagram</h2><p>Modules grouped by package. Arrows follow resolved imports and cross-module references.</p></div><div class="map-legend"><span><i class="legend-line outgoing"></i>Depends on</span><span><i class="legend-line incoming"></i>Used by</span></div></div>
+          <div class="map-toolbar">
+            <label for="map-package">Package <select id="map-package"><option value="">All packages</option></select></label>
+            <div class="map-exports" aria-label="Export architecture diagram"><span>Export view</span><button id="map-export-mermaid" type="button">Mermaid</button><button id="map-export-svg" type="button">SVG</button><a href="architecture.html" download>Full HTML</a><a href="architecture.html" target="_blank" rel="noopener">Open standalone ↗</a></div>
+          </div>
+          <div class="map-frame"><div id="module-map" class="module-map" role="group" aria-label="Module dependency map"></div></div>
+          <div class="map-foot"><span id="map-summary" aria-live="polite">—</span><span>Select a module to highlight dependencies and read its source</span></div>
           <div id="module-selection" class="module-selection"><div class="module-prompt">Select a module node to browse its symbols.</div></div>
         </section>
         <section id="routes-view" class="view-panel routes-view" role="tabpanel" hidden>

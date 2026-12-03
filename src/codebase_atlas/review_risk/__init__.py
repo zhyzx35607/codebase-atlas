@@ -12,7 +12,9 @@ _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _TEST_PARTS = {"test", "tests", "testing"}
 
 
-def _git(repo: Path, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
+def _git(
+    repo: Path, *arguments: str, check: bool = True
+) -> subprocess.CompletedProcess[bytes]:
     result = subprocess.run(
         ["git", "-C", str(repo), *arguments],
         capture_output=True,
@@ -25,7 +27,9 @@ def _git(repo: Path, *arguments: str, check: bool = True) -> subprocess.Complete
 
 
 def _resolve_revision(repo: Path, revision: str) -> str:
-    result = _git(repo, "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}")
+    result = _git(
+        repo, "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"
+    )
     return result.stdout.decode("ascii").strip()
 
 
@@ -42,8 +46,20 @@ def _changed_paths(repo: Path, base: str, head: str) -> list[dict[str, str]]:
     return changed
 
 
-def _line_changes(repo: Path, base: str, head: str, path: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]], int, int]:
-    result = _git(repo, "diff", "--no-ext-diff", "--no-color", "--unified=0", base, head, "--", path)
+def _line_changes(
+    repo: Path, base: str, head: str, path: str
+) -> tuple[list[tuple[int, int]], list[tuple[int, int]], int, int]:
+    result = _git(
+        repo,
+        "diff",
+        "--no-ext-diff",
+        "--no-color",
+        "--unified=0",
+        base,
+        head,
+        "--",
+        path,
+    )
     added: list[tuple[int, int]] = []
     removed: list[tuple[int, int]] = []
     added_count = 0
@@ -87,7 +103,9 @@ def _snapshot(repo: Path, revision: str, destination: Path) -> None:
         return
     batch = subprocess.run(
         ["git", "-C", str(repo), "cat-file", "--batch"],
-        input="".join(f"{object_id}\n" for _, object_id in python_files).encode("ascii"),
+        input="".join(f"{object_id}\n" for _, object_id in python_files).encode(
+            "ascii"
+        ),
         capture_output=True,
         check=False,
     )
@@ -116,7 +134,10 @@ def _index_snapshot(repo: Path, revision: str, directory: Path) -> dict[str, Any
 
 
 def _line_overlaps(symbol: dict[str, Any], ranges: list[tuple[int, int]]) -> bool:
-    return any(symbol["lineno"] <= end and symbol["end_lineno"] >= start for start, end in ranges)
+    first_line = symbol.get("start_lineno", symbol["lineno"])
+    return any(
+        first_line <= end and symbol["end_lineno"] >= start for start, end in ranges
+    )
 
 
 def _symbol_key(symbol: dict[str, Any]) -> tuple[str, str, str]:
@@ -135,11 +156,15 @@ def _file_symbol(symbol: dict[str, Any], change: str) -> dict[str, Any]:
     }
 
 
-def _specific_symbols(symbols: list[dict[str, Any]], ranges: list[tuple[int, int]]) -> list[dict[str, Any]]:
+def _specific_symbols(
+    symbols: list[dict[str, Any]], ranges: list[tuple[int, int]]
+) -> list[dict[str, Any]]:
     matched = [symbol for symbol in symbols if _line_overlaps(symbol, ranges)]
     selected = []
     for symbol in matched:
-        definition_touched = any(start <= symbol["lineno"] <= end for start, end in ranges)
+        definition_touched = any(
+            start <= symbol["lineno"] <= end for start, end in ranges
+        )
         is_container = any(
             other is not symbol
             and other["lineno"] >= symbol["lineno"]
@@ -162,8 +187,19 @@ def _module_importers(data: dict[str, Any], target_module: str) -> list[dict[str
     for module in data["modules"]:
         if module["name"] == target_module:
             continue
-        if any(item["resolved"] and item["target"] == target_module for item in module["imports"]):
-            importers.append({"module": module["name"], "path": module["path"]})
+        edges = [
+            item
+            for item in module["imports"]
+            if item["resolved"] and item["target"] == target_module
+        ]
+        if edges:
+            importers.append(
+                {
+                    "module": module["name"],
+                    "path": module["path"],
+                    "line": edges[0]["line"],
+                }
+            )
     return importers
 
 
@@ -185,6 +221,33 @@ def _public_api(symbol: dict[str, Any], data: dict[str, Any]) -> bool:
         ):
             return True
     return False
+
+
+def _entry_points(symbol: dict[str, Any], data: dict[str, Any]) -> list[str]:
+    module = symbol["module"]
+    entries = set()
+    for package in data["modules"]:
+        if PurePosixPath(package["path"]).name != "__init__.py":
+            continue
+        for imported in package["imports"]:
+            if (
+                imported["statement"] == "from"
+                and imported["module"] == module
+                and imported["name"] == symbol["name"]
+            ):
+                package_name = package["name"]
+                if PurePosixPath(package["path"]).parts[0] == "src":
+                    package_name = package_name.removeprefix("src.")
+                entries.add(f"{package_name}.{imported['alias'] or imported['name']}")
+    if not entries:
+        source_module = module
+        source = next(
+            (item for item in data["modules"] if item["name"] == module), None
+        )
+        if source and PurePosixPath(source["path"]).parts[0] == "src":
+            source_module = source_module.removeprefix("src.")
+        entries.add(f"{source_module}.{symbol['qualname']}")
+    return sorted(entries)
 
 
 def _callers(symbol: dict[str, Any], data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -210,9 +273,12 @@ def _callers(symbol: dict[str, Any], data: dict[str, Any]) -> list[dict[str, Any
                 "path": path,
                 "line": line,
                 "confidence": reference["confidence"],
+                "source": reference.get("source", ""),
             }
         )
-    return sorted(callers, key=lambda item: (item["path"], item["line"], item["qualname"]))
+    return sorted(
+        callers, key=lambda item: (item["path"], item["line"], item["qualname"])
+    )
 
 
 def _test_paths(data: dict[str, Any]) -> set[str]:
@@ -220,7 +286,10 @@ def _test_paths(data: dict[str, Any]) -> set[str]:
         module["path"]
         for module in data["modules"]
         if "test" in module["path"].lower().split("/")[-1]
-        or any(part.lower() in _TEST_PARTS for part in PurePosixPath(module["path"]).parts[:-1])
+        or any(
+            part.lower() in _TEST_PARTS
+            for part in PurePosixPath(module["path"]).parts[:-1]
+        )
     }
 
 
@@ -228,10 +297,21 @@ def _nearby_tests(symbol: dict[str, Any], data: dict[str, Any]) -> list[str]:
     tests = _test_paths(data)
     stem = Path(symbol["path"]).stem
     candidates = {f"test_{stem}.py", f"{stem}_test.py"}
-    candidates.update(f"{prefix}/{name}" for prefix in ("test", "tests") for name in (f"test_{stem}.py", f"{stem}_test.py"))
+    candidates.update(
+        f"{prefix}/{name}"
+        for prefix in ("test", "tests")
+        for name in (f"test_{stem}.py", f"{stem}_test.py")
+    )
     source_parts = PurePosixPath(symbol["path"]).parts[:-1]
-    candidates.update("/".join((*source_parts, name)) for name in (f"test_{stem}.py", f"{stem}_test.py"))
-    candidates.update("/".join((prefix, *source_parts, name)) for prefix in ("test", "tests") for name in (f"test_{stem}.py", f"{stem}_test.py"))
+    candidates.update(
+        "/".join((*source_parts, name))
+        for name in (f"test_{stem}.py", f"{stem}_test.py")
+    )
+    candidates.update(
+        "/".join((prefix, *source_parts, name))
+        for prefix in ("test", "tests")
+        for name in (f"test_{stem}.py", f"{stem}_test.py")
+    )
     related = tests & candidates
     caller_ids = {
         reference["from"]
@@ -241,20 +321,32 @@ def _nearby_tests(symbol: dict[str, Any], data: dict[str, Any]) -> list[str]:
     for module in data["modules"]:
         if module["path"] not in tests:
             continue
-        if any(reference["to"] == symbol["id"] or reference["to"] in caller_ids for reference in module["references"]):
+        if any(
+            reference["to"] == symbol["id"] or reference["to"] in caller_ids
+            for reference in module["references"]
+        ):
             related.add(module["path"])
     return sorted(related)
 
 
-def _risk_summary(symbol: dict[str, Any], change: str, data: dict[str, Any]) -> dict[str, Any]:
+def _risk_summary(
+    symbol: dict[str, Any], change: str, data: dict[str, Any]
+) -> dict[str, Any]:
     callers = _callers(symbol, data)
     importers = _module_importers(data, symbol["module"])
     public = _public_api(symbol, data)
+    entry_points = _entry_points(symbol, data) if public else []
     nearby_tests = _nearby_tests(symbol, data)
     missing_tests = not nearby_tests
     static_callers = sum(caller["confidence"] == "static" for caller in callers)
     heuristic_callers = len(callers) - static_callers
-    score = static_callers * 4 + heuristic_callers * 2 + len(importers) * 2 + int(public) * 5 + int(missing_tests) * 3
+    score = (
+        static_callers * 4
+        + heuristic_callers * 2
+        + len(importers) * 2
+        + int(public) * 5
+        + int(missing_tests) * 3
+    )
     if change in {"added", "modified"}:
         score += 2
     return {
@@ -270,6 +362,7 @@ def _risk_summary(symbol: dict[str, Any], change: str, data: dict[str, Any]) -> 
         },
         "score": score,
         "public_api": public,
+        "entry_points": entry_points,
         "callers": callers,
         "importers": importers,
         "nearby_tests": nearby_tests,
@@ -278,14 +371,22 @@ def _risk_summary(symbol: dict[str, Any], change: str, data: dict[str, Any]) -> 
 
 
 def _checklist(risks: list[dict[str, Any]]) -> list[str]:
-    checklist = ["- [ ] Review the changed-file diff and confirm the intended behavior."]
+    checklist = [
+        "- [ ] Review the changed-file diff and confirm the intended behavior."
+    ]
     for risk in risks[:5]:
         symbol = risk["symbol"]
-        checklist.append(f"- [ ] Review callers and imports affected by `{symbol['qualname']}` in `{symbol['path']}`.")
+        checklist.append(
+            f"- [ ] Review callers and imports affected by `{symbol['qualname']}` in `{symbol['path']}`."
+        )
         if risk["public_api"]:
-            checklist.append(f"- [ ] Check compatibility for the public API `{symbol['qualname']}`.")
+            checklist.append(
+                f"- [ ] Check compatibility for the public API `{symbol['qualname']}`."
+            )
         if risk["missing_tests"]:
-            checklist.append(f"- [ ] Add or update a nearby test for `{symbol['qualname']}`.")
+            checklist.append(
+                f"- [ ] Add or update a nearby test for `{symbol['qualname']}`."
+            )
     return checklist
 
 
@@ -300,25 +401,41 @@ def analyze(repo: str | Path, base: str, head: str) -> dict[str, Any]:
 
     with tempfile.TemporaryDirectory(prefix="codebase-atlas-review-") as temporary:
         workspace = Path(temporary)
-        with tempfile.TemporaryDirectory(prefix="base-", dir=workspace) as base_temporary:
+        with tempfile.TemporaryDirectory(
+            prefix="base-", dir=workspace
+        ) as base_temporary:
             base_data = _index_snapshot(project, base_commit, Path(base_temporary))
-        with tempfile.TemporaryDirectory(prefix="head-", dir=workspace) as head_temporary:
+        with tempfile.TemporaryDirectory(
+            prefix="head-", dir=workspace
+        ) as head_temporary:
             head_data = _index_snapshot(project, head_commit, Path(head_temporary))
 
     base_modules = _module_by_path(base_data)
     head_modules = _module_by_path(head_data)
     base_symbols = {_symbol_key(symbol): symbol for symbol in base_data["symbols"]}
     head_symbols = {_symbol_key(symbol): symbol for symbol in head_data["symbols"]}
-    risks_by_key: dict[tuple[str, str, str], tuple[dict[str, Any], str, dict[str, Any]]] = {}
+    risks_by_key: dict[
+        tuple[str, str, str], tuple[dict[str, Any], str, dict[str, Any]]
+    ] = {}
     file_records = []
 
     for change in changed:
         path = change["path"]
-        added_ranges, removed_ranges, added_count, removed_count = _line_changes(repo=project, base=base_commit, head=head_commit, path=path)
+        added_ranges, removed_ranges, added_count, removed_count = _line_changes(
+            repo=project, base=base_commit, head=head_commit, path=path
+        )
         current_module = head_modules.get(path)
         old_module = base_modules.get(path)
-        new_candidates = _specific_symbols(current_module["symbols"], added_ranges) if current_module else []
-        old_candidates = _specific_symbols(old_module["symbols"], removed_ranges) if old_module else []
+        new_candidates = (
+            _specific_symbols(current_module["symbols"], added_ranges)
+            if current_module
+            else []
+        )
+        old_candidates = (
+            _specific_symbols(old_module["symbols"], removed_ranges)
+            if old_module
+            else []
+        )
         changed_symbols: list[dict[str, Any]] = []
 
         for old_symbol in old_candidates:
@@ -335,13 +452,25 @@ def analyze(repo: str | Path, base: str, head: str) -> dict[str, Any]:
             key = _symbol_key(symbol)
             change_kind = "modified" if key in base_symbols else "added"
             risks_by_key[key] = (symbol, change_kind, head_data)
-            if not any(item["qualname"] == symbol["qualname"] for item in changed_symbols):
+            if not any(
+                item["qualname"] == symbol["qualname"] for item in changed_symbols
+            ):
                 changed_symbols.append(_file_symbol(symbol, change_kind))
 
-        if not changed_symbols and (current_module or old_module) and (added_ranges or removed_ranges):
+        if (
+            not changed_symbols
+            and (current_module or old_module)
+            and (added_ranges or removed_ranges)
+        ):
             module = current_module or old_module
             data = head_data if current_module else base_data
-            module_change = "modified" if current_module and old_module else "added" if current_module else "deleted"
+            module_change = (
+                "modified"
+                if current_module and old_module
+                else "added"
+                if current_module
+                else "deleted"
+            )
             synthetic = {
                 "id": f"{module['id']}:<module>",
                 "name": module["name"],
@@ -352,7 +481,9 @@ def analyze(repo: str | Path, base: str, head: str) -> dict[str, Any]:
                 "lineno": added_ranges[0][0] if added_ranges else 1,
                 "end_lineno": added_ranges[-1][1] if added_ranges else 1,
             }
-            risks_by_key[(synthetic["module"], synthetic["qualname"], synthetic["kind"])] = (synthetic, module_change, data)
+            risks_by_key[
+                (synthetic["module"], synthetic["qualname"], synthetic["kind"])
+            ] = (synthetic, module_change, data)
             changed_symbols.append(_file_symbol(synthetic, module_change))
 
         file_records.append(
@@ -362,6 +493,11 @@ def analyze(repo: str | Path, base: str, head: str) -> dict[str, Any]:
                 "added": added_count,
                 "deleted": removed_count,
                 "symbols": changed_symbols,
+                "errors": [
+                    module["error"]
+                    for module in (current_module, old_module)
+                    if module and module.get("error")
+                ],
             }
         )
 
@@ -369,7 +505,14 @@ def analyze(repo: str | Path, base: str, head: str) -> dict[str, Any]:
         _risk_summary(symbol, change, data)
         for symbol, change, data in risks_by_key.values()
     ]
-    risks.sort(key=lambda risk: (-risk["score"], risk["symbol"]["path"], risk["symbol"]["lineno"], risk["symbol"]["qualname"]))
+    risks.sort(
+        key=lambda risk: (
+            -risk["score"],
+            risk["symbol"]["path"],
+            risk["symbol"]["lineno"],
+            risk["symbol"]["qualname"],
+        )
+    )
     return {
         "repo": str(project),
         "base": base,

@@ -18,9 +18,10 @@ atlas = "codebase_atlas.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/codebase_atlas"]
+include = ["src/codebase_atlas/architecture/*.css", "src/codebase_atlas/architecture/*.js"]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff>=0.14"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

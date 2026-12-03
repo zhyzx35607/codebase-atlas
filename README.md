@@ -1,6 +1,6 @@
 # Codebase Atlas
 
-Codebase Atlas builds a clickable map of a Python repository on your machine. It indexes modules, classes, functions, imports, and statically resolvable references, then serves a local browser explorer for search, source navigation, dependencies, and likely change impact.
+Codebase Atlas builds a clickable map of a Python repository on your machine. It indexes modules, classes, functions, imports, statically resolvable references, and statically discoverable FastAPI and Flask routes. The local browser explorer supports search, source navigation, dependencies, and likely change impact.
 
 The scan uses Python's AST and writes a self-contained index to the output directory. Repository code is not uploaded.
 
@@ -14,9 +14,50 @@ uv run codebase-atlas scan ./project --out .atlas
 uv run codebase-atlas serve .atlas
 ```
 
-Open the local address printed by `serve`. Search for a symbol, select it to view its source, and use the dependency and impact views to follow related code. Impact includes direct module importers and resolved callers. Unresolved and heuristic references are identified separately from established static references.
+Open the local address printed by `serve`. Search for a symbol or endpoint, select it to view its source, and use the dependency and impact views to follow related code. Impact includes direct module importers and resolved callers. Unresolved and heuristic references are identified separately from established static references.
 
-Try the included project with:
+## Explore HTTP routes
+
+`routes` prints a project's discovered endpoints in the terminal. Add `--json` for machine-readable output. The route list includes the HTTP methods, path, handler location, and literal router or blueprint prefixes. Dynamic path expressions are marked unresolved. In the browser, open Routes, search for an endpoint, select its handler to open the source, then follow its local callees.
+
+The examples use FastAPI and Flask without adding either framework to Atlas's dependencies. Install their runtime dependencies into the temporary directory and start FastAPI from the repository root:
+
+```sh
+python3 -m venv "${TMPDIR:-/tmp}/venv"
+"${TMPDIR:-/tmp}/venv/bin/pip" install fastapi uvicorn flask
+PYTHONPATH=examples "${TMPDIR:-/tmp}/venv/bin/uvicorn" fastapi_example.main:app --host 127.0.0.1 --port 8101
+```
+
+In another terminal, send a real request, list the indexed route, and create an index for browser navigation:
+
+```sh
+curl -i http://127.0.0.1:8101/api/items/42
+uv run atlas routes examples/fastapi_example
+uv run atlas routes examples/fastapi_example --json
+uv run atlas scan examples/fastapi_example --out .atlas
+uv run atlas serve .atlas
+```
+
+The request returns the item from `fastapi_example.main.get_item`, which calls `fastapi_example.catalog.lookup_item`. In the browser, open Routes, search for `/api/items/{item_id}`, and select `get_item` to view its source. Select `lookup_item` in the local-callees list to open the helper source.
+
+To try Flask, stop FastAPI and run the Flask app instead:
+
+```sh
+PYTHONPATH=examples "${TMPDIR:-/tmp}/venv/bin/python" -m flask --app flask_example.app run --host 127.0.0.1 --port 8102
+```
+
+Then request and explore its endpoint:
+
+```sh
+curl -i http://127.0.0.1:8102/api/items/42
+uv run atlas routes examples/flask_example
+uv run atlas scan examples/flask_example --out .atlas
+uv run atlas serve .atlas
+```
+
+The Flask request is handled by `flask_example.app.get_item`, which calls `flask_example.catalog.lookup_item`. Its blueprint registration adds the `/api` prefix.
+
+The included mini shop remains available for exploring module and symbol relationships:
 
 ```sh
 uv run codebase-atlas scan examples/mini_shop --out .atlas

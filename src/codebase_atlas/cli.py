@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -47,6 +48,19 @@ def _serve(atlas: Path, host: str, port: int) -> None:
         print("\nAtlas server stopped.")
     finally:
         server.server_close()
+
+
+def _print_routes(routes: list[dict[str, object]]) -> None:
+    if not routes:
+        print("No statically discoverable FastAPI or Flask routes found.")
+        return
+    for route in routes:
+        methods = ", ".join(str(method) for method in route["methods"])
+        path = route["path"] if route["resolved"] else f"UNRESOLVED ({route['path_expression'] or 'dynamic path expression'})"
+        print(f"{methods:<16} {path}")
+        print(f"  {route['handler_name']}  {route['source_path']}:{route['lineno']}  [{route['framework']}]")
+        if route["prefixes"]:
+            print(f"  prefix chain {' + '.join(str(prefix) for prefix in route['prefixes'])}")
 
 
 def main(argv: list[str] | None = None) -> int:

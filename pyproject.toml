@@ -14,6 +14,7 @@ dependencies = []
 
 [project.scripts]
 codebase-atlas = "codebase_atlas.cli:main"
+atlas = "codebase_atlas.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/codebase_atlas"]

@@ -6,7 +6,7 @@ The scan uses Python's AST and writes a self-contained index to the output direc
 
 ## Quickstart
 
-Install uv and Python 3.12 or newer. From this repository, install the project and scan a Python project:
+Install uv and Python 3.10 or newer. From this repository, install the project and scan a Python project:
 
 ```sh
 uv sync

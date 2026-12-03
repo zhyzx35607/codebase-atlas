@@ -97,6 +97,26 @@ uv run atlas serve .atlas
 
 The Flask request is handled by `flask_example.app.get_item`, which calls `flask_example.catalog.lookup_item`. Its blueprint registration adds the `/api` prefix.
 
+For the focused endpoint explorer example, run the synthetic FastAPI app and inspect its `/api/orders` handler:
+
+```sh
+python3 -m venv "${TMPDIR:-/tmp}/venv"
+"${TMPDIR:-/tmp}/venv/bin/pip" install fastapi uvicorn
+PYTHONPATH=examples/endpoint_explorer "${TMPDIR:-/tmp}/venv/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8103
+```
+
+In another terminal, send a request and trace the indexed endpoint in the CLI or browser:
+
+```sh
+curl -i http://127.0.0.1:8103/api/orders
+uv run python -m atlas.endpoint_explorer list examples/endpoint_explorer/app --format json
+uv run python -m atlas.endpoint_explorer show examples/endpoint_explorer/app --method GET --path /api/orders
+uv run atlas scan examples/endpoint_explorer/app --out .atlas
+uv run atlas serve .atlas
+```
+
+The handler is `main.list_orders`, which calls `orders.fetch_orders`. The browser route view opens both indexed symbols in the source viewer.
+
 The included mini shop remains available for exploring module and symbol relationships:
 
 ```sh

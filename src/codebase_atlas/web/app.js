@@ -1,6 +1,6 @@
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { index: null, filter: 'all', query: '', symbol: null, module: null, route: null, routesQuery: '', view: 'impact', package: '', mapSymbol: null, historyRequest: 0, commitRequest: 0 };
+  const state = { index: null, filter: 'all', query: '', symbol: null, module: null, route: null, routesMethod: '', routesPath: '', view: 'impact', package: '', mapSymbol: null, historyRequest: 0, commitRequest: 0 };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const el = (tag, className, text) => {
@@ -439,17 +439,19 @@
     return [...callees.values()].sort((left, right) => left.path.localeCompare(right.path) || left.lineno - right.lineno);
   }
 
-  function routeMatches(route, query) {
-    const searchable = [
-      route.framework,
-      ...(route.methods || []),
-      route.path,
-      route.path_expression,
-      route.handler_name,
-      route.source_path,
-      ...(route.prefixes || []),
-    ].filter(Boolean).join(' ').toLowerCase();
-    return searchable.includes(query);
+  function routeUncertainCalls(handler) {
+    if (!handler) return [];
+    return state.index.references
+      .filter((reference) => reference.from === handler.id && (!reference.resolved || reference.confidence === 'heuristic'))
+      .sort((left, right) => String(left.path).localeCompare(String(right.path)) || left.line - right.line);
+  }
+
+  function renderRouteFilters() {
+    const select = byId('route-method-filter');
+    const methods = [...new Set(state.index.routes.flatMap((route) => route.methods || []))].sort();
+    select.replaceChildren(new Option('All methods', ''));
+    for (const method of methods) select.append(new Option(method, method));
+    select.value = state.routesMethod;
   }
 
   function renderRouteDetail(route) {
@@ -474,6 +476,7 @@
       root.append(el('p', 'route-unresolved', `Dynamic path expression: ${route.path_expression || 'could not be resolved statically'}`));
     }
     const location = `${route.source_path || 'Unknown source'}:${route.lineno || 1}`;
+    root.append(el('p', 'route-declaration-location', `Handler definition · ${location}`));
     if (route.prefixes?.length) root.append(el('p', 'route-prefixes', `Literal prefixes: ${route.prefixes.join(', ')}`));
 
     const historyButton = el('button', 'history-link route-history-link', 'View file history & blame');
@@ -509,18 +512,51 @@
     if (!callees.length) list.append(el('p', 'route-empty-small', 'No statically resolved local calls from this handler.'));
     calleesSection.append(list);
     root.append(calleesSection);
+
+    const uncertainCalls = routeUncertainCalls(handler);
+    const uncertainSection = el('section', 'route-section');
+    uncertainSection.append(el('h4', '', `Unresolved / heuristic calls · ${uncertainCalls.length}`));
+    const uncertainList = el('div', 'route-callees');
+    for (const reference of uncertainCalls) {
+      const callee = state.index.symbols.find((symbol) => symbol.id === reference.to);
+      const status = reference.confidence === 'heuristic' ? 'Heuristic match' : 'Unresolved call';
+      const title = reference.target || 'Unknown target';
+      if (callee && reference.confidence === 'heuristic') {
+        const button = el('button', 'route-callee uncertain-call');
+        button.type = 'button';
+        button.append(el('span', '', `${title} · ${status}`));
+        button.append(el('span', 'route-location', `${callee.path}:${callee.lineno} · ${reference.path}:${reference.line}`));
+        button.addEventListener('click', () => selectSymbol(callee));
+        uncertainList.append(button);
+      } else {
+        const item = el('div', 'route-call-unknown');
+        item.append(el('span', '', `${title} · ${status}`));
+        item.append(el('span', 'route-location', `${reference.path}:${reference.line}`));
+        uncertainList.append(item);
+      }
+    }
+    if (!uncertainCalls.length) uncertainList.append(el('p', 'route-empty-small', 'No unresolved or heuristic calls from this handler.'));
+    uncertainSection.append(uncertainList);
+    root.append(uncertainSection);
   }
 
   function renderRoutes() {
     const root = byId('route-list');
-    const query = state.routesQuery.trim().toLowerCase();
-    const routes = [...state.index.routes].filter((route) => !query || routeMatches(route, query));
+    const pathFilter = state.routesPath.trim().toLowerCase();
+    const routes = [...state.index.routes].filter((route) => {
+      if (state.routesMethod && !(route.methods || []).includes(state.routesMethod)) return false;
+      const path = String(route.path || route.path_expression || '').toLowerCase();
+      return !pathFilter || path.includes(pathFilter);
+    });
     routes.sort((left, right) => String(left.path || left.path_expression || '').localeCompare(String(right.path || right.path_expression || ''))
+      || (left.methods || []).join(',').localeCompare((right.methods || []).join(','))
+      || String(left.handler_name).localeCompare(String(right.handler_name))
       || String(left.source_path).localeCompare(String(right.source_path)) || (left.lineno || 0) - (right.lineno || 0));
     if (state.route && !routes.includes(state.route)) state.route = null;
     root.replaceChildren();
     if (!routes.length) {
-      root.append(el('div', 'route-empty', query ? 'No routes match this search.' : 'No statically discoverable FastAPI or Flask routes were found.'));
+      const hasFilters = Boolean(state.routesMethod || pathFilter);
+      root.append(el('div', 'route-empty', hasFilters ? 'No endpoints match these filters.' : 'No statically discoverable FastAPI or Flask endpoints were found.'));
       renderRouteDetail(null);
       return;
     }
@@ -791,6 +827,7 @@
     });
     renderResults();
     renderMap();
+    renderRouteFilters();
     renderRoutes();
     if (state.index.symbols.length) {
       const first = [...state.index.symbols].sort((a, b) => a.path.localeCompare(b.path) || a.lineno - b.lineno)[0];
@@ -815,8 +852,12 @@
   });
   byId('map-export-mermaid').addEventListener('click', exportMermaid);
   byId('map-export-svg').addEventListener('click', exportSvg);
-  byId('routes-search').addEventListener('input', (event) => {
-    state.routesQuery = event.target.value;
+  byId('route-method-filter').addEventListener('change', (event) => {
+    state.routesMethod = event.target.value;
+    renderRoutes();
+  });
+  byId('route-path-filter').addEventListener('input', (event) => {
+    state.routesPath = event.target.value;
     renderRoutes();
   });
   byId('symbol-location').addEventListener('click', () => {

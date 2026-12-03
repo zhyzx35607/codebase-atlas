@@ -297,6 +297,119 @@ def _print_routes(routes: list[dict[str, object]]) -> None:
             )
 
 
+def _endpoint_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m atlas.endpoint_explorer",
+        description="Find statically declared FastAPI endpoints and inspect their handlers.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    list_command = commands.add_parser("list", help="list indexed FastAPI endpoints")
+    list_command.add_argument("project", type=Path, help="Python project directory to index")
+    list_command.add_argument("--method", help="filter by HTTP method")
+    list_command.add_argument("--path", help="filter by resolved endpoint path")
+    list_command.add_argument("--format", choices=("text", "json"), default="text")
+
+    show_command = commands.add_parser("show", help="show an endpoint handler and its indexed calls")
+    show_command.add_argument("project", type=Path, help="Python project directory to index")
+    show_command.add_argument("--method", required=True, help="HTTP method, such as GET")
+    show_command.add_argument("--path", required=True, help="resolved endpoint path")
+    show_command.add_argument("--format", choices=("text", "json"), default="text")
+    return parser
+
+
+def _print_endpoints(routes: list[dict[str, object]]) -> None:
+    if not routes:
+        print("No statically discoverable FastAPI endpoints found.")
+        return
+    _print_routes(routes)
+
+
+def _endpoint_matches(
+    route: dict[str, object], method: str | None, path: str | None
+) -> bool:
+    if route["framework"] != "fastapi":
+        return False
+    if method and method.upper() not in route["methods"]:
+        return False
+    if path and (not route["resolved"] or route["path"] != path):
+        return False
+    return True
+
+
+def _endpoint_details(data: dict[str, object], route: dict[str, object]) -> dict[str, object]:
+    symbols = {symbol["id"]: symbol for symbol in data["symbols"]}
+    handler = symbols.get(route["handler"])
+    callees = []
+    for reference in data["references"]:
+        if reference["from"] != route["handler"]:
+            continue
+        callee = symbols.get(reference.get("to")) if reference.get("resolved") else None
+        callees.append(
+            {
+                "name": callee["qualname"] if callee else reference["target"],
+                "symbol": callee,
+                "path": reference["path"],
+                "line": reference["line"],
+                "source": reference["source"],
+                "status": reference["confidence"] if callee else "unresolved",
+            }
+        )
+    return {"route": route, "handler": handler, "callees": callees}
+
+
+def _print_endpoint_details(details: list[dict[str, object]]) -> None:
+    if not details:
+        print("No FastAPI endpoint matches that method and path.")
+        return
+    for detail in details:
+        route = detail["route"]
+        handler = detail["handler"]
+        methods = ", ".join(route["methods"])
+        path = route["path"] if route["resolved"] else f"UNRESOLVED ({route['path_expression'] or 'dynamic path expression'})"
+        print(f"{methods} {path}")
+        if handler:
+            print(f"Handler {handler['qualname']}  {handler['path']}:{handler['lineno']}")
+        else:
+            print(f"Handler {route['handler_name']}  {route['source_path']}:{route['lineno']} (symbol unavailable)")
+        callees = detail["callees"]
+        if not callees:
+            print("  No calls indexed in the handler.")
+        for callee in callees:
+            status = str(callee["status"]).upper()
+            symbol = callee["symbol"]
+            location = f"{symbol['path']}:{symbol['lineno']}" if symbol else "location unavailable"
+            print(f"  {status} {callee['name']}  {location}  (called at {callee['path']}:{callee['line']})")
+
+
+def endpoint_main(argv: list[str] | None = None) -> int:
+    """Entry point for `python -m atlas.endpoint_explorer`."""
+    parser = _endpoint_parser()
+    args = parser.parse_args(argv)
+    try:
+        data = index_project(args.project)
+        routes = [
+            route
+            for route in data["routes"]
+            if _endpoint_matches(route, args.method, args.path)
+        ]
+        if args.command == "list":
+            if args.format == "json":
+                print(json.dumps(routes, indent=2))
+            else:
+                _print_endpoints(routes)
+            return 0
+
+        details = [_endpoint_details(data, route) for route in routes]
+        if args.format == "json":
+            print(json.dumps(details[0] if len(details) == 1 else details, indent=2))
+        else:
+            _print_endpoint_details(details)
+        return 0 if details else 1
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+
+
 def _symbol_index(project: Path, atlas: Path | None) -> list[dict[str, object]]:
     if atlas is None:
         return index_project(project)["symbols"]

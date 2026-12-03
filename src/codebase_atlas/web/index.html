@@ -55,7 +55,7 @@
         <div class="workspace-tabs" role="tablist" aria-label="Explorer views">
           <button class="view-tab active" data-view="impact" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.5"></circle><circle cx="6" cy="19" r="2.5"></circle><circle cx="18" cy="19" r="2.5"></circle><path d="m10.8 7-3.6 9.7M13.2 7l3.6 9.7M8.5 19h7"></path></svg>Symbol impact</button>
           <button class="view-tab" data-view="map" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="6" rx="1"></rect><rect x="14" y="3" width="7" height="6" rx="1"></rect><rect x="9" y="15" width="7" height="6" rx="1"></rect><path d="m10 7 4-1m4 3-5 6"></path></svg>Module map</button>
-          <button class="view-tab" data-view="routes" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6v5H4zM14 14h6v5h-6zM10 7.5h3a3 3 0 0 1 3 3V14"></path><path d="m13 12 3 3 3-3"></path></svg>Routes</button>
+          <button class="view-tab" data-view="routes" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6v5H4zM14 14h6v5h-6zM10 7.5h3a3 3 0 0 1 3 3V14"></path><path d="m13 12 3 3 3-3"></path></svg>Endpoints</button>
           <button class="view-tab" data-view="history" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"></path><path d="M3 3v5h5M12 7v5l3 2"></path></svg>History &amp; blame</button>
           <span class="view-hint" id="view-hint">Select a symbol to trace where it is used</span>
         </div>
@@ -97,14 +97,20 @@
         </section>
         <section id="routes-view" class="view-panel routes-view" role="tabpanel" hidden>
           <div class="routes-heading">
-            <div><h2>HTTP routes</h2><p>Search FastAPI and Flask endpoints, then follow each handler into local code.</p></div>
-            <label class="route-search" for="routes-search">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
-              <input id="routes-search" type="search" placeholder="Search path, method, or handler" autocomplete="off" spellcheck="false">
-            </label>
+            <div><h2>HTTP endpoints</h2><p>Filter FastAPI and Flask endpoints, then follow each handler into local code.</p></div>
+            <div class="route-filters">
+              <label class="route-filter" for="route-method-filter">
+                <span>Method</span>
+                <select id="route-method-filter"><option value="">All methods</option></select>
+              </label>
+              <label class="route-filter route-path-filter" for="route-path-filter">
+                <span>Path</span>
+                <input id="route-path-filter" type="search" placeholder="Filter by path" autocomplete="off" spellcheck="false">
+              </label>
+            </div>
           </div>
           <div class="routes-layout">
-            <nav id="route-list" class="route-list" aria-label="HTTP routes"></nav>
+            <nav id="route-list" class="route-list" aria-label="HTTP endpoints"></nav>
             <section id="route-detail" class="route-detail" aria-live="polite"><div class="route-empty">Select a route to inspect its handler and local callees.</div></section>
           </div>
         </section>

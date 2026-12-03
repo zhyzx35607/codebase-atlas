@@ -12,8 +12,15 @@
 
   const moduleById = (id) => state.index.modules.find((item) => item.id === id);
   const symbolsForModule = (moduleId) => state.index.symbols.filter((item) => item.module === moduleId);
-  const modulePath = (module) => module?.path || module?.name || 'unknown module';
   const symbolLocation = (symbol) => `${symbol.path}:${symbol.lineno}`;
+
+  function moduleForPath(path) {
+    const candidate = String(path || '').replace(/\\/g, '/').replace(/^\.\//, '');
+    return state.index.modules.find((module) => {
+      const indexedPath = String(module.path || '').replace(/\\/g, '/').replace(/^\.\//, '');
+      return candidate === indexedPath || candidate.endsWith(`/${indexedPath}`) || indexedPath.endsWith(`/${candidate}`);
+    }) || null;
+  }
 
   function setView(view) {
     state.view = view;
@@ -188,21 +195,49 @@
 
     const callers = new Map();
     for (const reference of state.index.references) {
-      if (!reference.resolved || reference.confidence === 'heuristic' || reference.to !== symbol.id || !reference.from) continue;
+      if (!reference.resolved || reference.confidence === 'heuristic' || reference.to !== symbol.id) continue;
+      if (!reference.from) {
+        const module = moduleForPath(reference.path);
+        if (!module) continue;
+        const key = `module:${module.id}:${reference.path}:${reference.line}`;
+        if (!callers.has(key)) callers.set(key, { module, path: reference.path, line: reference.line });
+        continue;
+      }
       const caller = state.index.symbols.find((item) => item.id === reference.from);
       if (!caller) continue;
-      if (!callers.has(caller.id)) callers.set(caller.id, { symbol: caller, lines: [] });
-      callers.get(caller.id).lines.push(reference.line);
+      if (!callers.has(`symbol:${caller.id}`)) callers.set(`symbol:${caller.id}`, { symbol: caller, lines: [] });
+      callers.get(`symbol:${caller.id}`).lines.push(reference.line);
     }
-    const callerItems = [...callers.values()].sort((a, b) => a.symbol.path.localeCompare(b.symbol.path) || a.symbol.lineno - b.symbol.lineno);
+    const callerItems = [...callers.values()].sort((a, b) => {
+      const leftPath = a.symbol?.path || a.path;
+      const rightPath = b.symbol?.path || b.path;
+      return leftPath.localeCompare(rightPath) || (a.symbol?.lineno || a.line) - (b.symbol?.lineno || b.line);
+    });
     byId('caller-count').textContent = callerItems.length;
     const callerRoot = byId('callers');
     callerRoot.replaceChildren();
     if (!callerItems.length) callerRoot.append(el('div', 'impact-empty', 'No resolved callers were found for this symbol.'));
-    callerItems.forEach(({ symbol: caller, lines }) => {
-      const uniqueLines = [...new Set(lines)].sort((a, b) => a - b);
-      const lineText = uniqueLines.length > 1 ? `L${uniqueLines.join(', ')}` : `L${uniqueLines[0]}`;
-      callerRoot.append(makeImpactItem(caller.qualname || caller.name, `${caller.path} · ${lineText}`, () => selectSymbol(caller)));
+    callerItems.forEach((callerItem) => {
+      if (callerItem.symbol) {
+        const { symbol: caller, lines } = callerItem;
+        const uniqueLines = [...new Set(lines)].sort((a, b) => a - b);
+        const lineText = uniqueLines.length > 1 ? `L${uniqueLines.join(', ')}` : `L${uniqueLines[0]}`;
+        callerRoot.append(makeImpactItem(caller.qualname || caller.name, `${caller.path} · ${lineText}`, () => selectSymbol(caller)));
+        return;
+      }
+
+      const { module, path, line } = callerItem;
+      callerRoot.append(makeImpactItem(`${module.name} · module scope`, `${path}:${line}`, () => {
+        const first = symbolsForModule(module.id)[0];
+        if (first) {
+          selectSymbol(first);
+          return;
+        }
+        state.module = module.id;
+        setView('map');
+        renderMap();
+        renderResults();
+      }));
     });
 
     const uncertainRefs = state.index.references.filter((reference) => reference.from === symbol.id && (!reference.resolved || reference.confidence === 'heuristic'));

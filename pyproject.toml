@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "codebase-atlas"
+version = "1.0.0"
+description = "A local Python code explorer for symbols, imports, references, and change impact"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "codebase-atlas contributors" }]
+dependencies = []
+
+[project.scripts]
+codebase-atlas = "codebase_atlas.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/codebase_atlas"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

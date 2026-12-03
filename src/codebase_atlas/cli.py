@@ -7,6 +7,8 @@ from pathlib import Path
 
 from . import __version__
 from .indexer import scan
+from .review_risk import analyze
+from .review_risk.render import render_checklist, render_html, render_terminal
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -17,6 +19,13 @@ def _parser() -> argparse.ArgumentParser:
     scan_command = commands.add_parser("scan", help="index a Python project into a local Atlas directory")
     scan_command.add_argument("project", type=Path, help="project directory to index")
     scan_command.add_argument("--out", type=Path, default=Path(".atlas"), help="output directory (default: .atlas)")
+
+    review_command = commands.add_parser("review", help="rank changed symbols by downstream review risk")
+    review_command.add_argument("--repo", type=Path, required=True, help="git repository to compare")
+    review_command.add_argument("--base", required=True, help="base git revision")
+    review_command.add_argument("--head", required=True, help="head git revision")
+    review_command.add_argument("--html", type=Path, help="write a clickable HTML risk report")
+    review_command.add_argument("--markdown", type=Path, help="write a Markdown reviewer checklist")
 
     serve_command = commands.add_parser("serve", help="serve a generated Atlas directory in your browser")
     serve_command.add_argument("atlas", type=Path, help="directory produced by `codebase-atlas scan`")
@@ -48,9 +57,19 @@ def main(argv: list[str] | None = None) -> int:
             data = scan(args.project, args.out)
             print(f"Indexed {len(data['modules'])} modules and {len(data['symbols'])} symbols into {args.out}")
             return 0
+        if args.command == "review":
+            report = analyze(args.repo, args.base, args.head)
+            print(render_terminal(report), end="")
+            for path, render in ((args.html, render_html), (args.markdown, render_checklist)):
+                if path is not None:
+                    output = path.expanduser()
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    output.write_text(render(report), encoding="utf-8")
+                    print(f"Wrote {output}")
+            return 0
         if args.command == "serve":
             _serve(args.atlas, args.host, args.port)
             return 0
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         parser.error(str(error))
     return 2

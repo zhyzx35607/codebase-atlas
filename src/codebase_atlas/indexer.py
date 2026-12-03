@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import io
 import json
 import shutil
 import tokenize
@@ -68,6 +69,7 @@ class _SymbolCollector(ast.NodeVisitor):
                 "module": self.module_name,
                 "path": self.path,
                 "lineno": line,
+                "start_lineno": min([line, *(item.lineno for item in node.decorator_list)]),
                 "end_lineno": getattr(node, "end_lineno", line),
                 "source": _source_for(node, self.source_lines),
             }
@@ -227,36 +229,47 @@ class _CallCollector(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def _module_record(path: Path, root: Path) -> dict[str, Any]:
-    relative = path.relative_to(root)
-    module_name = _module_name(relative, root.name)
-    package_name = module_name if path.name == "__init__.py" else module_name.rpartition(".")[0]
-    with tokenize.open(path) as source_file:
-        source = source_file.read()
-    lines = source.splitlines(keepends=True)
+def parse_module(relative: Path, module_name: str, contents: bytes) -> dict[str, Any]:
+    """Index one Python source file, including its declared source encoding."""
+    path = relative.as_posix()
+    record = {"id": module_name, "name": module_name, "path": path}
     try:
-        tree = ast.parse(source, filename=str(path))
-    except SyntaxError as error:
-        return {
-            "id": module_name,
-            "name": module_name,
-            "path": relative.as_posix(),
-            "imports": [],
-            "symbols": [],
-            "references": [],
-            "error": f"SyntaxError at line {error.lineno}: {error.msg}",
-        }
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(contents).readline)
+        source = contents.decode(encoding)
+        tree = ast.parse(source, filename=path)
+    except (SyntaxError, UnicodeError) as error:
+        message = f"SyntaxError at line {error.lineno}: {error.msg}" if isinstance(error, SyntaxError) else str(error)
+        return {**record, "imports": [], "symbols": [], "references": [], "error": message}
 
-    symbol_collector = _SymbolCollector(module_name, relative.as_posix(), lines)
+    lines = source.splitlines(keepends=True)
+    symbol_collector = _SymbolCollector(module_name, path, lines)
     symbol_collector.visit(tree)
+    package_name = module_name if relative.name == "__init__.py" else module_name.rpartition(".")[0]
     import_collector = _ImportCollector(package_name)
     import_collector.visit(tree)
-    call_collector = _CallCollector(relative.as_posix(), symbol_collector.node_ids)
+    call_collector = _CallCollector(path, symbol_collector.node_ids)
     call_collector.visit(tree)
+    for ref in call_collector.references:
+        ref["source"] = lines[ref["line"] - 1].strip()
+
+    statements = []
+    exports = None
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        statements.append((node.lineno, node.end_lineno))
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(target, ast.Name) and target.id == "__all__" for target in targets):
+                value = node.value
+                if isinstance(value, (ast.List, ast.Tuple, ast.Set)) and all(
+                    isinstance(item, ast.Constant) and isinstance(item.value, str) for item in value.elts
+                ):
+                    exports = [item.value for item in value.elts]
     return {
-        "id": module_name,
-        "name": module_name,
-        "path": relative.as_posix(),
+        **record,
+        "exports": exports,
+        "statements": statements,
         "imports": import_collector.imports,
         "symbols": symbol_collector.symbols,
         "references": call_collector.references,
@@ -284,6 +297,7 @@ def _symbol_indexes(modules: list[dict[str, Any]]) -> tuple[dict[str, dict[str, 
 def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     module_by_name = {module["name"]: module for module in modules}
     symbols_by_id, symbols_by_qualname = _symbol_indexes(modules)
+    reexports: dict[tuple[str, str], tuple[str, str]] = {}
     for module in modules:
         for item in module["imports"]:
             base_module = item["module"]
@@ -294,6 +308,8 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
             item["target"] = resolved_module["id"] if resolved_module else None
             item["resolved"] = resolved_module is not None
             item["confidence"] = "static" if resolved_module else "unresolved"
+            if item["scope"] is None and imported_name and destination == base_module:
+                reexports[module["name"], item["alias"] or imported_name] = (base_module, imported_name)
 
     def resolve_import(module: dict[str, Any], scope: str | None, name: str) -> str | None:
         scope_name = scope
@@ -315,9 +331,28 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return None
 
     def resolve_symbol(module_name: str, qualname: str) -> list[dict[str, Any]]:
-        return symbols_by_qualname.get(f"{module_name}:{qualname}", [])
+        # Follow explicit top-level re-exports, including aliases and class members.
+        seen = set()
+        while (module_name, qualname) not in seen:
+            seen.add((module_name, qualname))
+            candidates = symbols_by_qualname.get(f"{module_name}:{qualname}", [])
+            if candidates:
+                return candidates
+            name, dot, suffix = qualname.partition(".")
+            original = reexports.get((module_name, name))
+            if not original:
+                break
+            module_name, name = original
+            qualname = name + dot + suffix
+        return []
 
     for module in modules:
+        for item in module["imports"]:
+            target = item["name"]
+            if target and item["target"] == item["module"]:
+                candidates = resolve_symbol(item["module"], target)
+                if len(candidates) == 1:
+                    item["symbol"] = candidates[0]["id"]
         for reference in module["references"]:
             target_name = reference["target"]
             from_symbol = symbols_by_id.get(reference["from"])
@@ -404,7 +439,10 @@ def scan(root: str | Path, out: str | Path) -> dict[str, Any]:
     if not project.is_dir():
         raise ValueError(f"project directory does not exist: {project}")
 
-    modules = [_module_record(path, project) for path in _python_files(project)]
+    modules = [
+        parse_module(path.relative_to(project), _module_name(path.relative_to(project), project.name), path.read_bytes())
+        for path in _python_files(project)
+    ]
     symbols = _resolve_index(modules)
     references = [reference for module in modules for reference in module["references"]]
     data = {

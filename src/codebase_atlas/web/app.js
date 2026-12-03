@@ -1,6 +1,6 @@
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { index: null, filter: 'all', query: '', symbol: null, module: null, view: 'impact' };
+  const state = { index: null, filter: 'all', query: '', symbol: null, module: null, route: null, routesQuery: '', view: 'impact' };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const el = (tag, className, text) => {
@@ -31,9 +31,10 @@
     });
     byId('impact-view').hidden = view !== 'impact';
     byId('map-view').hidden = view !== 'map';
+    byId('routes-view').hidden = view !== 'routes';
     byId('view-hint').textContent = view === 'impact'
       ? 'Select a symbol to trace where it is used'
-      : 'Click a module to browse its symbols';
+      : view === 'map' ? 'Click a module to browse its symbols' : 'Select an endpoint to inspect its handler';
   }
 
   function resultRecords() {
@@ -260,6 +261,122 @@
     });
   }
 
+  function routeHandler(route) {
+    return state.index.symbols.find((symbol) => symbol.id === route.handler) || null;
+  }
+
+  function routeCallees(handler) {
+    if (!handler) return [];
+    const callees = new Map();
+    for (const reference of state.index.references) {
+      if (reference.from !== handler.id || !reference.resolved || reference.confidence === 'heuristic') continue;
+      const callee = state.index.symbols.find((symbol) => symbol.id === reference.to);
+      if (callee) callees.set(callee.id, callee);
+    }
+    return [...callees.values()].sort((left, right) => left.path.localeCompare(right.path) || left.lineno - right.lineno);
+  }
+
+  function routeMatches(route, query) {
+    const searchable = [
+      route.framework,
+      ...(route.methods || []),
+      route.path,
+      route.path_expression,
+      route.handler_name,
+      route.source_path,
+      ...(route.prefixes || []),
+    ].filter(Boolean).join(' ').toLowerCase();
+    return searchable.includes(query);
+  }
+
+  function renderRouteDetail(route) {
+    const root = byId('route-detail');
+    root.replaceChildren();
+    if (!route) {
+      root.append(el('div', 'route-empty', 'Select a route to inspect its handler and local callees.'));
+      return;
+    }
+
+    const header = el('div', 'route-detail-heading');
+    const heading = el('div', 'route-detail-title');
+    heading.append(el('span', 'route-framework', route.framework || 'HTTP'));
+    heading.append(el('h3', '', route.resolved ? (route.path || '/') : 'Unresolved route path'));
+    header.append(heading);
+    const methods = el('div', 'route-methods');
+    for (const method of route.methods || []) methods.append(el('span', 'route-method', method));
+    header.append(methods);
+    root.append(header);
+
+    if (!route.resolved) {
+      root.append(el('p', 'route-unresolved', `Dynamic path expression: ${route.path_expression || 'could not be resolved statically'}`));
+    }
+    const location = `${route.source_path || 'Unknown source'}:${route.lineno || 1}`;
+    if (route.prefixes?.length) root.append(el('p', 'route-prefixes', `Literal prefixes: ${route.prefixes.join(', ')}`));
+
+    const handler = routeHandler(route);
+    const handlerSection = el('section', 'route-section');
+    handlerSection.append(el('h4', '', 'Handler'));
+    if (handler) {
+      const button = el('button', 'route-link', handler.qualname || handler.name || route.handler_name || 'Open handler source');
+      button.type = 'button';
+      button.addEventListener('click', () => selectSymbol(handler));
+      handlerSection.append(button);
+      handlerSection.append(el('p', 'route-location', symbolLocation(handler)));
+    } else {
+      handlerSection.append(el('p', 'route-location', `${route.handler_name || 'Handler not indexed'} · ${location}`));
+    }
+    root.append(handlerSection);
+
+    const callees = routeCallees(handler);
+    const calleesSection = el('section', 'route-section');
+    calleesSection.append(el('h4', 'route-callees-title', `Local callees · ${callees.length}`));
+    const list = el('div', 'route-callees');
+    for (const callee of callees) {
+      const button = el('button', 'route-callee', callee.qualname || callee.name);
+      button.type = 'button';
+      button.append(el('span', 'route-location', `${callee.path}:${callee.lineno}`));
+      button.addEventListener('click', () => selectSymbol(callee));
+      list.append(button);
+    }
+    if (!callees.length) list.append(el('p', 'route-empty-small', 'No statically resolved local calls from this handler.'));
+    calleesSection.append(list);
+    root.append(calleesSection);
+  }
+
+  function renderRoutes() {
+    const root = byId('route-list');
+    const query = state.routesQuery.trim().toLowerCase();
+    const routes = [...state.index.routes].filter((route) => !query || routeMatches(route, query));
+    routes.sort((left, right) => String(left.path || left.path_expression || '').localeCompare(String(right.path || right.path_expression || ''))
+      || String(left.source_path).localeCompare(String(right.source_path)) || (left.lineno || 0) - (right.lineno || 0));
+    if (state.route && !routes.includes(state.route)) state.route = null;
+    root.replaceChildren();
+    if (!routes.length) {
+      root.append(el('div', 'route-empty', query ? 'No routes match this search.' : 'No statically discoverable FastAPI or Flask routes were found.'));
+      renderRouteDetail(null);
+      return;
+    }
+
+    for (const route of routes) {
+      const button = el('button', `route-item${state.route === route ? ' active' : ''}${route.resolved ? '' : ' unresolved'}`);
+      button.type = 'button';
+      const top = el('span', 'route-item-top');
+      top.append(el('span', 'route-framework', route.framework || 'HTTP'));
+      for (const method of route.methods || []) top.append(el('span', 'route-method', method));
+      button.append(top);
+      button.append(el('span', 'route-item-path', route.resolved ? (route.path || '/') : 'Unresolved route path'));
+      if (!route.resolved) button.append(el('span', 'route-item-expression', route.path_expression || 'Dynamic path expression'));
+      button.append(el('span', 'route-item-handler', route.handler_name || 'Unknown handler'));
+      button.append(el('span', 'route-item-location', `${route.source_path || 'Unknown source'}:${route.lineno || 1}`));
+      button.addEventListener('click', () => {
+        state.route = route;
+        renderRoutes();
+      });
+      root.append(button);
+    }
+    renderRouteDetail(state.route);
+  }
+
   function svgElement(tag, attrs = {}) {
     const node = document.createElementNS(SVG_NS, tag);
     for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
@@ -375,6 +492,7 @@
       modules: Array.isArray(index.modules) ? index.modules : [],
       symbols: Array.isArray(index.symbols) ? index.symbols : [],
       references: Array.isArray(index.references) ? index.references : [],
+      routes: Array.isArray(index.routes) ? index.routes : [],
     };
     byId('project-name').textContent = index.root || 'Local project';
     byId('root-path').textContent = index.root || 'Indexed Python source';
@@ -387,6 +505,7 @@
     byId('index-note').textContent = `${state.index.references.filter((reference) => !reference.resolved || reference.confidence === 'heuristic').length.toLocaleString()} unresolved or heuristic references are marked in the index.`;
     renderResults();
     renderMap();
+    renderRoutes();
     if (state.index.symbols.length) {
       const first = [...state.index.symbols].sort((a, b) => a.path.localeCompare(b.path) || a.lineno - b.lineno)[0];
       selectSymbol(first);
@@ -402,6 +521,10 @@
   byId('search-input').addEventListener('input', (event) => {
     state.query = event.target.value;
     renderResults();
+  });
+  byId('routes-search').addEventListener('input', (event) => {
+    state.routesQuery = event.target.value;
+    renderRoutes();
   });
   byId('symbol-location').addEventListener('click', () => {
     byId('source-code').scrollIntoView({ behavior: 'smooth', block: 'center' });

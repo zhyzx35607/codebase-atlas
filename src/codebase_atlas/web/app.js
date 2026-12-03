@@ -1,6 +1,6 @@
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { index: null, filter: 'all', query: '', symbol: null, module: null, route: null, routesMethod: '', routesPath: '', view: 'impact', package: '', mapSymbol: null, historyRequest: 0, commitRequest: 0 };
+  const state = { index: null, filter: 'all', query: '', symbol: null, module: null, route: null, routesMethod: '', routesPath: '', view: 'impact', package: '', mapSymbol: null, historyRequest: 0, commitRequest: 0, configuration: null, configurationHit: null, configurationQuery: '' };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const el = (tag, className, text) => {
@@ -33,11 +33,13 @@
     byId('map-view').hidden = view !== 'map';
     byId('routes-view').hidden = view !== 'routes';
     byId('history-view').hidden = view !== 'history';
+    byId('configuration-view').hidden = view !== 'configuration';
     if (view === 'map' && state.index) renderMap();
     byId('view-hint').textContent = view === 'impact'
       ? 'Select a symbol to trace where it is used'
       : view === 'map' ? 'Filter packages and select a module to explore dependencies'
-        : view === 'routes' ? 'Select an endpoint to inspect its handler' : 'Inspect commits, diffs, and line ownership';
+        : view === 'routes' ? 'Select an endpoint to inspect its handler'
+          : view === 'history' ? 'Inspect commits, diffs, and line ownership' : 'Search for a setting to inspect its definitions and uses';
   }
 
   function resultRecords() {
@@ -581,6 +583,120 @@
     renderRouteDetail(state.route);
   }
 
+  function configurationName(configuration) {
+    return configuration.name || configuration.key || 'Unnamed setting';
+  }
+
+  function configurationMatches(configuration, query) {
+    const name = configurationName(configuration).toLowerCase();
+    const locations = [...(configuration.definitions || []), ...(configuration.uses || [])]
+      .map((hit) => `${hit.path || ''} ${hit.kind || ''} ${hit.language || ''}`)
+      .join(' ').toLowerCase();
+    return `${name} ${locations}`.includes(query);
+  }
+
+  function renderConfigurations() {
+    const root = byId('configuration-list');
+    const query = state.configurationQuery.trim().toLowerCase();
+    const configurations = state.index.configurations.filter((item) => configurationMatches(item, query));
+    if (!configurations.includes(state.configuration)) state.configuration = null;
+    root.replaceChildren();
+    if (!configurations.length) {
+      root.append(el('div', 'configuration-empty', query ? 'No settings match this search.' : 'No configuration settings were found in this scan.'));
+      renderConfigurationDetail(null);
+      return;
+    }
+
+    for (const configuration of configurations) {
+      const definitions = configuration.definitions || [];
+      const uses = configuration.uses || [];
+      const button = el('button', `configuration-item${state.configuration === configuration ? ' active' : ''}`);
+      button.type = 'button';
+      button.append(el('span', 'configuration-item-name', configurationName(configuration)));
+      button.append(el('span', 'configuration-item-meta', `${definitions.length} definition${definitions.length === 1 ? '' : 's'} · ${uses.length} use${uses.length === 1 ? '' : 's'}`));
+      button.addEventListener('click', () => {
+        state.configuration = configuration;
+        state.configurationHit = definitions[0] || uses[0] || null;
+        renderConfigurations();
+      });
+      root.append(button);
+    }
+    renderConfigurationDetail(state.configuration);
+  }
+
+  function renderConfigurationDetail(configuration) {
+    const root = byId('configuration-detail');
+    root.replaceChildren();
+    if (!configuration) {
+      root.append(el('div', 'configuration-empty', 'Select a setting to inspect its definitions and uses.'));
+      return;
+    }
+
+    const definitions = configuration.definitions || [];
+    const uses = configuration.uses || [];
+    const header = el('div', 'configuration-detail-heading');
+    const title = el('div');
+    title.append(el('h3', '', configurationName(configuration)));
+    title.append(el('p', '', `${definitions.length} definition${definitions.length === 1 ? '' : 's'} · ${uses.length} use${uses.length === 1 ? '' : 's'}`));
+    header.append(title);
+    root.append(header);
+
+    const columns = el('div', 'configuration-hit-columns');
+    const sections = [
+      { title: 'Definitions', hits: definitions },
+      { title: 'Uses', hits: uses },
+    ];
+    for (const section of sections) {
+      const sectionRoot = el('section', 'configuration-hit-section');
+      sectionRoot.append(el('h4', '', section.title));
+      if (!section.hits.length) {
+        sectionRoot.append(el('p', 'configuration-empty-small', `No ${section.title.toLowerCase()} found.`));
+      }
+      for (const hit of section.hits) {
+        const button = el('button', `configuration-hit${state.configurationHit === hit ? ' active' : ''}`);
+        button.type = 'button';
+        button.append(el('span', 'configuration-hit-location', `${hit.path || 'Unknown file'}:${hit.line || 1}`));
+        button.append(el('span', 'configuration-hit-kind', hit.kind || hit.language || section.title.slice(0, -1)));
+        if (section.title === 'Definitions' && hit.default !== undefined && hit.default !== null && hit.default !== '') {
+          button.append(el('span', 'configuration-hit-default', `Default: ${hit.default}`));
+        }
+        button.addEventListener('click', () => {
+          state.configurationHit = hit;
+          renderConfigurationDetail(configuration);
+        });
+        sectionRoot.append(button);
+      }
+      columns.append(sectionRoot);
+    }
+    root.append(columns);
+
+    if (!state.configurationHit || (!definitions.includes(state.configurationHit) && !uses.includes(state.configurationHit))) {
+      state.configurationHit = definitions[0] || uses[0] || null;
+    }
+    const hit = state.configurationHit;
+    if (!hit) return;
+
+    const source = el('section', 'configuration-source');
+    const sourceHeading = el('div', 'configuration-source-heading');
+    sourceHeading.append(el('h4', '', 'Source excerpt'));
+    sourceHeading.append(el('span', '', `${hit.path || 'Unknown file'}:${hit.line || 1}`));
+    source.append(sourceHeading);
+    if (hit.comment) source.append(el('p', 'configuration-comment', hit.comment));
+    const code = el('div', 'configuration-code');
+    const excerpt = String(hit.source || '').replace(/\r\n/g, '\n').split('\n');
+    const start = Number(hit.source_start_line || hit.line) || 1;
+    excerpt.forEach((line, index) => {
+      const row = el('div', 'configuration-code-line');
+      if (start + index === Number(hit.line)) row.classList.add('highlight');
+      row.append(el('span', 'configuration-line-number', String(start + index)));
+      row.append(el('span', 'configuration-code-text', line || ' '));
+      code.append(row);
+    });
+    if (!hit.source) code.append(el('div', 'configuration-source-empty', 'No source excerpt was stored for this location.'));
+    source.append(code);
+    root.append(source);
+  }
+
   function svgElement(tag, attrs = {}) {
     const node = document.createElementNS(SVG_NS, tag);
     for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
@@ -799,12 +915,14 @@
   }
 
   function initialize(index) {
+    const configurationIndex = index.default_view === 'configuration';
     state.index = {
       ...index,
       modules: Array.isArray(index.modules) ? index.modules : [],
       symbols: Array.isArray(index.symbols) ? index.symbols : [],
       references: Array.isArray(index.references) ? index.references : [],
       routes: Array.isArray(index.routes) ? index.routes : [],
+      configurations: Array.isArray(index.configurations) ? index.configurations : [],
     };
     byId('project-name').textContent = index.root || 'Local project';
     byId('root-path').textContent = index.root || 'Indexed Python source';
@@ -825,14 +943,30 @@
       option.value = name;
       byId('map-package').append(option);
     });
+    if (configurationIndex) {
+      byId('index-note').textContent = 'Values that look secret are masked in this report.';
+      const definitionCount = state.index.configurations.reduce((total, item) => total + item.definitions.length, 0);
+      const useCount = state.index.configurations.reduce((total, item) => total + item.uses.length, 0);
+      byId('module-count').textContent = state.index.configurations.length.toLocaleString();
+      byId('symbol-count').textContent = definitionCount.toLocaleString();
+      byId('reference-count').textContent = useCount.toLocaleString();
+      document.querySelectorAll('.metric-label').forEach((label, index) => {
+        label.textContent = ['Settings', 'Definitions', 'Code reads'][index];
+      });
+      document.querySelectorAll('.search-wrap, .filter-row, .result-meta, #search-results').forEach((element) => {
+        element.hidden = true;
+      });
+    }
     renderResults();
     renderMap();
     renderRouteFilters();
     renderRoutes();
+    renderConfigurations();
     if (state.index.symbols.length) {
       const first = [...state.index.symbols].sort((a, b) => a.path.localeCompare(b.path) || a.lineno - b.lineno)[0];
       selectSymbol(first);
     }
+    if (configurationIndex) setView('configuration');
   }
 
   document.querySelectorAll('.filter').forEach((button) => button.addEventListener('click', () => {
@@ -860,6 +994,10 @@
     state.routesPath = event.target.value;
     renderRoutes();
   });
+  byId('configuration-search').addEventListener('input', (event) => {
+    state.configurationQuery = event.target.value;
+    renderConfigurations();
+  });
   byId('symbol-location').addEventListener('click', () => {
     byId('source-code').scrollIntoView({ behavior: 'smooth', block: 'center' });
     byId('source-code').focus({ preventScroll: true });
@@ -876,16 +1014,20 @@
     }
   });
 
-  fetch('./index.json', { cache: 'no-store' })
-    .then((response) => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json();
-    })
-    .then(initialize)
-    .catch((error) => {
-      byId('load-error').hidden = false;
-      byId('error-message').textContent = `The local index could not be read (${error.message}).`;
-      byId('index-status').textContent = 'Index unavailable';
-      byId('project-name').textContent = 'No index loaded';
-    });
+  if (window.ATLAS_INDEX) {
+    initialize(window.ATLAS_INDEX);
+  } else {
+    fetch('./index.json', { cache: 'no-store' })
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      })
+      .then(initialize)
+      .catch((error) => {
+        byId('load-error').hidden = false;
+        byId('error-message').textContent = `The local index could not be read (${error.message}).`;
+        byId('index-status').textContent = 'Index unavailable';
+        byId('project-name').textContent = 'No index loaded';
+      });
+  }
 })();

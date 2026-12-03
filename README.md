@@ -126,6 +126,20 @@ uv run codebase-atlas serve .atlas
 
 The explorer stays local to the machine running it. The generated index contains source excerpts for navigation, so keep the output directory private when the repository is private.
 
+## Trace a configuration setting
+
+The configuration explorer collects example definitions, explicit defaults, and code reads for the same setting. It recognizes Python `os.getenv("NAME")`, `os.environ.get("NAME")`, and `os.environ["NAME"]` reads, including imports aliased as `os`, `getenv`, or `environ`. It also recognizes TypeScript `process.env.NAME` references, exact keys in `.env.example` files, and directly named YAML or TOML keys. Nearby comments are included with each result. Values that look secret are masked in the exported HTML.
+
+Scan the bundled sample project and open the report:
+
+```sh
+uv run python -m atlas.config_explorer scan examples/config_explorer/project --html /tmp/atlas-config.html
+```
+
+Open `/tmp/atlas-config.html` in a browser. In the self-contained **Configuration** view, search for `DATABASE_URL`. Select the `.env.example` result to view its example definition, then select the Python and TypeScript results to open their source locations. The report also shows the explicit Python fallback and matching YAML and TOML settings. The example values are placeholders, and secret-looking values are masked in the report.
+
+The bundled project is intentionally small and demonstrates each supported reference pattern in isolation. YAML and TOML matching uses directly named keys such as `DATABASE_URL`; arbitrary expressions, dynamically constructed keys, and indirect configuration loaders are not resolved.
+
 ## Review a pull request
 
 `review` compares two committed Git trees and ranks changed Python symbols by their callers, imports, public entry points, and nearby tests. It reads both revisions directly, so you can compare any two branches, tags, or commit IDs with your current checkout in place. Deleted symbols use the base revision's callers and source locations.

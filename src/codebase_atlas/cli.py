@@ -305,14 +305,22 @@ def _endpoint_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     list_command = commands.add_parser("list", help="list indexed FastAPI endpoints")
-    list_command.add_argument("project", type=Path, help="Python project directory to index")
+    list_command.add_argument(
+        "project", type=Path, help="Python project directory to index"
+    )
     list_command.add_argument("--method", help="filter by HTTP method")
     list_command.add_argument("--path", help="filter by resolved endpoint path")
     list_command.add_argument("--format", choices=("text", "json"), default="text")
 
-    show_command = commands.add_parser("show", help="show an endpoint handler and its indexed calls")
-    show_command.add_argument("project", type=Path, help="Python project directory to index")
-    show_command.add_argument("--method", required=True, help="HTTP method, such as GET")
+    show_command = commands.add_parser(
+        "show", help="show an endpoint handler and its indexed calls"
+    )
+    show_command.add_argument(
+        "project", type=Path, help="Python project directory to index"
+    )
+    show_command.add_argument(
+        "--method", required=True, help="HTTP method, such as GET"
+    )
     show_command.add_argument("--path", required=True, help="resolved endpoint path")
     show_command.add_argument("--format", choices=("text", "json"), default="text")
     return parser
@@ -332,12 +340,12 @@ def _endpoint_matches(
         return False
     if method and method.upper() not in route["methods"]:
         return False
-    if path and (not route["resolved"] or route["path"] != path):
-        return False
-    return True
+    return not (path and (not route["resolved"] or route["path"] != path))
 
 
-def _endpoint_details(data: dict[str, object], route: dict[str, object]) -> dict[str, object]:
+def _endpoint_details(
+    data: dict[str, object], route: dict[str, object]
+) -> dict[str, object]:
     symbols = {symbol["id"]: symbol for symbol in data["symbols"]}
     handler = symbols.get(route["handler"])
     callees = []
@@ -366,20 +374,34 @@ def _print_endpoint_details(details: list[dict[str, object]]) -> None:
         route = detail["route"]
         handler = detail["handler"]
         methods = ", ".join(route["methods"])
-        path = route["path"] if route["resolved"] else f"UNRESOLVED ({route['path_expression'] or 'dynamic path expression'})"
+        path = (
+            route["path"]
+            if route["resolved"]
+            else f"UNRESOLVED ({route['path_expression'] or 'dynamic path expression'})"
+        )
         print(f"{methods} {path}")
         if handler:
-            print(f"Handler {handler['qualname']}  {handler['path']}:{handler['lineno']}")
+            print(
+                f"Handler {handler['qualname']}  {handler['path']}:{handler['lineno']}"
+            )
         else:
-            print(f"Handler {route['handler_name']}  {route['source_path']}:{route['lineno']} (symbol unavailable)")
+            print(
+                f"Handler {route['handler_name']}  {route['source_path']}:{route['lineno']} (symbol unavailable)"
+            )
         callees = detail["callees"]
         if not callees:
             print("  No calls indexed in the handler.")
         for callee in callees:
             status = str(callee["status"]).upper()
             symbol = callee["symbol"]
-            location = f"{symbol['path']}:{symbol['lineno']}" if symbol else "location unavailable"
-            print(f"  {status} {callee['name']}  {location}  (called at {callee['path']}:{callee['line']})")
+            location = (
+                f"{symbol['path']}:{symbol['lineno']}"
+                if symbol
+                else "location unavailable"
+            )
+            print(
+                f"  {status} {callee['name']}  {location}  (called at {callee['path']}:{callee['line']})"
+            )
 
 
 def endpoint_main(argv: list[str] | None = None) -> int:

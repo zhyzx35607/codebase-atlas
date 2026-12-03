@@ -57,6 +57,7 @@
           <button class="view-tab" data-view="map" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="6" rx="1"></rect><rect x="14" y="3" width="7" height="6" rx="1"></rect><rect x="9" y="15" width="7" height="6" rx="1"></rect><path d="m10 7 4-1m4 3-5 6"></path></svg>Module map</button>
           <button class="view-tab" data-view="routes" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6v5H4zM14 14h6v5h-6zM10 7.5h3a3 3 0 0 1 3 3V14"></path><path d="m13 12 3 3 3-3"></path></svg>Endpoints</button>
           <button class="view-tab" data-view="history" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"></path><path d="M3 3v5h5M12 7v5l3 2"></path></svg>History &amp; blame</button>
+          <button class="view-tab" data-view="configuration" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h5M8 16h8"></path></svg>Configuration</button>
           <span class="view-hint" id="view-hint">Select a symbol to trace where it is used</span>
         </div>
 
@@ -122,6 +123,19 @@
             <section class="history-card"><div class="history-card-heading"><h3>Line blame</h3><span id="history-blame-range" class="history-muted"></span></div><div id="history-blame" class="history-blame"></div></section>
           </div>
           <section id="commit-detail" class="commit-detail" hidden></section>
+        </section>
+        <section id="configuration-view" class="view-panel configuration-view" role="tabpanel" hidden>
+          <div class="configuration-heading">
+            <div><h2>Configuration settings</h2><p>Find where a setting is defined and read.</p></div>
+            <label class="configuration-search" for="configuration-search">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
+              <input id="configuration-search" type="search" placeholder="Search settings, for example DATABASE_URL" autocomplete="off" spellcheck="false">
+            </label>
+          </div>
+          <div class="configuration-layout">
+            <nav id="configuration-list" class="configuration-list" aria-label="Configuration settings"></nav>
+            <section id="configuration-detail" class="configuration-detail" aria-live="polite"><div class="configuration-empty">Select a setting to inspect its definitions and uses.</div></section>
+          </div>
         </section>
         <footer class="page-foot"><span>Atlas v<span id="atlas-version">1</span></span><span id="index-note">Symbols and references are indexed from local Python source.</span></footer>
       </main>

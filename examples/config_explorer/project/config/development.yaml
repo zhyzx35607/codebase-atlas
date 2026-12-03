@@ -1,0 +1,2 @@
+# Defaults used by the local deployment configuration.
+DATABASE_URL: sqlite:///./catalog.sqlite3

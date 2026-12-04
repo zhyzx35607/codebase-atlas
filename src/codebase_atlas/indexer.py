@@ -335,7 +335,7 @@ def parse_module(relative: Path, module_name: str, contents: bytes) -> dict[str,
                     exports = [item.value for item in value.elts]
     return {
         **record,
-        "source": source if not symbol_collector.symbols else "",
+        "source": source,
         "exports": exports,
         "statements": statements,
         "imports": import_collector.imports,
@@ -739,14 +739,15 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
         if not dotted:
             return None
         if dotted in state["object_aliases"]:
-            return state["object_aliases"][dotted]
+            candidate = state["object_aliases"][dotted]
+            return candidate if candidate in route_objects else None
         parts = dotted.split(".")
         if parts[0] in state["module_aliases"] and len(parts) > 1:
             candidate = f"{state['module_aliases'][parts[0]]}:{'.'.join(parts[1:])}"
             return candidate if candidate in route_objects else None
         if parts[0] in state["object_aliases"]:
             candidate = state["object_aliases"][parts[0]]
-            return candidate if len(parts) == 1 else None
+            return candidate if len(parts) == 1 and candidate in route_objects else None
         # Handle `import package.routes` followed by `package.routes.router`.
         for alias in state["module_aliases"]:
             if dotted.startswith(f"{alias}."):

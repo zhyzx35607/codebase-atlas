@@ -1,6 +1,6 @@
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { index: null, query: '', symbol: null, module: null, route: null, routesQuery: '', view: 'impact', filters: { package: 'all', fileType: 'all', kind: 'all', changed: false } };
+  const state = { index: null, query: '', symbol: null, module: null, route: null, routesQuery: '', routesMethod: '', routesPath: '', view: 'impact', filters: { package: 'all', fileType: 'all', kind: 'all', changed: false } };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const el = (tag, className, text) => {
@@ -169,8 +169,7 @@
     });
   }
 
-  function focusSourceLine(line) {
-    const source = byId('source-code');
+  function focusSourceLine(line, source = byId('source-code')) {
     source.querySelectorAll('.code-line').forEach((row) => row.classList.remove('reference-marked'));
     const row = source.querySelector(`[data-line="${Number(line)}"]`);
     if (row) {
@@ -181,21 +180,26 @@
   }
 
   function navigateToLocation(path, line, preferredSymbol = null) {
-    const symbol = preferredSymbol || state.index.symbols
+    const module = moduleForPath(path);
+    const symbols = state.index.symbols
       .filter((item) => item.path === path && item.lineno <= line && item.end_lineno >= line)
-      .sort((left, right) => (right.end_lineno - right.lineno) - (left.end_lineno - left.lineno))[0]
+      .sort((left, right) => (right.end_lineno - right.lineno) - (left.end_lineno - left.lineno));
+    const symbol = preferredSymbol || symbols[0]
       || state.index.symbols.filter((item) => item.path === path).sort((left, right) => left.lineno - right.lineno)[0];
     if (symbol) {
       selectSymbol(symbol);
+      if (!(symbol.start_lineno <= line && symbol.end_lineno >= line) && module?.source) {
+        renderSource({ source: module.source, lineno: 1 });
+      }
       requestAnimationFrame(() => focusSourceLine(line));
       return;
     }
-    const module = moduleForPath(path);
     if (module) {
       state.module = module.id;
       setView('map');
       renderMap();
       renderResults();
+      requestAnimationFrame(() => focusSourceLine(line, byId('map-source-code')));
     }
   }
 

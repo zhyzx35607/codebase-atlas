@@ -11,6 +11,7 @@ from atlas.impact_explorer import analyze as analyze_impact
 from atlas.impact_explorer import render_json, render_markdown, render_text
 
 from . import __version__
+from .history import GitHistory
 from .indexer import index_project, scan
 from .review_risk import analyze
 from .review_risk.render import render_checklist, render_html, render_terminal

@@ -55,6 +55,7 @@
         <div class="workspace-tabs" role="tablist" aria-label="Explorer views">
           <button class="view-tab active" data-view="impact" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.5"></circle><circle cx="6" cy="19" r="2.5"></circle><circle cx="18" cy="19" r="2.5"></circle><path d="m10.8 7-3.6 9.7M13.2 7l3.6 9.7M8.5 19h7"></path></svg>Symbol impact</button>
           <button class="view-tab" data-view="map" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="6" rx="1"></rect><rect x="14" y="3" width="7" height="6" rx="1"></rect><rect x="9" y="15" width="7" height="6" rx="1"></rect><path d="m10 7 4-1m4 3-5 6"></path></svg>Module map</button>
+          <button class="view-tab" data-view="database" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"></path></svg>Database</button>
           <button class="view-tab" data-view="routes" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6v5H4zM14 14h6v5h-6zM10 7.5h3a3 3 0 0 1 3 3V14"></path><path d="m13 12 3 3 3-3"></path></svg>Endpoints</button>
           <button class="view-tab" data-view="history" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"></path><path d="M3 3v5h5M12 7v5l3 2"></path></svg>History &amp; blame</button>
           <span class="view-hint" id="view-hint">Select a symbol to trace where it is used</span>
@@ -98,6 +99,20 @@
           <div class="map-frame"><div id="module-map" class="module-map" role="group" aria-label="Module dependency map"></div></div>
           <div class="map-foot"><span id="map-summary" aria-live="polite">—</span><span>Select a module to highlight dependencies and read its source</span></div>
           <div id="module-selection" class="module-selection"><div class="module-prompt">Select a module node to browse its symbols.</div></div>
+        </section>
+        <section id="database-view" class="view-panel database-view" role="tabpanel" hidden>
+          <div class="database-heading">
+            <div><h2>Database relationships</h2><p>Tables, fields, and explicitly declared model links.</p></div>
+            <label class="database-search" for="database-search"><span>Find an entity</span><input id="database-search" type="search" placeholder="Table, model, column, or file" autocomplete="off" spellcheck="false"></label>
+          </div>
+          <div class="database-layout">
+            <nav id="database-entities" class="database-entities" aria-label="Database entities"></nav>
+            <div class="database-diagram-column">
+              <div class="database-canvas-wrap"><div id="database-map" class="database-map" role="group" aria-label="Database relationship diagram"></div></div>
+              <section id="database-detail" class="database-detail" aria-live="polite"><div class="database-empty">Select an entity to inspect its fields and declared relationships.</div></section>
+            </div>
+          </div>
+          <div id="database-summary" class="database-summary" aria-live="polite"></div>
         </section>
         <section id="routes-view" class="view-panel routes-view" role="tabpanel" hidden>
           <div class="routes-heading">

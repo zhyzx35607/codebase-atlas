@@ -135,7 +135,9 @@ def _index_snapshot(repo: Path, revision: str, directory: Path) -> dict[str, Any
 
 def _line_overlaps(symbol: dict[str, Any], ranges: list[tuple[int, int]]) -> bool:
     start_line = symbol.get("start_lineno", symbol["lineno"])
-    return any(start_line <= end and symbol["end_lineno"] >= start for start, end in ranges)
+    return any(
+        start_line <= end and symbol["end_lineno"] >= start for start, end in ranges
+    )
 
 
 def _symbol_key(symbol: dict[str, Any]) -> tuple[str, str, str]:
@@ -347,7 +349,7 @@ def _risk_summary(
         },
         "score": score,
         "public_api": public,
-        "entry_points": _entry_points(symbol, data) if public else [],
+        "entry_points": entry_points,
         "callers": callers,
         "importers": importers,
         "nearby_tests": nearby_tests,

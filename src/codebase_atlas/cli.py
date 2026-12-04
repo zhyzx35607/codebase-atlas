@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -11,10 +12,18 @@ from atlas.impact_explorer import analyze as analyze_impact
 from atlas.impact_explorer import render_json, render_markdown, render_text
 
 from . import __version__
+from .database_map_render import render_html as render_database_map_html
+from .database_map_render import render_mermaid as render_database_map_mermaid
 from .history import GitHistory
 from .indexer import index_project, scan
 from .review_risk import analyze
-from .review_risk.render import render_checklist, render_html, render_terminal
+from .review_risk.render import (
+    render_checklist,
+    render_terminal,
+)
+from .review_risk.render import (
+    render_html as render_review_html,
+)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -47,6 +56,74 @@ def _parser() -> argparse.ArgumentParser:
     routes_command.add_argument(
         "--json", action="store_true", help="print JSON route records"
     )
+
+    database_map_command = commands.add_parser(
+        "database-map", help="map statically declared database models and relationships"
+    )
+    database_map_command.add_argument(
+        "project", type=Path, help="project directory to inspect"
+    )
+    database_map_command.add_argument(
+        "--format",
+        choices=("json", "mermaid", "html"),
+        default="json",
+        help="output format (default: json)",
+    )
+    database_map_command.add_argument(
+        "--out", type=Path, help="write the export to this file instead of stdout"
+    )
+
+    diagram_command = commands.add_parser(
+        "diagram", help="export a module dependency diagram from an Atlas index"
+    )
+    diagram_command.add_argument("atlas", type=Path, help="directory produced by scan")
+    diagram_command.add_argument(
+        "--package", action="append", help="include this package and its descendants"
+    )
+    diagram_command.add_argument(
+        "--format",
+        choices=("mermaid", "svg", "html"),
+        default="html",
+        help="export format (default: html)",
+    )
+    diagram_command.add_argument("--out", type=Path, help="write export to this file")
+
+    history_command = commands.add_parser(
+        "history", help="inspect Git history for indexed source"
+    )
+    history_commands = history_command.add_subparsers(
+        dest="history_command", required=True
+    )
+    file_history = history_commands.add_parser(
+        "file", help="show commits affecting a file"
+    )
+    file_history.add_argument("path")
+    file_history.add_argument("--repo", type=Path, required=True)
+    file_history.add_argument("--start", type=int)
+    file_history.add_argument("--end", type=int)
+    file_history.add_argument("--limit", type=int, default=20)
+    file_history.add_argument("--json", action="store_true")
+    symbol_history = history_commands.add_parser(
+        "symbol", help="show commits affecting a symbol"
+    )
+    symbol_history.add_argument("symbol")
+    symbol_history.add_argument("--repo", type=Path, required=True)
+    symbol_history.add_argument("--limit", type=int, default=20)
+    symbol_history.add_argument("--json", action="store_true")
+    commit_history = history_commands.add_parser(
+        "commit", help="show a commit and its changed files"
+    )
+    commit_history.add_argument("revision")
+    commit_history.add_argument("--repo", type=Path, required=True)
+    commit_history.add_argument("--json", action="store_true")
+    blame_history = history_commands.add_parser(
+        "blame", help="show line ownership for a file"
+    )
+    blame_history.add_argument("path")
+    blame_history.add_argument("--repo", type=Path, required=True)
+    blame_history.add_argument("--line", type=int, required=True)
+    blame_history.add_argument("--end-line", type=int)
+    blame_history.add_argument("--json", action="store_true")
 
     review_command = commands.add_parser(
         "review", help="rank changed symbols by downstream review risk"
@@ -285,11 +362,113 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 _print_routes(routes)
             return 0
+        if args.command == "database-map":
+            data = index_project(args.project)
+            database_map = data["database_map"]
+            if args.format == "json":
+                contents = json.dumps(database_map, indent=2, ensure_ascii=False) + "\n"
+            elif args.format == "mermaid":
+                contents = render_database_map_mermaid(database_map)
+            else:
+                project = args.project.expanduser().resolve()
+                root = (
+                    Path(
+                        os.path.relpath(project, args.out.expanduser().resolve().parent)
+                    )
+                    if args.out
+                    else Path(os.path.relpath(project, Path.cwd()))
+                )
+                contents = render_database_map_html(database_map, root.as_posix())
+            if args.out:
+                output = args.out.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(contents, encoding="utf-8")
+                print(f"Wrote {output}")
+            else:
+                print(contents, end="")
+            return 0
+        if args.command == "diagram":
+            from .architecture import build_graph, filter_graph
+            from .architecture.render import render_html, render_mermaid, render_svg
+
+            atlas = args.atlas.expanduser().resolve()
+            index = json.loads((atlas / "index.json").read_text(encoding="utf-8"))
+            graph = index.get("architecture") or build_graph(index)
+            graph = filter_graph(graph, args.package)
+            render = {
+                "mermaid": render_mermaid,
+                "svg": render_svg,
+                "html": render_html,
+            }[args.format]
+            contents = render(graph)
+            if args.out:
+                output = args.out.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(contents, encoding="utf-8")
+                print(f"Wrote {output}")
+            else:
+                print(contents, end="")
+            return 0
+        if args.command == "history":
+            history = GitHistory(args.repo)
+            if args.history_command == "file":
+                result = history.file_history(
+                    args.path, start=args.start, end=args.end, limit=args.limit
+                )
+            elif args.history_command == "symbol":
+                index = index_project(args.repo)
+                matches = [
+                    symbol
+                    for symbol in index["symbols"]
+                    if args.symbol in {symbol["id"], symbol["name"], symbol["qualname"]}
+                    or args.symbol.casefold()
+                    in {symbol["name"].casefold(), symbol["qualname"].casefold()}
+                ]
+                if len(matches) != 1:
+                    result = {
+                        "available": False,
+                        "reason": f"Expected one symbol named {args.symbol!r}, found {len(matches)}.",
+                        "symbol": None,
+                        "commits": [],
+                    }
+                else:
+                    symbol = matches[0]
+                    result = history.file_history(
+                        symbol["path"],
+                        start=symbol.get("start_lineno", symbol["lineno"]),
+                        end=symbol["end_lineno"],
+                        limit=args.limit,
+                    )
+                    result["symbol"] = {
+                        "id": symbol["id"],
+                        "name": symbol["name"],
+                        "qualname": symbol["qualname"],
+                        "path": symbol["path"],
+                        "lineno": symbol["lineno"],
+                        "end_lineno": symbol["end_lineno"],
+                    }
+            elif args.history_command == "commit":
+                result = history.commit(args.revision)
+            else:
+                result = history.blame(args.path, args.line, args.end_line)
+            if args.json:
+                print(json.dumps(result, indent=2, ensure_ascii=False))
+            elif args.history_command in {"file", "symbol"}:
+                print(
+                    f"History for {result.get('path') or args.path if args.history_command == 'file' else result.get('symbol', {}).get('qualname', args.symbol)}"
+                )
+                if not result.get("available"):
+                    print(result.get("reason") or "History unavailable.")
+                for commit in result.get("commits", []):
+                    print(f"{commit.get('short_hash', '')} {commit.get('subject', '')}")
+            else:
+                print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
         if args.command == "review":
             report = analyze(args.repo, args.base, args.head)
             print(render_terminal(report), end="")
             for path, render in (
-                (args.html, render_html),
+                (args.html, render_review_html),
                 (args.markdown, render_checklist),
             ):
                 if path is not None:
@@ -322,3 +501,77 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as error:
         parser.error(str(error))
     return 2
+
+
+def endpoint_main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="atlas endpoints")
+    commands = parser.add_subparsers(dest="command", required=True)
+    list_command = commands.add_parser("list", help="list indexed endpoints")
+    list_command.add_argument("project", type=Path)
+    list_command.add_argument("--format", choices=("json", "text"), default="text")
+    show_command = commands.add_parser(
+        "show", help="show an endpoint and its direct calls"
+    )
+    show_command.add_argument("project", type=Path)
+    show_command.add_argument("--method", required=True)
+    show_command.add_argument("--path", required=True)
+    show_command.add_argument("--format", choices=("json", "text"), default="text")
+    args = parser.parse_args(argv)
+    try:
+        data = index_project(args.project)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    routes = data["routes"]
+    if args.command == "list":
+        if args.format == "json":
+            print(json.dumps(routes, indent=2))
+        else:
+            for route in routes:
+                path = route["path"] or route["path_expression"] or "<dynamic>"
+                print(
+                    f"{', '.join(route['methods']):<16} {path}  {route['source_path']}:{route['lineno']}"
+                )
+        return 0
+
+    matches = [
+        route
+        for route in routes
+        if args.method.upper() in route["methods"] and route["path"] == args.path
+    ]
+    if len(matches) != 1:
+        parser.error(
+            f"expected one route for {args.method.upper()} {args.path}, found {len(matches)}"
+        )
+    route = matches[0]
+    symbols = {symbol["id"]: symbol for symbol in data["symbols"]}
+    handler = symbols.get(route["handler"])
+    callees = []
+    for reference in data["references"]:
+        if reference.get("from") != route["handler"] or reference.get("kind") != "call":
+            continue
+        symbol = symbols.get(reference.get("to")) if reference.get("resolved") else None
+        callees.append(
+            {
+                "name": symbol["name"]
+                if symbol
+                else reference["target"].split(".")[-1],
+                "status": reference.get("confidence", "unresolved")
+                if reference.get("resolved")
+                else "unresolved",
+                "symbol": symbol,
+            }
+        )
+    result = {"route": route, "handler": handler, "callees": callees}
+    if args.format == "json":
+        print(json.dumps(result, indent=2))
+    else:
+        print(
+            f"{args.method.upper()} {args.path} — {route['handler_name']} ({route['source_path']}:{route['lineno']})"
+        )
+        for callee in callees:
+            symbol = callee["symbol"]
+            location = (
+                f"{symbol['path']}:{symbol['lineno']}" if symbol else "not indexed"
+            )
+            print(f"  {callee['name']} [{callee['status']}] {location}")
+    return 0

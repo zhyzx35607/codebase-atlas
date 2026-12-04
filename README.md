@@ -97,6 +97,29 @@ uv run atlas serve .atlas
 
 The Flask request is handled by `flask_example.app.get_item`, which calls `flask_example.catalog.lookup_item`. Its blueprint registration adds the `/api` prefix.
 
+## Explore database models
+
+`database-map` statically reads explicit SQLAlchemy and Django model declarations
+without importing application code or connecting to a database. It reports
+tables, columns, primary keys, foreign keys, nullable fields, and recognized
+relationship targets. Dynamic and unresolved targets remain labeled in the
+output. `scan` also bundles the map in the browser explorer, where entities can
+be searched and followed to their source definitions.
+
+The bundled examples include a runnable SQLAlchemy project and Django app, and
+the example guide documents the supported declaration patterns:
+
+```sh
+atlas database-map examples/database_map/sqlalchemy --format json --out .atlas/sqlalchemy-map.json
+atlas database-map examples/database_map/sqlalchemy --format mermaid --out .atlas/sqlalchemy-map.mmd
+atlas database-map examples/database_map/django_project --format html --out .atlas/django-map.html
+atlas scan examples/database_map/sqlalchemy --out .atlas/sqlalchemy
+atlas serve .atlas/sqlalchemy
+```
+
+See [the database map example guide](examples/database_map/README.md) for the
+SQLAlchemy and Django declarations Atlas recognizes and commands to run them.
+
 ## Trace symbol impact
 
 `impact` indexes a Python project and follows statically resolved callers and callees. The report links each symbol to its source line, lists HTTP routes reachable through callers, and finds test files that exercise the selected symbol or its neighbors.

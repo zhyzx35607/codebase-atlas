@@ -74,7 +74,10 @@ class _SymbolCollector(ast.NodeVisitor):
                 "path": self.path,
                 "lineno": line,
                 "start_lineno": min(
-                    [line, *(item.lineno for item in getattr(node, "decorator_list", []))]
+                    [
+                        line,
+                        *(item.lineno for item in getattr(node, "decorator_list", [])),
+                    ]
                 ),
                 "end_lineno": getattr(node, "end_lineno", line),
                 "source": _source_for(node, self.source_lines),
@@ -104,7 +107,11 @@ class _SymbolCollector(ast.NodeVisitor):
             return
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
         for target in targets:
-            if isinstance(target, ast.Name) and target.id.isupper() and target.id != "__ALL__":
+            if (
+                isinstance(target, ast.Name)
+                and target.id.isupper()
+                and target.id != "__ALL__"
+            ):
                 self._add(node, target.id, "config")
 
     def visit_Assign(self, node: ast.Assign) -> None:
@@ -496,7 +503,10 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
             if target_id is not None:
                 target_symbol = symbols_by_id[target_id]
-                if reference["kind"] == "reference" and target_symbol["kind"] != "config":
+                if (
+                    reference["kind"] == "reference"
+                    and target_symbol["kind"] != "config"
+                ):
                     continue
                 reference["to"] = target_id
                 reference["resolved"] = True
@@ -1007,7 +1017,18 @@ def _git_context(project: Path) -> tuple[str | None, list[dict[str, str]]]:
             text=True,
         )
         status_result = subprocess.run(
-            ["git", "-C", str(repository), "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", project_prefix or "."],
+            [
+                "git",
+                "-C",
+                str(repository),
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--no-renames",
+                "--",
+                project_prefix or ".",
+            ],
             capture_output=True,
             check=True,
         )
@@ -1031,6 +1052,8 @@ def _git_context(project: Path) -> tuple[str | None, list[dict[str, str]]]:
 
 def index_project(root: str | Path) -> dict[str, Any]:
     """Build an in-memory Atlas index for CLI views that do not need to write files."""
+    from .database_map import extract_database_map
+
     project = Path(root).expanduser().resolve()
     if not project.is_dir():
         raise ValueError(f"project directory does not exist: {project}")
@@ -1060,12 +1083,18 @@ def index_project(root: str | Path) -> dict[str, Any]:
         "symbols": symbols,
         "references": references,
         "routes": _route_index(project, modules),
+        "database_map": {
+            **extract_database_map(project),
+            "project": project.name,
+        },
     }
 
 
 def scan(root: str | Path, out: str | Path) -> dict[str, Any]:
     from .architecture import build_graph
     from .architecture.render import render_html, render_mermaid, render_svg
+    from .database_map_render import render_html as render_database_map_html
+    from .database_map_render import render_mermaid as render_database_map_mermaid
 
     project = Path(root).expanduser().resolve()
     output = Path(out).expanduser().resolve()
@@ -1075,6 +1104,9 @@ def scan(root: str | Path, out: str | Path) -> dict[str, Any]:
     output.mkdir(parents=True, exist_ok=True)
     (output / "index.json").write_text(
         json.dumps(data, indent=2) + "\n", encoding="utf-8"
+    )
+    (output / "database_map.json").write_text(
+        json.dumps(data["database_map"], indent=2) + "\n", encoding="utf-8"
     )
 
     web_dir = Path(__file__).with_name("web")
@@ -1088,4 +1120,9 @@ def scan(root: str | Path, out: str | Path) -> dict[str, Any]:
         (output / f"architecture.{extension}").write_text(
             render(data["architecture"]), encoding="utf-8"
         )
+    for extension, contents in (
+        ("html", render_database_map_html(data["database_map"], data["source_root"])),
+        ("mmd", render_database_map_mermaid(data["database_map"])),
+    ):
+        (output / f"database_map.{extension}").write_text(contents, encoding="utf-8")
     return data

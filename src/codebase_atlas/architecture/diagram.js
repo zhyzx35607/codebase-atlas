@@ -1,0 +1,188 @@
+(() => {
+  const graph = JSON.parse(document.getElementById('diagram-data').textContent);
+  const byId = (id) => document.getElementById(id);
+  const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
+  const svg = byId('diagram').querySelector('svg');
+  const filter = byId('package-filter');
+  let selected = null;
+  const matches = (item) => !filter.value || item.package === filter.value || item.package.startsWith(filter.value + '.');
+  const visibleNodes = () => graph.nodes.filter(matches);
+  const visibleEdges = () => {
+    const ids = new Set(visibleNodes().map((node) => node.id));
+    return graph.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
+  };
+
+  for (const cluster of graph.clusters) {
+    const option = document.createElement('option');
+    option.value = cluster.id;
+    option.textContent = cluster.name;
+    filter.append(option);
+  }
+
+  function showSource(node, symbol) {
+    const item = symbol || node;
+    byId('source-title').textContent = symbol ? symbol.qualname || symbol.name : node.name;
+    byId('source-location').textContent = (item.path || node.path) + ':' + (item.lineno || 1) + ' · ' + node.id;
+    const code = byId('source-code');
+    code.replaceChildren();
+    const source = item.source || '# No source excerpt is stored for this module.';
+    String(source).replace(/\r\n/g, '\n').split('\n').forEach((line, number) => {
+      const row = document.createElement('span');
+      row.className = 'source-line';
+      row.dataset.line = String((item.lineno || 1) + number);
+      const gutter = document.createElement('span');
+      gutter.className = 'line-number';
+      gutter.textContent = row.dataset.line;
+      row.append(gutter, document.createTextNode(line || ' '));
+      code.append(row);
+    });
+    document.querySelectorAll('#symbol-list button').forEach((button) => button.classList.toggle('active', button.dataset.symbol === symbol?.id));
+    code.scrollTop = 0;
+  }
+
+  function highlight() {
+    const incoming = new Set(graph.edges.filter((edge) => edge.target === selected).map((edge) => edge.source));
+    const outgoing = new Set(graph.edges.filter((edge) => edge.source === selected).map((edge) => edge.target));
+    svg.querySelectorAll('[data-node]').forEach((element) => {
+      const id = element.dataset.node;
+      element.classList.toggle('selected', id === selected);
+      element.classList.toggle('incoming', id !== selected && incoming.has(id));
+      element.classList.toggle('outgoing', id !== selected && outgoing.has(id));
+      element.classList.toggle('muted', Boolean(selected && id !== selected && !incoming.has(id) && !outgoing.has(id)));
+      element.setAttribute('aria-pressed', String(id === selected));
+    });
+    svg.querySelectorAll('.diagram-edge').forEach((edge) => {
+      edge.classList.toggle('incoming', edge.dataset.target === selected);
+      edge.classList.toggle('outgoing', edge.dataset.source === selected);
+      edge.classList.toggle('muted', Boolean(selected && edge.dataset.source !== selected && edge.dataset.target !== selected));
+    });
+  }
+
+  function selectNode(id) {
+    const node = nodes.get(id);
+    selected = id;
+    const list = byId('symbol-list');
+    list.replaceChildren();
+    for (const symbol of node.symbols || []) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.symbol = symbol.id;
+      button.textContent = symbol.qualname || symbol.name;
+      button.addEventListener('click', () => showSource(node, symbol));
+      list.append(button);
+    }
+    const dependencies = byId('dependencies');
+    dependencies.replaceChildren();
+    for (const [label, items] of [
+      ['Imported by', graph.edges.filter((edge) => edge.target === id).map((edge) => edge.source)],
+      ['Depends on', graph.edges.filter((edge) => edge.source === id).map((edge) => edge.target)],
+    ]) {
+      const row = document.createElement('p');
+      row.append(label + ': ');
+      if (!items.length) row.append('none');
+      items.forEach((item, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = item;
+        button.addEventListener('click', () => {
+          if (!matches(nodes.get(item))) {
+            filter.value = '';
+            applyFilter();
+          }
+          selectNode(item);
+        });
+        if (index) row.append(', ');
+        row.append(button);
+      });
+      dependencies.append(row);
+    }
+    showSource(node, node.symbols?.[0]);
+    highlight();
+    history.replaceState(null, '', '#module=' + encodeURIComponent(id));
+  }
+
+  function applyFilter() {
+    const ids = new Set(visibleNodes().map((node) => node.id));
+    svg.querySelectorAll('[data-node]').forEach((node) => node.classList.toggle('is-hidden', !ids.has(node.dataset.node)));
+    svg.querySelectorAll('.diagram-edge').forEach((edge) => edge.classList.toggle('is-hidden', !ids.has(edge.dataset.source) || !ids.has(edge.dataset.target)));
+    const boxes = [];
+    svg.querySelectorAll('.diagram-cluster').forEach((box) => {
+      const cluster = graph.clusters.find((item) => item.id === box.dataset.package);
+      const visible = cluster.nodes.some((id) => ids.has(id));
+      box.classList.toggle('is-hidden', !visible);
+      if (visible) boxes.push(box);
+    });
+    if (boxes.length) {
+      const top = Math.min(...boxes.map((box) => Number(box.dataset.top))) - 20;
+      const bottom = Math.max(...boxes.map((box) => Number(box.dataset.top) + Number(box.dataset.height))) + 20;
+      svg.setAttribute('viewBox', '0 ' + top + ' 940 ' + (bottom - top));
+      svg.setAttribute('height', String(bottom - top));
+    }
+    byId('diagram-summary').textContent = ids.size + ' modules · ' + visibleEdges().length + ' dependencies';
+    if (selected && !ids.has(selected)) {
+      selected = null;
+      byId('source-title').textContent = 'Select a module';
+      byId('source-location').textContent = 'Choose a visible node to inspect its source.';
+      byId('source-code').replaceChildren();
+      byId('symbol-list').replaceChildren();
+      byId('dependencies').replaceChildren();
+    }
+    highlight();
+  }
+
+  svg.querySelectorAll('[data-node]').forEach((node) => {
+    node.setAttribute('tabindex', '0');
+    node.setAttribute('role', 'button');
+    node.addEventListener('click', (event) => { event.preventDefault(); selectNode(node.dataset.node); });
+    node.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectNode(node.dataset.node); }
+    });
+  });
+  filter.addEventListener('change', applyFilter);
+
+  function download(contents, type, filename) {
+    const url = URL.createObjectURL(new Blob([contents], { type }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  byId('export-mermaid').addEventListener('click', () => {
+    const visible = visibleNodes();
+    const ids = new Map(visible.map((node, index) => [node.id, 'n' + index]));
+    const label = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\n/g, ' ');
+    const lines = ['flowchart LR'];
+    graph.clusters.forEach((cluster, index) => {
+      const members = visible.filter((node) => node.package === cluster.id);
+      if (!members.length) return;
+      lines.push('  subgraph c' + index + '["' + label(cluster.name) + '"]');
+      members.forEach((node) => lines.push('    ' + ids.get(node.id) + '["' + label(node.name) + '"]'));
+      lines.push('  end');
+    });
+    visibleEdges().forEach((edge) => lines.push('  ' + ids.get(edge.source) + ' --> ' + ids.get(edge.target)));
+    visible.forEach((node) => {
+      const symbol = node.symbols?.[0] || node;
+      const path = (symbol.path || node.path).split('/').map(encodeURIComponent).join('/');
+      lines.push('  click ' + ids.get(node.id) + ' "' + path + '#L' + (symbol.lineno || 1) + '" "Open source"');
+    });
+    download(lines.join('\n') + '\n', 'text/plain', 'architecture.mmd');
+  });
+
+  byId('export-svg').addEventListener('click', () => {
+    const copy = svg.cloneNode(true);
+    copy.querySelectorAll('.is-hidden').forEach((item) => item.remove());
+    copy.querySelectorAll('[data-node]').forEach((element) => {
+      const node = nodes.get(element.dataset.node);
+      const symbol = node.symbols?.[0] || node;
+      const path = (symbol.path || node.path).split('/').map(encodeURIComponent).join('/');
+      element.setAttribute('href', path + '#L' + (symbol.lineno || 1));
+    });
+    download(new XMLSerializer().serializeToString(copy), 'image/svg+xml', 'architecture.svg');
+  });
+
+  applyFilter();
+  const initial = new URLSearchParams(location.hash.slice(1)).get('module');
+  if (nodes.has(initial)) selectNode(initial);
+})();

@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import io
 import json
+import os
 import shutil
 import subprocess
 import tokenize
@@ -28,7 +29,9 @@ SKIP_DIRECTORIES = {
 
 def _module_name(relative_path: Path, root_name: str) -> str:
     parts = list(relative_path.with_suffix("").parts)
-    if parts[-1] == "__init__":
+    if parts and parts[0] == "src":
+        parts.pop(0)
+    if parts and parts[-1] == "__init__":
         parts.pop()
     if not parts:
         parts = [root_name]
@@ -224,7 +227,9 @@ class _CallCollector(ast.NodeVisitor):
         if isinstance(node, ast.Name):
             return node.id
         if isinstance(node, ast.Attribute):
-            if isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name):
+            if isinstance(node.value, ast.Call) and isinstance(
+                node.value.func, ast.Name
+            ):
                 return f"{node.value.func.id}.{node.attr}"
             base = _CallCollector._expression(node.value)
             return f"{base}.{node.attr}" if base else None
@@ -233,7 +238,9 @@ class _CallCollector(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         target = self._expression(node.func)
         if target:
-            heuristic = isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Call)
+            heuristic = isinstance(node.func, ast.Attribute) and isinstance(
+                node.func.value, ast.Call
+            )
             self.references.append(
                 {
                     "from": self.symbol_stack[-1] if self.symbol_stack else None,
@@ -280,13 +287,27 @@ def parse_module(relative: Path, module_name: str, contents: bytes) -> dict[str,
         source = contents.decode(encoding)
         tree = ast.parse(source, filename=path)
     except (SyntaxError, UnicodeError) as error:
-        message = f"SyntaxError at line {error.lineno}: {error.msg}" if isinstance(error, SyntaxError) else str(error)
-        return {**record, "imports": [], "symbols": [], "references": [], "error": message}
+        message = (
+            f"SyntaxError at line {error.lineno}: {error.msg}"
+            if isinstance(error, SyntaxError)
+            else str(error)
+        )
+        return {
+            **record,
+            "imports": [],
+            "symbols": [],
+            "references": [],
+            "error": message,
+        }
 
     lines = source.splitlines(keepends=True)
     symbol_collector = _SymbolCollector(module_name, path, lines)
     symbol_collector.visit(tree)
-    package_name = module_name if relative.name == "__init__.py" else module_name.rpartition(".")[0]
+    package_name = (
+        module_name
+        if relative.name == "__init__.py"
+        else module_name.rpartition(".")[0]
+    )
     import_collector = _ImportCollector(package_name)
     import_collector.visit(tree)
     call_collector = _CallCollector(path, symbol_collector.node_ids)
@@ -302,14 +323,19 @@ def parse_module(relative: Path, module_name: str, contents: bytes) -> dict[str,
         statements.append((node.lineno, node.end_lineno))
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if any(isinstance(target, ast.Name) and target.id == "__all__" for target in targets):
+            if any(
+                isinstance(target, ast.Name) and target.id == "__all__"
+                for target in targets
+            ):
                 value = node.value
                 if isinstance(value, (ast.List, ast.Tuple, ast.Set)) and all(
-                    isinstance(item, ast.Constant) and isinstance(item.value, str) for item in value.elts
+                    isinstance(item, ast.Constant) and isinstance(item.value, str)
+                    for item in value.elts
                 ):
                     exports = [item.value for item in value.elts]
     return {
         **record,
+        "source": source if not symbol_collector.symbols else "",
         "exports": exports,
         "statements": statements,
         "imports": import_collector.imports,
@@ -326,7 +352,9 @@ def _python_files(root: Path) -> list[Path]:
     )
 
 
-def _symbol_indexes(modules: list[dict[str, Any]]) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+def _symbol_indexes(
+    modules: list[dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]]]:
     by_id: dict[str, dict[str, Any]] = {}
     by_qualname: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for module in modules:
@@ -344,20 +372,31 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for item in module["imports"]:
             base_module = item["module"]
             imported_name = item["name"]
-            candidate = f"{base_module}.{imported_name}" if imported_name and base_module else (imported_name or base_module)
+            candidate = (
+                f"{base_module}.{imported_name}"
+                if imported_name and base_module
+                else (imported_name or base_module)
+            )
             destination = candidate if candidate in module_by_name else base_module
             resolved_module = module_by_name.get(destination)
             item["target"] = resolved_module["id"] if resolved_module else None
             item["resolved"] = resolved_module is not None
             item["confidence"] = "static" if resolved_module else "unresolved"
             if item["scope"] is None and imported_name and destination == base_module:
-                reexports[module["name"], item["alias"] or imported_name] = (base_module, imported_name)
+                reexports[module["name"], item["alias"] or imported_name] = (
+                    base_module,
+                    imported_name,
+                )
 
-    def resolve_import(module: dict[str, Any], scope: str | None, name: str) -> str | None:
+    def resolve_import(
+        module: dict[str, Any], scope: str | None, name: str
+    ) -> str | None:
         scope_name = scope
         while True:
             for item in module["imports"]:
-                imported_as = item["alias"] or item["name"] or item["module"].split(".")[0]
+                imported_as = (
+                    item["alias"] or item["name"] or item["module"].split(".")[0]
+                )
                 if item["scope"] == scope_name and imported_as == name:
                     if item["statement"] == "import":
                         return f"module:{item['module']}:{'alias' if item['alias'] else 'root'}"
@@ -405,7 +444,11 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
             from_symbol = symbols_by_id.get(reference["from"])
             scope = from_symbol["qualname"] if from_symbol else None
             target_id: str | None = None
-            confidence = reference["confidence"] if reference["confidence"] == "heuristic" else "static"
+            confidence = (
+                reference["confidence"]
+                if reference["confidence"] == "heuristic"
+                else "static"
+            )
 
             parts = target_name.split(".")
             imported = resolve_import(module, scope, parts[0])
@@ -416,7 +459,11 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     imported_tail = candidate_module.split(".")[1:]
                     if remainder[: len(imported_tail)] == imported_tail:
                         remainder = remainder[len(imported_tail) :]
-                candidates = resolve_symbol(candidate_module, ".".join(remainder)) if remainder else []
+                candidates = (
+                    resolve_symbol(candidate_module, ".".join(remainder))
+                    if remainder
+                    else []
+                )
                 if len(candidates) == 1:
                     target_id = candidates[0]["id"]
             elif imported and imported.startswith("symbol:"):
@@ -430,7 +477,9 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if target_id is None and len(parts) == 1:
                 current_scope = scope
                 while current_scope:
-                    candidates = resolve_symbol(module["name"], f"{current_scope}.{target_name}")
+                    candidates = resolve_symbol(
+                        module["name"], f"{current_scope}.{target_name}"
+                    )
                     if len(candidates) == 1:
                         target_id = candidates[0]["id"]
                         break
@@ -477,8 +526,16 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
             target_parts = reference["target"].split(".")
             if len(target_parts) != 2 or target_parts[0] not in {"self", "cls"}:
                 continue
-            class_name = caller["qualname"].rsplit(".", 1)[0] if "." in caller["qualname"] else ""
-            candidates = [symbol for symbol in classes.get(class_name, []) if symbol["name"] == target_parts[1]]
+            class_name = (
+                caller["qualname"].rsplit(".", 1)[0]
+                if "." in caller["qualname"]
+                else ""
+            )
+            candidates = [
+                symbol
+                for symbol in classes.get(class_name, [])
+                if symbol["name"] == target_parts[1]
+            ]
             if len(candidates) == 1:
                 reference["to"] = candidates[0]["id"]
                 reference["resolved"] = True
@@ -497,7 +554,11 @@ def _dotted_name(node: ast.AST) -> str | None:
 
 
 def _string_value(node: ast.AST | None) -> str | None:
-    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+    return (
+        node.value
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        else None
+    )
 
 
 def _keyword(call: ast.Call, name: str) -> ast.AST | None:
@@ -530,23 +591,40 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
         states[module["id"]] = state
 
         for imported in module["imports"]:
-            local_name = imported["alias"] or imported["name"] or imported["module"].split(".")[0]
+            local_name = (
+                imported["alias"]
+                or imported["name"]
+                or imported["module"].split(".")[0]
+            )
             imported_module = imported["module"]
             imported_name = imported["name"]
             framework = None
-            if imported_module == "fastapi" and imported_name in {"FastAPI", "APIRouter"}:
-                framework = ("fastapi", "app" if imported_name == "FastAPI" else "router")
-            elif imported_module in {"fastapi.routing"} and imported_name == "APIRouter":
+            if imported_module == "fastapi" and imported_name in {
+                "FastAPI",
+                "APIRouter",
+            }:
+                framework = (
+                    "fastapi",
+                    "app" if imported_name == "FastAPI" else "router",
+                )
+            elif (
+                imported_module in {"fastapi.routing"} and imported_name == "APIRouter"
+            ):
                 framework = ("fastapi", "router")
             elif imported_module == "flask" and imported_name in {"Flask", "Blueprint"}:
-                framework = ("flask", "app" if imported_name == "Flask" else "blueprint")
+                framework = (
+                    "flask",
+                    "app" if imported_name == "Flask" else "blueprint",
+                )
             if framework:
                 state["framework_imports"][local_name] = framework
 
             if imported["statement"] == "from" and imported["name"]:
                 target_module = imported.get("target") or imported_module
                 if target_module in module_by_name:
-                    state["object_aliases"][local_name] = f"{target_module}:{imported_name}"
+                    state["object_aliases"][local_name] = (
+                        f"{target_module}:{imported_name}"
+                    )
             elif imported["statement"] == "import":
                 target_module = imported.get("target") or imported_module
                 if target_module in module_by_name:
@@ -560,7 +638,9 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
                     local_name = imported["alias"] or imported_root
                     state["framework_imports"][local_name] = (imported_root, "module")
 
-    def constructor_kind(module_id: str, function_name: str | None) -> tuple[str, str] | None:
+    def constructor_kind(
+        module_id: str, function_name: str | None
+    ) -> tuple[str, str] | None:
         if not function_name:
             return None
         state = states[module_id]
@@ -597,15 +677,29 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
             kind = constructor_kind(module_id, _dotted_name(value.func))
             if not kind:
                 continue
-            targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
+            targets = (
+                statement.targets
+                if isinstance(statement, ast.Assign)
+                else [statement.target]
+            )
             for target in targets:
                 name = assignment_target(target)
                 if not name:
                     continue
                 framework, object_kind = kind
-                prefix_node = _keyword(value, "prefix") if object_kind == "router" else _keyword(value, "url_prefix") if object_kind == "blueprint" else None
+                prefix_node = (
+                    _keyword(value, "prefix")
+                    if object_kind == "router"
+                    else _keyword(value, "url_prefix")
+                    if object_kind == "blueprint"
+                    else None
+                )
                 prefix = _string_value(prefix_node)
-                prefix_expression = ast.unparse(prefix_node) if prefix_node is not None and prefix is None else None
+                prefix_expression = (
+                    ast.unparse(prefix_node)
+                    if prefix_node is not None and prefix is None
+                    else None
+                )
                 object_id = f"{module_id}:{name}"
                 route_objects[object_id] = {
                     "framework": framework,
@@ -617,9 +711,16 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
 
         # Simple module-level aliases such as `api = router` preserve route ownership.
         for statement in tree.body:
-            if not isinstance(statement, (ast.Assign, ast.AnnAssign)) or statement.value is None:
+            if (
+                not isinstance(statement, (ast.Assign, ast.AnnAssign))
+                or statement.value is None
+            ):
                 continue
-            target_nodes = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
+            target_nodes = (
+                statement.targets
+                if isinstance(statement, ast.Assign)
+                else [statement.target]
+            )
             source_name = _dotted_name(statement.value)
             if not source_name or "." in source_name:
                 continue
@@ -647,10 +748,15 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
             candidate = state["object_aliases"][parts[0]]
             return candidate if len(parts) == 1 else None
         # Handle `import package.routes` followed by `package.routes.router`.
-        for alias, target_module in state["module_aliases"].items():
+        for alias in state["module_aliases"]:
             if dotted.startswith(f"{alias}."):
                 remainder = dotted[len(alias) + 1 :]
-                candidates = [name for name in module_by_name if name.endswith("." + remainder.rsplit(".", 1)[0]) or name == remainder.rsplit(".", 1)[0]]
+                candidates = [
+                    name
+                    for name in module_by_name
+                    if name.endswith("." + remainder.rsplit(".", 1)[0])
+                    or name == remainder.rsplit(".", 1)[0]
+                ]
                 for imported_module in candidates:
                     candidate = f"{imported_module}:{remainder.rsplit('.', 1)[-1]}"
                     if candidate in route_objects:
@@ -661,7 +767,9 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
         tree = state["tree"]
         module = state["module"]
         for node in ast.walk(tree):
-            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            if not isinstance(node, ast.Call) or not isinstance(
+                node.func, ast.Attribute
+            ):
                 continue
             method = node.func.attr
             parent_object = resolve_object(module_id, node.func.value)
@@ -669,29 +777,45 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
                 continue
             framework = route_objects[parent_object]["framework"]
             if framework == "fastapi" and method == "include_router":
-                child_expression = node.args[0] if node.args else _keyword(node, "router")
+                child_expression = (
+                    node.args[0] if node.args else _keyword(node, "router")
+                )
                 child_object = resolve_object(module_id, child_expression)
                 if child_object:
                     prefix_node = _keyword(node, "prefix")
-                    mounts.append({
-                        "parent": parent_object,
-                        "child": child_object,
-                        "prefix": _string_value(prefix_node),
-                        "prefix_expression": ast.unparse(prefix_node) if prefix_node is not None and _string_value(prefix_node) is None else None,
-                    })
+                    mounts.append(
+                        {
+                            "parent": parent_object,
+                            "child": child_object,
+                            "prefix": _string_value(prefix_node),
+                            "prefix_expression": ast.unparse(prefix_node)
+                            if prefix_node is not None
+                            and _string_value(prefix_node) is None
+                            else None,
+                        }
+                    )
             elif framework == "flask" and method == "register_blueprint":
-                child_expression = node.args[0] if node.args else _keyword(node, "blueprint")
+                child_expression = (
+                    node.args[0] if node.args else _keyword(node, "blueprint")
+                )
                 child_object = resolve_object(module_id, child_expression)
                 if child_object:
                     prefix_node = _keyword(node, "url_prefix")
-                    mounts.append({
-                        "parent": parent_object,
-                        "child": child_object,
-                        "prefix": _string_value(prefix_node),
-                        "prefix_expression": ast.unparse(prefix_node) if prefix_node is not None and _string_value(prefix_node) is None else None,
-                    })
+                    mounts.append(
+                        {
+                            "parent": parent_object,
+                            "child": child_object,
+                            "prefix": _string_value(prefix_node),
+                            "prefix_expression": ast.unparse(prefix_node)
+                            if prefix_node is not None
+                            and _string_value(prefix_node) is None
+                            else None,
+                        }
+                    )
 
-    def route_prefix_chains(object_id: str, parents: tuple[str, ...] = ()) -> list[list[dict[str, str | None]]]:
+    def route_prefix_chains(
+        object_id: str, parents: tuple[str, ...] = ()
+    ) -> list[list[dict[str, str | None]]]:
         if object_id in parents:
             return []
         item = route_objects[object_id]
@@ -701,12 +825,22 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
             return [[own]] if item["kind"] in {"router", "blueprint"} else [[]]
         chains: list[list[dict[str, str | None]]] = []
         for mount in incoming:
-            for parent_chain in route_prefix_chains(mount["parent"], (*parents, object_id)):
-                mount_prefix = {"literal": mount["prefix"], "expression": mount["prefix_expression"]}
+            for parent_chain in route_prefix_chains(
+                mount["parent"], (*parents, object_id)
+            ):
+                mount_prefix = {
+                    "literal": mount["prefix"],
+                    "expression": mount["prefix_expression"],
+                }
                 if item["framework"] == "flask" and item["kind"] == "blueprint":
                     # Flask's register_blueprint(url_prefix=...) replaces the
                     # blueprint's declared url_prefix when one is supplied.
-                    effective_prefix = mount_prefix if mount_prefix["literal"] is not None or mount_prefix["expression"] else own
+                    effective_prefix = (
+                        mount_prefix
+                        if mount_prefix["literal"] is not None
+                        or mount_prefix["expression"]
+                        else own
+                    )
                     chains.append([*parent_chain, effective_prefix])
                 else:
                     chains.append([*parent_chain, mount_prefix, own])
@@ -714,7 +848,9 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
 
     http_methods = {"get", "post", "put", "delete", "options", "head", "patch", "trace"}
 
-    def method_values(call: ast.Call, decorator_method: str, framework: str) -> list[str]:
+    def method_values(
+        call: ast.Call, decorator_method: str, framework: str
+    ) -> list[str]:
         if decorator_method in http_methods:
             return [decorator_method.upper()]
         methods_node = _keyword(call, "methods")
@@ -728,7 +864,13 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
     for module_id, state in states.items():
         module = state["module"]
         tree = state["tree"]
-        def visit_scope(body: list[ast.stmt], scope: list[str]) -> None:
+
+        def visit_scope(
+            body: list[ast.stmt],
+            scope: list[str],
+            module_id: str = module_id,
+            module: dict[str, Any] = module,
+        ) -> None:
             for node in body:
                 if isinstance(node, ast.ClassDef):
                     visit_scope(node.body, [*scope, node.name])
@@ -745,19 +887,53 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
                             continue
                         container = route_objects[container_id]
                         decorator_method = function.attr
-                        if decorator_method not in http_methods | {"route", "api_route"}:
+                        if decorator_method not in http_methods | {
+                            "route",
+                            "api_route",
+                        }:
                             continue
-                        if decorator_method == "api_route" and container["framework"] != "fastapi":
+                        if (
+                            decorator_method == "api_route"
+                            and container["framework"] != "fastapi"
+                        ):
                             continue
-                        path_node = call.args[0] if call and call.args else (_keyword(call, "path") or _keyword(call, "rule") if call else None)
+                        path_node = (
+                            call.args[0]
+                            if call and call.args
+                            else (
+                                _keyword(call, "path") or _keyword(call, "rule")
+                                if call
+                                else None
+                            )
+                        )
                         literal_path = _string_value(path_node)
-                        path_expression = ast.unparse(path_node) if path_node is not None and literal_path is None else None
-                        methods = method_values(call, decorator_method, container["framework"]) if call else [decorator_method.upper()]
-                        for chain_number, chain in enumerate(route_prefix_chains(container_id)):
-                            literal_prefixes = [part["literal"] for part in chain if part["literal"]]
-                            dynamic_prefixes = [part["expression"] for part in chain if part["expression"]]
+                        path_expression = (
+                            ast.unparse(path_node)
+                            if path_node is not None and literal_path is None
+                            else None
+                        )
+                        methods = (
+                            method_values(
+                                call, decorator_method, container["framework"]
+                            )
+                            if call
+                            else [decorator_method.upper()]
+                        )
+                        for chain_number, chain in enumerate(
+                            route_prefix_chains(container_id)
+                        ):
+                            literal_prefixes = [
+                                part["literal"] for part in chain if part["literal"]
+                            ]
+                            dynamic_prefixes = [
+                                part["expression"]
+                                for part in chain
+                                if part["expression"]
+                            ]
                             pieces = [
-                                f"{part['literal']!r}" if part["literal"] is not None else part["expression"]
+                                f"{part['literal']!r}"
+                                if part["literal"] is not None
+                                else part["expression"]
                                 for part in chain
                                 if part["literal"] is not None or part["expression"]
                             ]
@@ -765,30 +941,48 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
                                 pieces.append(repr(literal_path))
                             elif path_expression:
                                 pieces.append(path_expression)
-                            route_resolved = literal_path is not None and not dynamic_prefixes
+                            route_resolved = (
+                                literal_path is not None and not dynamic_prefixes
+                            )
                             resolved_path = literal_path
                             if route_resolved and literal_prefixes:
-                                combined_prefix = "".join(prefix.rstrip("/") for prefix in literal_prefixes)
-                                resolved_path = combined_prefix.rstrip("/") + "/" + literal_path.lstrip("/")
-                            declarations.append({
-                                "id": f"{handler_id}:{decorator_method}:{getattr(decorator, 'lineno', node.lineno)}:{chain_number}",
-                                "framework": container["framework"],
-                                "methods": methods,
-                                "path": resolved_path if route_resolved else None,
-                                "path_expression": " + ".join(pieces) if not route_resolved and pieces else path_expression,
-                                "resolved": route_resolved,
-                                "prefixes": literal_prefixes,
-                                "handler": handler_id,
-                                "handler_name": node.name,
-                                "module": module_id,
-                                "source_path": module["path"],
-                                "lineno": node.lineno,
-                            })
+                                combined_prefix = "".join(
+                                    prefix.rstrip("/") for prefix in literal_prefixes
+                                )
+                                resolved_path = (
+                                    combined_prefix.rstrip("/")
+                                    + "/"
+                                    + literal_path.lstrip("/")
+                                )
+                            declarations.append(
+                                {
+                                    "id": f"{handler_id}:{decorator_method}:{getattr(decorator, 'lineno', node.lineno)}:{chain_number}",
+                                    "framework": container["framework"],
+                                    "methods": methods,
+                                    "path": resolved_path if route_resolved else None,
+                                    "path_expression": " + ".join(pieces)
+                                    if not route_resolved and pieces
+                                    else path_expression,
+                                    "resolved": route_resolved,
+                                    "prefixes": literal_prefixes,
+                                    "handler": handler_id,
+                                    "handler_name": node.name,
+                                    "module": module_id,
+                                    "source_path": module["path"],
+                                    "lineno": node.lineno,
+                                }
+                            )
                     visit_scope(node.body, [*scope, node.name])
 
         visit_scope(tree.body, [])
 
-    declarations.sort(key=lambda item: (item["source_path"], item["lineno"], item["path"] or item["path_expression"] or ""))
+    declarations.sort(
+        key=lambda item: (
+            item["source_path"],
+            item["lineno"],
+            item["path"] or item["path_expression"] or "",
+        )
+    )
     return declarations
 
 
@@ -841,7 +1035,11 @@ def index_project(root: str | Path) -> dict[str, Any]:
         raise ValueError(f"project directory does not exist: {project}")
 
     modules = [
-        parse_module(path.relative_to(project), _module_name(path.relative_to(project), project.name), path.read_bytes())
+        parse_module(
+            path.relative_to(project),
+            _module_name(path.relative_to(project), project.name),
+            path.read_bytes(),
+        )
         for path in _python_files(project)
     ]
     symbols = _resolve_index(modules)
@@ -865,13 +1063,28 @@ def index_project(root: str | Path) -> dict[str, Any]:
 
 
 def scan(root: str | Path, out: str | Path) -> dict[str, Any]:
+    from .architecture import build_graph
+    from .architecture.render import render_html, render_mermaid, render_svg
+
     project = Path(root).expanduser().resolve()
     output = Path(out).expanduser().resolve()
     data = index_project(project)
+    data["architecture"] = build_graph(data)
+    data["source_root"] = Path(os.path.relpath(project, output)).as_posix()
     output.mkdir(parents=True, exist_ok=True)
-    (output / "index.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    (output / "index.json").write_text(
+        json.dumps(data, indent=2) + "\n", encoding="utf-8"
+    )
 
     web_dir = Path(__file__).with_name("web")
     if web_dir.is_dir():
         shutil.copytree(web_dir, output, dirs_exist_ok=True)
+    for extension, render in (
+        ("html", render_html),
+        ("svg", render_svg),
+        ("mmd", render_mermaid),
+    ):
+        (output / f"architecture.{extension}").write_text(
+            render(data["architecture"]), encoding="utf-8"
+        )
     return data

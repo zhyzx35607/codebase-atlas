@@ -21,7 +21,11 @@ def _revision(report: dict[str, Any], symbol: dict[str, Any]) -> str:
 
 
 def render_checklist(report: dict[str, Any]) -> str:
-    items = report["checklist"] if report["files"] else ["No files changed between these revisions."]
+    items = (
+        report["checklist"]
+        if report["files"]
+        else ["No files changed between these revisions."]
+    )
     return "\n".join(["## Reviewer checklist", "", *items]) + "\n"
 
 
@@ -37,12 +41,16 @@ def render_terminal(report: dict[str, Any]) -> str:
     for rank, risk in enumerate(report["risks"], 1):
         symbol = risk["symbol"]
         revision = _revision(report, symbol)
-        lines.extend([
-            f"{rank}. {_symbol_name(symbol)} — Risk {risk['score']}",
-            f"   {symbol['change']} {symbol['kind']} · {symbol['path']}:{symbol['lineno']} ({revision})",
-        ])
+        lines.extend(
+            [
+                f"{rank}. {_symbol_name(symbol)} — Risk {risk['score']}",
+                f"   {symbol['change']} {symbol['kind']} · {symbol['path']}:{symbol['lineno']} ({revision})",
+            ]
+        )
         for caller in risk["callers"]:
-            lines.append(f"   Caller  {_caller_name(caller)} · {caller['path']}:{caller['line']} [{caller['confidence']}]")
+            lines.append(
+                f"   Caller  {_caller_name(caller)} · {caller['path']}:{caller['line']} [{caller['confidence']}]"
+            )
         if risk["importers"]:
             locations = [f"{item['path']}:{item['line']}" for item in risk["importers"]]
             lines.append("   Module importers  " + ", ".join(locations))
@@ -57,7 +65,9 @@ def render_terminal(report: dict[str, Any]) -> str:
     for file in report["files"]:
         names = ", ".join(_symbol_name(symbol) for symbol in file["symbols"])
         suffix = f" · {names}" if names else ""
-        lines.append(f"  {file['status']} {file['path']} (+{file['added']}/-{file['deleted']}){suffix}")
+        lines.append(
+            f"  {file['status']} {file['path']} (+{file['added']}/-{file['deleted']}){suffix}"
+        )
         lines.extend(f"    {error}" for error in file["errors"])
     lines.extend(["", render_checklist(report).rstrip()])
     return "\n".join(lines) + "\n"
@@ -100,13 +110,21 @@ def render_html(report: dict[str, Any]) -> str:
         f"<p><code>{escape(report['base'])}</code> → <code>{escape(report['head'])}</code></p>",
     ]
     if not report["files"]:
-        return "\n".join([*parts, "</header><main><p>No files changed between these revisions.</p></main></body></html>", ""])
+        return "\n".join(
+            [
+                *parts,
+                "</header><main><p>No files changed between these revisions.</p></main></body></html>",
+                "",
+            ]
+        )
 
     risks = report["risks"]
-    parts.extend([
-        '<nav aria-label="Report sections"><a href="#risks">Ranked risks</a>',
-        '<a href="#changed-files">Changed files</a><a href="#checklist">Checklist</a></nav></header><main>',
-    ])
+    parts.extend(
+        [
+            '<nav aria-label="Report sections"><a href="#risks">Ranked risks</a>',
+            '<a href="#changed-files">Changed files</a><a href="#checklist">Checklist</a></nav></header><main>',
+        ]
+    )
     parts.append(f'<section id="risks"><h2>Ranked risks ({len(risks)})</h2>')
     if not risks:
         parts.append("<p>No changed Python symbols to rank.</p>")
@@ -119,27 +137,38 @@ def render_html(report: dict[str, Any]) -> str:
         risk_ids[symbol["id"], symbol["change"]] = risk_id
         name = escape(_symbol_name(symbol))
         revision = escape(_revision(report, symbol))
-        location = f'<code>{escape(symbol["path"])}:{symbol["lineno"]}</code>'
-        parts.extend([
-            f'<li id="{risk_id}"><h3><code>{name}</code> <span class="score">Risk {risk["score"]}</span></h3>',
-            f'<p class="context">{escape(symbol["change"])} {escape(symbol["kind"])} · {location} ({revision})</p><dl>',
-        ])
+        location = f"<code>{escape(symbol['path'])}:{symbol['lineno']}</code>"
+        parts.extend(
+            [
+                f'<li id="{risk_id}"><h3><code>{name}</code> <span class="score">Risk {risk["score"]}</span></h3>',
+                f'<p class="context">{escape(symbol["change"])} {escape(symbol["kind"])} · {location} ({revision})</p><dl>',
+            ]
+        )
 
         links = []
         for caller_index, caller in enumerate(risk["callers"]):
             site_id = f"caller-{index}-{caller_index}"
             caller_name = escape(_caller_name(caller))
             confidence = escape(caller["confidence"])
-            links.append(f'<a href="#{site_id}"><code>{caller_name}</code></a> ({confidence})')
-            sites.extend([
-                f'<li id="{site_id}"><h3><code>{caller_name}</code> → <a href="#{risk_id}"><code>{name}</code></a></h3>',
-                f'<p class="context"><code>{escape(caller["path"])}:{caller["line"]}</code> ({revision}) · {confidence} call</p>',
-                f'<pre><code>{escape(caller["source"])}</code></pre></li>',
-            ])
+            links.append(
+                f'<a href="#{site_id}"><code>{caller_name}</code></a> ({confidence})'
+            )
+            sites.extend(
+                [
+                    f'<li id="{site_id}"><h3><code>{caller_name}</code> → <a href="#{risk_id}"><code>{name}</code></a></h3>',
+                    f'<p class="context"><code>{escape(caller["path"])}:{caller["line"]}</code> ({revision}) · {confidence} call</p>',
+                    f"<pre><code>{escape(caller['source'])}</code></pre></li>",
+                ]
+            )
         if links:
-            parts.append(f"<dt>Impacted callers ({len(links)})</dt><dd>{', '.join(links)}</dd>")
+            parts.append(
+                f"<dt>Impacted callers ({len(links)})</dt><dd>{', '.join(links)}</dd>"
+            )
         if risk["importers"]:
-            importers = [f'<code>{escape(item["path"])}:{item["line"]}</code>' for item in risk["importers"]]
+            importers = [
+                f"<code>{escape(item['path'])}:{item['line']}</code>"
+                for item in risk["importers"]
+            ]
             parts.append(f"<dt>Module importers</dt><dd>{', '.join(importers)}</dd>")
         if risk["public_api"]:
             names = [f"<code>{escape(entry)}</code>" for entry in risk["entry_points"]]
@@ -152,22 +181,36 @@ def render_html(report: dict[str, Any]) -> str:
         parts.append("</dl></li>")
     parts.append("</ol></section>")
 
-    parts.append(f'<section id="changed-files"><h2>Changed files ({len(report["files"])})</h2><ul class="files">')
+    parts.append(
+        f'<section id="changed-files"><h2>Changed files ({len(report["files"])})</h2><ul class="files">'
+    )
     for file in report["files"]:
-        parts.append(f'<li><code>{escape(file["status"])} {escape(file["path"])}</code> (+{file["added"]}/-{file["deleted"]})')
+        parts.append(
+            f"<li><code>{escape(file['status'])} {escape(file['path'])}</code> (+{file['added']}/-{file['deleted']})"
+        )
         links = []
         for symbol in file["symbols"]:
             risk_id = risk_ids[symbol["id"], symbol["change"]]
-            links.append(f'<a href="#{risk_id}"><code>{escape(_symbol_name(symbol))}</code></a>')
+            links.append(
+                f'<a href="#{risk_id}"><code>{escape(_symbol_name(symbol))}</code></a>'
+            )
         if links:
             parts.append(" · " + ", ".join(links))
-        parts.extend(f'<p>{escape(error)}</p>' for error in file["errors"])
+        parts.extend(f"<p>{escape(error)}</p>" for error in file["errors"])
         parts.append("</li>")
     parts.append("</ul></section>")
     if sites:
-        parts.extend(['<section id="caller-locations"><h2>Caller locations</h2><ul class="sites">', *sites, "</ul></section>"])
+        parts.extend(
+            [
+                '<section id="caller-locations"><h2>Caller locations</h2><ul class="sites">',
+                *sites,
+                "</ul></section>",
+            ]
+        )
 
-    parts.append('<section id="checklist"><h2>Reviewer checklist</h2><ul class="checks">')
+    parts.append(
+        '<section id="checklist"><h2>Reviewer checklist</h2><ul class="checks">'
+    )
     for item in report["checklist"]:
         label = escape(item.removeprefix("- [ ] "))
         label = re.sub(r"`([^`]+)`", r"<code>\1</code>", label)

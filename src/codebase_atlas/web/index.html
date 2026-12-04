@@ -21,11 +21,11 @@
           <input id="search-input" type="search" placeholder="Find a symbol or file" autocomplete="off" spellcheck="false">
           <kbd>/</kbd>
         </label>
-        <div class="filter-row" role="group" aria-label="Filter search results">
-          <button class="filter active" data-filter="all">All</button>
-          <button class="filter" data-filter="class">Classes</button>
-          <button class="filter" data-filter="function">Functions</button>
-          <button class="filter" data-filter="module">Modules</button>
+        <div class="filter-grid" aria-label="Filter search results">
+          <label>Package<select id="package-filter"><option value="all">All packages</option></select></label>
+          <label>File type<select id="file-type-filter"><option value="all">All file types</option></select></label>
+          <label>Symbol kind<select id="kind-filter"><option value="all">All symbols and modules</option></select></label>
+          <label id="changed-filter-wrap" class="changed-filter" hidden><input id="changed-filter" type="checkbox"> Changed vs indexed Git revision</label>
         </div>
         <div class="result-meta"><span id="result-count">0 results</span><span>SYMBOLS</span></div>
         <nav id="search-results" class="search-results" aria-label="Search results"></nav>
@@ -78,7 +78,11 @@
             <aside class="impact-sidebar">
               <div class="impact-title"><span class="impact-glyph">↗</span><div><h3>Change impact</h3><p>Known links in this index</p></div></div>
               <section class="impact-section"><div class="impact-section-heading"><h4>Direct importers</h4><span id="importer-count" class="count-pill">0</span></div><div id="importers" class="impact-list"></div></section>
-              <section class="impact-section"><div class="impact-section-heading"><h4>Resolved callers</h4><span id="caller-count" class="count-pill">0</span></div><div id="callers" class="impact-list"></div></section>
+              <section class="impact-section"><div class="impact-section-heading"><h4>Callers</h4><span id="caller-count" class="count-pill">0</span></div><div id="callers" class="impact-list"></div></section>
+              <section class="impact-section"><div class="impact-section-heading"><h4>Callees</h4><span id="callee-count" class="count-pill">0</span></div><div id="callees" class="impact-list"></div></section>
+              <section class="impact-section"><div class="impact-section-heading"><h4>Affected routes</h4><span id="affected-route-count" class="count-pill">0</span></div><div id="affected-routes" class="impact-list"></div></section>
+              <section class="impact-section"><div class="impact-section-heading"><h4>Related tests</h4><span id="related-test-count" class="count-pill">0</span></div><div id="related-tests" class="impact-list"></div></section>
+              <section class="impact-section"><div class="impact-section-heading"><h4>Source locations</h4><span id="source-location-count" class="count-pill">0</span></div><div id="source-locations" class="impact-list"></div></section>
               <section class="impact-section"><div class="impact-section-heading"><h4>Unresolved / heuristic</h4><span id="uncertain-count" class="count-pill uncertain-pill">0</span></div><div id="uncertain-refs" class="impact-list"></div></section>
             </aside>
           </div>

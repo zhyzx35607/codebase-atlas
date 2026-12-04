@@ -17,7 +17,7 @@ codebase-atlas = "codebase_atlas.cli:main"
 atlas = "codebase_atlas.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/codebase_atlas"]
+packages = ["src/codebase_atlas", "atlas"]
 
 [dependency-groups]
 dev = ["pytest>=8"]

@@ -57,6 +57,17 @@ uv run atlas serve .atlas
 
 The Flask request is handled by `flask_example.app.get_item`, which calls `flask_example.catalog.lookup_item`. Its blueprint registration adds the `/api` prefix.
 
+## Trace symbol impact
+
+`impact` indexes a Python project and follows statically resolved callers and callees. The report links each symbol to its source line, lists HTTP routes reachable through callers, and finds test files that exercise the selected symbol or its neighbors.
+
+```sh
+uv run atlas impact examples/impact_explorer/sample_app --symbol CheckoutService --depth 2
+uv run atlas impact examples/impact_explorer/sample_app --symbol CheckoutService --direction outgoing --format json
+```
+
+Use `--direction incoming` for callers, `--package`, `--file-type`, and `--kind` to narrow related symbols, or `--changed` to select files changed in the working tree from the recorded Git `HEAD` revision. The browser explorer has matching package, file type, kind, and changed-file filters, plus clickable callers, callees, affected routes, related tests, and source locations.
+
 The included mini shop remains available for exploring module and symbol relationships:
 
 ```sh

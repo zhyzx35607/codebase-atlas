@@ -116,7 +116,8 @@ def _index_snapshot(repo: Path, revision: str, directory: Path) -> dict[str, Any
 
 
 def _line_overlaps(symbol: dict[str, Any], ranges: list[tuple[int, int]]) -> bool:
-    return any(symbol["lineno"] <= end and symbol["end_lineno"] >= start for start, end in ranges)
+    start_line = symbol.get("start_lineno", symbol["lineno"])
+    return any(start_line <= end and symbol["end_lineno"] >= start for start, end in ranges)
 
 
 def _symbol_key(symbol: dict[str, Any]) -> tuple[str, str, str]:
@@ -185,6 +186,20 @@ def _public_api(symbol: dict[str, Any], data: dict[str, Any]) -> bool:
         ):
             return True
     return False
+
+
+def _entry_points(symbol: dict[str, Any], data: dict[str, Any]) -> list[str]:
+    entries = []
+    for module in data["modules"]:
+        if PurePosixPath(module["path"]).name != "__init__.py":
+            continue
+        for item in module["imports"]:
+            if item.get("symbol") != symbol["id"]:
+                continue
+            name = item["alias"] or item["name"]
+            package = module["name"].removeprefix("src.")
+            entries.append(f"{package}.{name}")
+    return sorted(set(entries))
 
 
 def _callers(symbol: dict[str, Any], data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -270,6 +285,7 @@ def _risk_summary(symbol: dict[str, Any], change: str, data: dict[str, Any]) -> 
         },
         "score": score,
         "public_api": public,
+        "entry_points": _entry_points(symbol, data) if public else [],
         "callers": callers,
         "importers": importers,
         "nearby_tests": nearby_tests,

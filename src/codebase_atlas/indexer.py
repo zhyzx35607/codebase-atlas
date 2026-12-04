@@ -4,11 +4,11 @@ import ast
 import io
 import json
 import shutil
+import subprocess
 import tokenize
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
-
 
 SKIP_DIRECTORIES = {
     ".git",
@@ -53,6 +53,7 @@ class _SymbolCollector(ast.NodeVisitor):
         self.path = path
         self.source_lines = source_lines
         self.scope: list[str] = []
+        self.function_depth = 0
         self.symbols: list[dict[str, Any]] = []
         self.node_ids: dict[int, str] = {}
 
@@ -69,7 +70,9 @@ class _SymbolCollector(ast.NodeVisitor):
                 "module": self.module_name,
                 "path": self.path,
                 "lineno": line,
-                "start_lineno": min([line, *(item.lineno for item in node.decorator_list)]),
+                "start_lineno": min(
+                    [line, *(item.lineno for item in getattr(node, "decorator_list", []))]
+                ),
                 "end_lineno": getattr(node, "end_lineno", line),
                 "source": _source_for(node, self.source_lines),
             }
@@ -87,9 +90,25 @@ class _SymbolCollector(ast.NodeVisitor):
     def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self._add(node, node.name, "function")
         self.scope.append(node.name)
+        self.function_depth += 1
         for child in node.body:
             self.visit(child)
+        self.function_depth -= 1
         self.scope.pop()
+
+    def _visit_config_assignment(self, node: ast.Assign | ast.AnnAssign) -> None:
+        if self.function_depth:
+            return
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        for target in targets:
+            if isinstance(target, ast.Name) and target.id.isupper() and target.id != "__ALL__":
+                self._add(node, target.id, "config")
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        self._visit_config_assignment(node)
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        self._visit_config_assignment(node)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self._visit_function(node)
@@ -167,6 +186,7 @@ class _CallCollector(ast.NodeVisitor):
         self.symbol_ids = symbol_ids
         self.scope: list[str] = []
         self.symbol_stack: list[str] = []
+        self.call_target_depth = 0
         self.references: list[dict[str, Any]] = []
 
     def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
@@ -226,7 +246,29 @@ class _CallCollector(ast.NodeVisitor):
                     "confidence": "heuristic" if heuristic else "unresolved",
                 }
             )
-        self.generic_visit(node)
+        self.call_target_depth += 1
+        self.visit(node.func)
+        self.call_target_depth -= 1
+        for argument in node.args:
+            self.visit(argument)
+        for keyword in node.keywords:
+            self.visit(keyword.value)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if self.call_target_depth or not isinstance(node.ctx, ast.Load):
+            return
+        self.references.append(
+            {
+                "from": self.symbol_stack[-1] if self.symbol_stack else None,
+                "to": None,
+                "target": node.id,
+                "kind": "reference",
+                "path": self.path,
+                "line": node.lineno,
+                "resolved": False,
+                "confidence": "unresolved",
+            }
+        )
 
 
 def parse_module(relative: Path, module_name: str, contents: bytes) -> dict[str, Any]:
@@ -338,6 +380,10 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
             candidates = symbols_by_qualname.get(f"{module_name}:{qualname}", [])
             if candidates:
                 return candidates
+            source_layout = f"src.{module_name}"
+            if source_layout in module_by_name:
+                module_name = source_layout
+                continue
             name, dot, suffix = qualname.partition(".")
             original = reexports.get((module_name, name))
             if not original:
@@ -353,6 +399,7 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 candidates = resolve_symbol(item["module"], target)
                 if len(candidates) == 1:
                     item["symbol"] = candidates[0]["id"]
+        resolved_references = []
         for reference in module["references"]:
             target_name = reference["target"]
             from_symbol = symbols_by_id.get(reference["from"])
@@ -399,11 +446,18 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     target_id = candidates[0]["id"]
 
             if target_id is not None:
+                target_symbol = symbols_by_id[target_id]
+                if reference["kind"] == "reference" and target_symbol["kind"] != "config":
+                    continue
                 reference["to"] = target_id
                 reference["resolved"] = True
                 reference["confidence"] = confidence
+                resolved_references.append(reference)
             else:
                 reference["confidence"] = "unresolved"
+                if reference["kind"] != "reference":
+                    resolved_references.append(reference)
+        module["references"] = resolved_references
 
     symbols = list(symbols_by_id.values())
 
@@ -738,6 +792,48 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
     return declarations
 
 
+def _git_context(project: Path) -> tuple[str | None, list[dict[str, str]]]:
+    """Return the indexed Git revision and tracked/untracked workspace changes."""
+    try:
+        top_result = subprocess.run(
+            ["git", "-C", str(project), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            check=True,
+            text=True,
+        )
+        repository = Path(top_result.stdout.strip()).resolve()
+        project_prefix = project.resolve().relative_to(repository).as_posix()
+        if project_prefix == ".":
+            project_prefix = ""
+        revision_result = subprocess.run(
+            ["git", "-C", str(repository), "rev-parse", "HEAD"],
+            capture_output=True,
+            check=True,
+            text=True,
+        )
+        status_result = subprocess.run(
+            ["git", "-C", str(repository), "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", project_prefix or "."],
+            capture_output=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return None, []
+
+    changed: list[dict[str, str]] = []
+    for entry in status_result.stdout.split(b"\0"):
+        if len(entry) < 4:
+            continue
+        raw_status = entry[:2].decode("ascii", errors="replace").strip()
+        raw_path = entry[3:].decode("utf-8", errors="surrogateescape")
+        if project_prefix and raw_path.startswith(project_prefix + "/"):
+            raw_path = raw_path[len(project_prefix) + 1 :]
+        elif project_prefix and raw_path != project_prefix:
+            continue
+        status = raw_status or "?"
+        changed.append({"path": raw_path, "status": status})
+    return revision_result.stdout.strip() or None, changed
+
+
 def index_project(root: str | Path) -> dict[str, Any]:
     """Build an in-memory Atlas index for CLI views that do not need to write files."""
     project = Path(root).expanduser().resolve()
@@ -750,9 +846,17 @@ def index_project(root: str | Path) -> dict[str, Any]:
     ]
     symbols = _resolve_index(modules)
     references = [reference for module in modules for reference in module["references"]]
+    revision, changed_files = _git_context(project)
+    changed_by_path = {item["path"]: item["status"] for item in changed_files}
+    for module in modules:
+        module["package"] = module["name"].split(".", 1)[0]
+        module["change_status"] = changed_by_path.get(module["path"])
+        module["changed"] = module["change_status"] is not None
     return {
         "version": 1,
         "root": project.name,
+        "git_revision": revision,
+        "changed_files": changed_files,
         "modules": modules,
         "symbols": symbols,
         "references": references,

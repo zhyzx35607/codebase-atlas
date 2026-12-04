@@ -1,6 +1,6 @@
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { index: null, filter: 'all', query: '', symbol: null, module: null, route: null, routesQuery: '', view: 'impact' };
+  const state = { index: null, query: '', symbol: null, module: null, route: null, routesQuery: '', view: 'impact', filters: { package: 'all', fileType: 'all', kind: 'all', changed: false } };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const el = (tag, className, text) => {
@@ -13,6 +13,16 @@
   const moduleById = (id) => state.index.modules.find((item) => item.id === id);
   const symbolsForModule = (moduleId) => state.index.symbols.filter((item) => item.module === moduleId);
   const symbolLocation = (symbol) => `${symbol.path}:${symbol.lineno}`;
+  const packageForModule = (module) => module?.package || String(module?.id || module?.name || '').split('.')[0] || 'project';
+  const fileType = (path) => {
+    const suffix = String(path || '').split('.').pop().toLowerCase();
+    return suffix ? `.${suffix}` : 'other';
+  };
+
+  function changedPaths() {
+    const listed = state.index.changed_files || state.index.git?.changed_files || [];
+    return new Set(listed.map((item) => typeof item === 'string' ? item : item.path).filter(Boolean));
+  }
 
   function moduleForPath(path) {
     const candidate = String(path || '').replace(/\\/g, '/').replace(/^\.\//, '');
@@ -54,10 +64,18 @@
   function renderResults() {
     const root = byId('search-results');
     const query = state.query.trim().toLowerCase();
+    const changed = changedPaths();
     const all = resultRecords().filter((record) => {
-      if (state.filter === 'module' && record.type !== 'module') return false;
-      if (state.filter === 'class' && (record.type !== 'symbol' || record.value.kind !== 'class')) return false;
-      if (state.filter === 'function' && (record.type !== 'symbol' || !['function', 'method'].includes(record.value.kind))) return false;
+      const module = record.type === 'module' ? record.value : moduleById(record.value.module);
+      const path = record.value.path || module?.path || '';
+      if (state.filters.package !== 'all' && packageForModule(module) !== state.filters.package) return false;
+      if (state.filters.fileType !== 'all' && fileType(path) !== state.filters.fileType) return false;
+      if (state.filters.kind === 'module' && record.type !== 'module') return false;
+      if (state.filters.kind === 'class' && (record.type !== 'symbol' || record.value.kind !== 'class')) return false;
+      if (state.filters.kind === 'function' && (record.type !== 'symbol' || !['function', 'method'].includes(record.value.kind))) return false;
+      if (state.filters.kind === 'config' && (record.type !== 'symbol' || record.value.kind !== 'config')) return false;
+      if (state.filters.kind === 'route' && (record.type !== 'symbol' || !state.index.routes.some((route) => route.handler === record.value.id))) return false;
+      if (state.filters.changed && !(module?.changed || changed.has(path))) return false;
       return !query || matches(record, query);
     });
     all.sort((left, right) => {
@@ -72,7 +90,7 @@
     root.replaceChildren();
 
     if (!shown.length) {
-      root.append(el('div', 'no-results', query ? 'No symbols or modules match this search.' : 'No Python symbols were found in this index.'));
+      root.append(el('div', 'no-results', query || state.filters.package !== 'all' || state.filters.changed ? 'No symbols or modules match these filters.' : 'No Python symbols were found in this index.'));
       return;
     }
 
@@ -86,7 +104,8 @@
       button.classList.toggle('active', active);
       const top = el('span', 'result-top');
       const kind = record.type === 'module' ? 'module' : item.kind;
-      top.append(el('span', `kind-dot ${kind}`, record.type === 'module' ? 'M' : kind === 'class' ? 'C' : 'ƒ'));
+      const marker = record.type === 'module' ? 'M' : kind === 'class' ? 'C' : kind === 'config' ? '=' : 'ƒ';
+      top.append(el('span', `kind-dot ${kind}`, marker));
       top.append(el('span', 'result-name', record.type === 'module' ? item.name : item.name));
       button.append(top);
       button.append(el('span', 'result-path', record.type === 'module' ? item.path : `${item.path}:${item.lineno}`));
@@ -112,6 +131,7 @@
     byId('breadcrumb-name').textContent = symbol.name;
     byId('symbol-kind').textContent = String(symbol.kind || 'symbol').toUpperCase();
     byId('symbol-kind').classList.toggle('class', symbol.kind === 'class');
+    byId('symbol-kind').classList.toggle('config', symbol.kind === 'config');
     byId('symbol-name').textContent = symbol.name;
     byId('symbol-qualname').textContent = symbol.qualname || symbol.name;
     byId('symbol-location').textContent = symbolLocation(symbol);
@@ -139,6 +159,44 @@
       row.append(el('span', 'code-text', line || ' '));
       root.append(row);
     });
+  }
+
+  function focusSourceLine(line) {
+    const source = byId('source-code');
+    source.querySelectorAll('.code-line').forEach((row) => row.classList.remove('reference-marked'));
+    const row = source.querySelector(`[data-line="${Number(line)}"]`);
+    if (row) {
+      row.classList.add('reference-marked');
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      source.focus({ preventScroll: true });
+    }
+  }
+
+  function navigateToLocation(path, line, preferredSymbol = null) {
+    const symbol = preferredSymbol || state.index.symbols
+      .filter((item) => item.path === path && item.lineno <= line && item.end_lineno >= line)
+      .sort((left, right) => (right.end_lineno - right.lineno) - (left.end_lineno - left.lineno))[0]
+      || state.index.symbols.filter((item) => item.path === path).sort((left, right) => left.lineno - right.lineno)[0];
+    if (symbol) {
+      selectSymbol(symbol);
+      requestAnimationFrame(() => focusSourceLine(line));
+      return;
+    }
+    const module = moduleForPath(path);
+    if (module) {
+      state.module = module.id;
+      setView('map');
+      renderMap();
+      renderResults();
+    }
+  }
+
+  function renderImpactList(listId, countId, items, emptyText, renderItem) {
+    const root = byId(listId);
+    byId(countId).textContent = items.length;
+    root.replaceChildren();
+    if (!items.length) root.append(el('div', 'impact-empty', emptyText));
+    else items.forEach((item) => root.append(renderItem(item)));
   }
 
   function makeImpactItem(title, meta, onClick, uncertain = false) {
@@ -176,88 +234,102 @@
       const destination = moduleForImport(edge);
       return edge.resolved && destination?.id === selectedModule?.id;
     }));
-    byId('importer-count').textContent = importerModules.length;
-    const importerRoot = byId('importers');
-    importerRoot.replaceChildren();
-    if (!importerModules.length) importerRoot.append(el('div', 'impact-empty', 'No resolved modules import this file.'));
-    importerModules.forEach((module) => {
+    renderImpactList('importers', 'importer-count', importerModules, 'No resolved modules import this file.', (module) => {
       const edge = module.imports.find((candidate) => candidate.resolved && moduleForImport(candidate)?.id === selectedModule?.id);
-      importerRoot.append(makeImpactItem(module.name, `${module.path}:${edge?.line || 1}`, () => {
-        const first = symbolsForModule(module.id)[0];
-        if (first) selectSymbol(first);
-        else {
-          state.module = module.id;
-          setView('map');
-          renderMap();
-          renderResults();
-        }
-      }));
+      return makeImpactItem(module.name, `${module.path}:${edge?.line || 1}`, () => navigateToLocation(module.path, edge?.line || 1));
     });
 
+    const symbolById = new Map(state.index.symbols.map((item) => [item.id, item]));
+    const references = state.index.references.filter((reference) => reference.resolved && reference.confidence !== 'heuristic');
     const callers = new Map();
-    for (const reference of state.index.references) {
-      if (!reference.resolved || reference.confidence === 'heuristic' || reference.to !== symbol.id) continue;
-      if (!reference.from) {
-        const module = moduleForPath(reference.path);
-        if (!module) continue;
-        const key = `module:${module.id}:${reference.path}:${reference.line}`;
-        if (!callers.has(key)) callers.set(key, { module, path: reference.path, line: reference.line });
-        continue;
+    const callees = new Map();
+    for (const reference of references) {
+      if (reference.to === symbol.id) {
+        const key = reference.from || `module:${reference.path}`;
+        if (!callers.has(key)) callers.set(key, { symbol: symbolById.get(reference.from), path: reference.path, refs: [] });
+        callers.get(key).refs.push(reference);
       }
-      const caller = state.index.symbols.find((item) => item.id === reference.from);
-      if (!caller) continue;
-      if (!callers.has(`symbol:${caller.id}`)) callers.set(`symbol:${caller.id}`, { symbol: caller, lines: [] });
-      callers.get(`symbol:${caller.id}`).lines.push(reference.line);
+      if (reference.from === symbol.id) {
+        const callee = symbolById.get(reference.to);
+        if (!callee) continue;
+        if (!callees.has(callee.id)) callees.set(callee.id, { symbol: callee, refs: [] });
+        callees.get(callee.id).refs.push(reference);
+      }
     }
-    const callerItems = [...callers.values()].sort((a, b) => {
-      const leftPath = a.symbol?.path || a.path;
-      const rightPath = b.symbol?.path || b.path;
-      return leftPath.localeCompare(rightPath) || (a.symbol?.lineno || a.line) - (b.symbol?.lineno || b.line);
+    const callerItems = [...callers.values()].sort((left, right) => (left.symbol?.path || left.path).localeCompare(right.symbol?.path || right.path)
+      || (left.refs[0]?.line || 0) - (right.refs[0]?.line || 0));
+    renderImpactList('callers', 'caller-count', callerItems, 'No resolved callers were found for this symbol.', (item) => {
+      const ref = item.refs[0];
+      const name = item.symbol?.qualname || item.symbol?.name || `${moduleForPath(item.path)?.name || item.path} · module scope`;
+      const location = `${item.symbol?.path || item.path}:${ref.line}`;
+      return makeImpactItem(name, location, () => navigateToLocation(ref.path, ref.line, item.symbol));
     });
-    byId('caller-count').textContent = callerItems.length;
-    const callerRoot = byId('callers');
-    callerRoot.replaceChildren();
-    if (!callerItems.length) callerRoot.append(el('div', 'impact-empty', 'No resolved callers were found for this symbol.'));
-    callerItems.forEach((callerItem) => {
-      if (callerItem.symbol) {
-        const { symbol: caller, lines } = callerItem;
-        const uniqueLines = [...new Set(lines)].sort((a, b) => a - b);
-        const lineText = uniqueLines.length > 1 ? `L${uniqueLines.join(', ')}` : `L${uniqueLines[0]}`;
-        callerRoot.append(makeImpactItem(caller.qualname || caller.name, `${caller.path} · ${lineText}`, () => selectSymbol(caller)));
-        return;
-      }
 
-      const { module, path, line } = callerItem;
-      callerRoot.append(makeImpactItem(`${module.name} · module scope`, `${path}:${line}`, () => {
-        const first = symbolsForModule(module.id)[0];
-        if (first) {
-          selectSymbol(first);
-          return;
+    const calleeItems = [...callees.values()].sort((left, right) => left.symbol.path.localeCompare(right.symbol.path) || left.symbol.lineno - right.symbol.lineno);
+    renderImpactList('callees', 'callee-count', calleeItems, 'No statically resolved callees were found for this symbol.', ({ symbol: callee }) =>
+      makeImpactItem(callee.qualname || callee.name, symbolLocation(callee), () => navigateToLocation(callee.path, callee.lineno, callee)));
+
+    const callersByTarget = new Map();
+    for (const reference of references) {
+      if (!reference.from || !reference.to) continue;
+      if (!callersByTarget.has(reference.to)) callersByTarget.set(reference.to, []);
+      callersByTarget.get(reference.to).push(reference.from);
+    }
+    const affectedIds = new Set([symbol.id]);
+    const pending = [symbol.id];
+    while (pending.length) {
+      for (const callerId of callersByTarget.get(pending.pop()) || []) {
+        if (!affectedIds.has(callerId)) {
+          affectedIds.add(callerId);
+          pending.push(callerId);
         }
-        state.module = module.id;
-        setView('map');
-        renderMap();
-        renderResults();
-      }));
+      }
+    }
+    const affectedRoutes = state.index.routes.filter((route) => affectedIds.has(route.handler));
+    renderImpactList('affected-routes', 'affected-route-count', affectedRoutes, 'No indexed HTTP route reaches this symbol.', (route) => {
+      const title = `${(route.methods || []).join(', ') || 'HTTP'} ${route.path || route.path_expression || '/'}`;
+      return makeImpactItem(title, `${route.handler_name} · ${route.source_path}:${route.lineno}`, () => {
+        state.route = route;
+        setView('routes');
+        renderRoutes();
+      });
     });
+
+    const isTestPath = (path) => /(^|\/)(test|tests|testing)(\/|$)|(^|\/)test_[^/]+\.py$|_test\.py$/i.test(path);
+    const relatedTests = new Map();
+    for (const reference of references) {
+      if (!reference.to || !affectedIds.has(reference.to) || !isTestPath(reference.path)) continue;
+      const testSymbol = symbolById.get(reference.from);
+      const key = `${reference.path}:${testSymbol?.id || '<module>'}`;
+      if (!relatedTests.has(key)) relatedTests.set(key, { path: reference.path, symbol: testSymbol, ref: reference });
+    }
+    const testItems = [...relatedTests.values()].sort((left, right) => left.path.localeCompare(right.path) || left.ref.line - right.ref.line);
+    renderImpactList('related-tests', 'related-test-count', testItems, 'No indexed test files call this symbol or its callers.', (item) => {
+      const title = item.symbol?.qualname || item.symbol?.name || `${moduleForPath(item.path)?.name || item.path} · test code`;
+      return makeImpactItem(title, `${item.path}:${item.ref.line}`, () => navigateToLocation(item.path, item.ref.line, item.symbol));
+    });
+
+    const locations = [{ title: 'Definition', path: symbol.path, line: symbol.lineno, symbol }];
+    for (const reference of state.index.references) {
+      if (reference.from !== symbol.id && reference.to !== symbol.id) continue;
+      const caller = symbolById.get(reference.from);
+      locations.push({
+        title: reference.from === symbol.id ? `Calls ${symbolById.get(reference.to)?.name || reference.target}` : `Called by ${caller?.name || 'module code'}`,
+        path: reference.path,
+        line: reference.line,
+        symbol: reference.from === symbol.id ? symbol : caller,
+      });
+    }
+    const uniqueLocations = [...new Map(locations.map((item) => [`${item.path}:${item.line}`, item])).values()]
+      .sort((left, right) => left.path.localeCompare(right.path) || left.line - right.line);
+    renderImpactList('source-locations', 'source-location-count', uniqueLocations, 'No source locations are available.', (item) =>
+      makeImpactItem(item.title, `${item.path}:${item.line}`, () => navigateToLocation(item.path, item.line, item.symbol)));
 
     const uncertainRefs = state.index.references.filter((reference) => reference.from === symbol.id && (!reference.resolved || reference.confidence === 'heuristic'));
-    byId('uncertain-count').textContent = uncertainRefs.length;
-    const uncertainRoot = byId('uncertain-refs');
-    uncertainRoot.replaceChildren();
-    if (!uncertainRefs.length) uncertainRoot.append(el('div', 'impact-empty', 'No unresolved or heuristic references in this symbol.'));
-    uncertainRefs.forEach((reference) => {
+    renderImpactList('uncertain-refs', 'uncertain-count', uncertainRefs, 'No unresolved or heuristic references in this symbol.', (reference) => {
       const status = reference.confidence === 'heuristic' ? 'heuristic match' : 'unresolved';
       const meta = `${reference.path}:${reference.line} · ${status}`;
-      uncertainRoot.append(makeImpactItem(reference.target || 'Unknown target', meta, () => {
-        const row = byId('source-code').querySelector(`[data-line="${Number(reference.line)}"]`);
-        if (row) {
-          byId('source-code').querySelectorAll('.code-line').forEach((line) => line.classList.remove('reference-marked'));
-          row.classList.add('reference-marked');
-          row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          byId('source-code').focus({ preventScroll: true });
-        }
-      }, true));
+      return makeImpactItem(reference.target || 'Unknown target', meta, () => focusSourceLine(reference.line), true);
     });
   }
 
@@ -486,6 +558,11 @@
     container.append(list);
   }
 
+  function fillFilter(select, values, allLabel) {
+    select.replaceChildren(new Option(allLabel, 'all'));
+    values.forEach((value) => select.add(new Option(value, value)));
+  }
+
   function initialize(index) {
     state.index = {
       ...index,
@@ -493,7 +570,14 @@
       symbols: Array.isArray(index.symbols) ? index.symbols : [],
       references: Array.isArray(index.references) ? index.references : [],
       routes: Array.isArray(index.routes) ? index.routes : [],
+      changed_files: Array.isArray(index.changed_files) ? index.changed_files : [],
     };
+    fillFilter(byId('package-filter'), [...new Set(state.index.modules.map(packageForModule))].sort(), 'All packages');
+    fillFilter(byId('file-type-filter'), [...new Set(state.index.modules.map((module) => fileType(module.path)))].sort(), 'All file types');
+    fillFilter(byId('kind-filter'), ['class', 'function', 'config', 'route', 'module'], 'All symbols and modules');
+    const hasRevisionChanges = Boolean(index.git_revision)
+      && (Array.isArray(index.changed_files) || state.index.modules.some((module) => Object.prototype.hasOwnProperty.call(module, 'changed')));
+    byId('changed-filter-wrap').hidden = !hasRevisionChanges;
     byId('project-name').textContent = index.root || 'Local project';
     byId('root-path').textContent = index.root || 'Indexed Python source';
     byId('page-title').textContent = index.name || 'Repository map';
@@ -512,11 +596,10 @@
     }
   }
 
-  document.querySelectorAll('.filter').forEach((button) => button.addEventListener('click', () => {
-    state.filter = button.dataset.filter;
-    document.querySelectorAll('.filter').forEach((item) => item.classList.toggle('active', item === button));
-    renderResults();
-  }));
+  byId('package-filter').addEventListener('change', (event) => { state.filters.package = event.target.value; renderResults(); });
+  byId('file-type-filter').addEventListener('change', (event) => { state.filters.fileType = event.target.value; renderResults(); });
+  byId('kind-filter').addEventListener('change', (event) => { state.filters.kind = event.target.value; renderResults(); });
+  byId('changed-filter').addEventListener('change', (event) => { state.filters.changed = event.target.checked; renderResults(); });
   document.querySelectorAll('.view-tab').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
   byId('search-input').addEventListener('input', (event) => {
     state.query = event.target.value;

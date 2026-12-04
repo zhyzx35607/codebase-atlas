@@ -54,8 +54,23 @@ def _parser() -> argparse.ArgumentParser:
         "project", type=Path, help="project directory to inspect"
     )
     routes_command.add_argument(
-        "--json", action="store_true", help="print JSON route records"
+        "--format",
+        choices=("table", "json", "markdown"),
+        default="table",
+        help="output format (default: table)",
     )
+    routes_format = routes_command.add_mutually_exclusive_group()
+    routes_format.add_argument(
+        "--json", dest="format", action="store_const", const="json", help="print JSON"
+    )
+    routes_format.add_argument(
+        "--markdown",
+        dest="format",
+        action="store_const",
+        const="markdown",
+        help="print a Markdown table",
+    )
+    routes_command.set_defaults(format="table")
 
     database_map_command = commands.add_parser(
         "database-map", help="map statically declared database models and relationships"
@@ -324,25 +339,65 @@ def _serve(atlas: Path, host: str, port: int) -> None:
         server.server_close()
 
 
+def _route_path(route: dict[str, object]) -> str:
+    if route["resolved"]:
+        return str(route["path"])
+    expression = route["path_expression"] or "dynamic path expression"
+    return f"UNRESOLVED ({expression})"
+
+
+def _route_rows(routes: list[dict[str, object]]) -> list[list[str]]:
+    rows = []
+    for route in routes:
+        methods = ", ".join(str(method) for method in route["methods"])
+        prefix_chain = (
+            f"prefix chain {' + '.join(str(prefix) for prefix in route['prefixes'])}"
+            if route["prefixes"]
+            else "—"
+        )
+        rows.append(
+            [
+                methods,
+                _route_path(route),
+                str(route["framework"]),
+                str(route["handler_name"]),
+                f"{route['source_path']}:{route['lineno']}",
+                prefix_chain,
+            ]
+        )
+    return rows
+
+
 def _print_routes(routes: list[dict[str, object]]) -> None:
     if not routes:
         print("No statically discoverable FastAPI or Flask routes found.")
         return
-    for route in routes:
-        methods = ", ".join(str(method) for method in route["methods"])
-        path = (
-            route["path"]
-            if route["resolved"]
-            else f"UNRESOLVED ({route['path_expression'] or 'dynamic path expression'})"
-        )
-        print(f"{methods:<16} {path}")
-        print(
-            f"  {route['handler_name']}  {route['source_path']}:{route['lineno']}  [{route['framework']}]"
-        )
-        if route["prefixes"]:
-            print(
-                f"  prefix chain {' + '.join(str(prefix) for prefix in route['prefixes'])}"
-            )
+    headers = ["Methods", "Path", "Framework", "Handler", "Source", "Prefixes"]
+    rows = _route_rows(routes)
+    widths = [
+        max(len(header), *(len(row[index]) for row in rows))
+        for index, header in enumerate(headers)
+    ]
+
+    def format_row(row: list[str]) -> str:
+        return " | ".join(value.ljust(widths[index]) for index, value in enumerate(row))
+
+    print(format_row(headers))
+    print("-+-".join("-" * width for width in widths))
+    for row in rows:
+        print(format_row(row))
+
+
+def _print_routes_markdown(routes: list[dict[str, object]]) -> None:
+    if not routes:
+        print("No statically discoverable FastAPI or Flask routes found.")
+        return
+    headers = ["Methods", "Path", "Framework", "Handler", "Source", "Prefixes"]
+    print("| " + " | ".join(headers) + " |")
+    print("| " + " | ".join("---" for _ in headers) + " |")
+    for row in _route_rows(routes):
+        cells = [value.replace("|", "\\|").replace("\n", " ") for value in row]
+        print("| " + " | ".join(cells) + " |")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -357,8 +412,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "routes":
             routes = index_project(args.project)["routes"]
-            if args.json:
+            if args.format == "json":
                 print(json.dumps(routes, indent=2))
+            elif args.format == "markdown":
+                _print_routes_markdown(routes)
             else:
                 _print_routes(routes)
             return 0

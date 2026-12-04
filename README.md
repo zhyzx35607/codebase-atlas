@@ -58,44 +58,26 @@ Add `--json` to any history command for machine-readable output. Run the setup s
 
 ## Explore HTTP routes
 
-`routes` prints a project's discovered endpoints in the terminal. Add `--json` for machine-readable output. The route list includes the HTTP methods, path, handler location, and literal router or blueprint prefixes. Dynamic path expressions are marked unresolved. In the browser, open Routes, search for an endpoint, select its handler to open the source, then follow its local callees.
+`atlas routes` scans a Python project and prints an endpoint table with methods, effective path, framework, handler, source line, and literal prefixes. Use `--json` or `--format markdown` for other output formats. In the explorer, open **Endpoints**, filter by method or path, then select a handler to jump to its source.
 
-The examples use FastAPI and Flask without adding either framework to Atlas's dependencies. Install their runtime dependencies into the temporary directory and start FastAPI from the repository root:
+Atlas reads route declarations from Python syntax and does not import the application. It supports FastAPI `@app.get(...)`, `@router.get(...)`, and `@app` or `@router.api_route(..., methods=[...])` decorators, routers created with `APIRouter(prefix="...")`, and literal `include_router(..., prefix="...")` mounts. FastAPI's `.get`, `.post`, `.put`, `.delete`, `.options`, `.head`, `.patch`, and `.trace` decorators are recognized. For Flask, it supports `@app.route(...)`, `@blueprint.route(...)`, and the `.get`, `.post`, `.put`, `.delete`, and `.patch` decorators; route methods must be literal values. Blueprints may use `url_prefix="..."` and `register_blueprint(..., url_prefix="...")` mounts. Literal imports, module-level app/router/blueprint objects, simple aliases, and imported routers are supported. A dynamic path or prefix is shown as unresolved with its source expression; Atlas does not execute code to guess its value.
+
+The bundled apps under `examples/http_routes/` use a FastAPI router prefix and a Flask blueprint prefix. Install Atlas and the optional app runtimes into the temporary environment, then run the smoke script. It starts both apps, requests representative endpoints, indexes them with the installed `atlas` executable, serves the real explorer, and opens it in a browser. Press Ctrl+C to stop the apps and explorer.
 
 ```sh
-python3 -m venv "${TMPDIR:-/tmp}/venv"
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv sync --dev
 "${TMPDIR:-/tmp}/venv/bin/pip" install fastapi uvicorn flask
-PYTHONPATH=examples "${TMPDIR:-/tmp}/venv/bin/uvicorn" fastapi_example.main:app --host 127.0.0.1 --port 8101
+PATH="${TMPDIR:-/tmp}/venv/bin:$PATH" python3 scripts/smoke-http-routes.py
 ```
 
-In another terminal, send a real request, list the indexed route, and create an index for browser navigation:
+Run the CLI directly against either example, or create an index to explore later:
 
 ```sh
-curl -i http://127.0.0.1:8101/api/items/42
-uv run atlas routes examples/fastapi_example
-uv run atlas routes examples/fastapi_example --json
-uv run atlas scan examples/fastapi_example --out .atlas
-uv run atlas serve .atlas
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run atlas routes examples/http_routes/fastapi_app
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run atlas routes examples/http_routes/flask_app --format markdown
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run atlas scan examples/http_routes --out /tmp/atlas-http-routes
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run atlas serve /tmp/atlas-http-routes
 ```
-
-The request returns the item from `fastapi_example.main.get_item`, which calls `fastapi_example.catalog.lookup_item`. In the browser, open Routes, search for `/api/items/{item_id}`, and select `get_item` to view its source. Select `lookup_item` in the local-callees list to open the helper source.
-
-To try Flask, stop FastAPI and run the Flask app instead:
-
-```sh
-PYTHONPATH=examples "${TMPDIR:-/tmp}/venv/bin/python" -m flask --app flask_example.app run --host 127.0.0.1 --port 8102
-```
-
-Then request and explore its endpoint:
-
-```sh
-curl -i http://127.0.0.1:8102/api/items/42
-uv run atlas routes examples/flask_example
-uv run atlas scan examples/flask_example --out .atlas
-uv run atlas serve .atlas
-```
-
-The Flask request is handled by `flask_example.app.get_item`, which calls `flask_example.catalog.lookup_item`. Its blueprint registration adds the `/api` prefix.
 
 ## Explore database models
 

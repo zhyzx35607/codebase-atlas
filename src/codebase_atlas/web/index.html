@@ -129,7 +129,12 @@
             </div>
           </div>
           <div class="routes-layout">
-            <nav id="route-list" class="route-list" aria-label="HTTP endpoints"></nav>
+            <div class="route-table-wrap">
+              <table class="route-table" aria-label="HTTP endpoints">
+                <thead><tr><th scope="col">Framework</th><th scope="col">Method</th><th scope="col">Effective path</th><th scope="col">Handler</th><th scope="col">Source</th></tr></thead>
+                <tbody id="route-list"></tbody>
+              </table>
+            </div>
             <section id="route-detail" class="route-detail" aria-live="polite"><div class="route-empty">Select a route to inspect its handler and local callees.</div></section>
           </div>
         </section>

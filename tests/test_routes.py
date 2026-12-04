@@ -130,6 +130,20 @@ class RouteIndexTest(unittest.TestCase):
             self.assertEqual(json_routes[0]["path"], "/v1/health")
             self.assertFalse(json_routes[1]["resolved"])
 
+            markdown_output = io.StringIO()
+            with contextlib.redirect_stdout(markdown_output):
+                self.assertEqual(
+                    main(["routes", str(project), "--format", "markdown"]), 0
+                )
+            self.assertIn(
+                "| Methods | Path | Framework | Handler | Source |",
+                markdown_output.getvalue(),
+            )
+            self.assertIn(
+                "| GET | /v1/health | flask | health | app.py:5 |",
+                markdown_output.getvalue(),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

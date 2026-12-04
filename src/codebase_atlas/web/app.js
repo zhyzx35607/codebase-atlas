@@ -1,6 +1,6 @@
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { index: null, databaseMap: { models: [], relationships: [] }, databaseQuery: '', databaseModel: null, query: '', symbol: null, module: null, route: null, routesQuery: '', routesMethod: '', routesPath: '', view: 'impact', filters: { package: 'all', fileType: 'all', kind: 'all', changed: false } };
+  const state = { index: null, databaseMap: { models: [], relationships: [] }, databaseQuery: '', databaseModel: null, query: '', symbol: null, module: null, route: null, routesMethod: '', routesPath: '', view: 'impact', filters: { package: 'all', fileType: 'all', kind: 'all', changed: false } };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const el = (tag, className, text) => {
@@ -480,27 +480,56 @@
     root.replaceChildren();
     if (!routes.length) {
       const hasFilters = Boolean(state.routesMethod || pathFilter);
-      root.append(el('div', 'route-empty', hasFilters ? 'No endpoints match these filters.' : 'No statically discoverable FastAPI or Flask endpoints were found.'));
+      const row = el('tr', 'route-empty-row');
+      const cell = el('td');
+      cell.colSpan = 5;
+      cell.append(el('div', 'route-empty', hasFilters ? 'No endpoints match these filters.' : 'No statically discoverable FastAPI or Flask endpoints were found.'));
+      row.append(cell);
+      root.append(row);
       renderRouteDetail(null);
       return;
     }
 
     for (const route of routes) {
-      const button = el('button', `route-item${state.route === route ? ' active' : ''}${route.resolved ? '' : ' unresolved'}`);
-      button.type = 'button';
-      const top = el('span', 'route-item-top');
-      top.append(el('span', 'route-framework', route.framework || 'HTTP'));
-      for (const method of route.methods || []) top.append(el('span', 'route-method', method));
-      button.append(top);
-      button.append(el('span', 'route-item-path', route.resolved ? (route.path || '/') : 'Unresolved route path'));
-      if (!route.resolved) button.append(el('span', 'route-item-expression', route.path_expression || 'Dynamic path expression'));
-      button.append(el('span', 'route-item-handler', route.handler_name || 'Unknown handler'));
-      button.append(el('span', 'route-item-location', `${route.source_path || 'Unknown source'}:${route.lineno || 1}`));
-      button.addEventListener('click', () => {
+      const row = el('tr', `route-item${state.route === route ? ' active' : ''}${route.resolved ? '' : ' unresolved'}`);
+      const frameworkCell = el('td');
+      frameworkCell.append(el('span', 'route-framework', route.framework || 'HTTP'));
+      row.append(frameworkCell);
+
+      const methodCell = el('td');
+      const methods = el('span', 'route-methods-cell');
+      for (const method of route.methods || []) methods.append(el('span', 'route-method', method));
+      methodCell.append(methods);
+      row.append(methodCell);
+
+      const pathCell = el('td');
+      const selectRoute = el('button', 'route-row-select', route.resolved ? (route.path || '/') : 'Unresolved route path');
+      selectRoute.type = 'button';
+      selectRoute.addEventListener('click', () => {
         state.route = route;
         renderRoutes();
       });
-      root.append(button);
+      pathCell.append(selectRoute);
+      if (!route.resolved) pathCell.append(el('span', 'route-item-expression', route.path_expression || 'Dynamic path expression'));
+      row.append(pathCell);
+
+      const handlerCell = el('td');
+      const handler = routeHandler(route);
+      if (handler) {
+        const openHandler = el('button', 'route-row-handler', route.handler_name || handler.name);
+        openHandler.type = 'button';
+        openHandler.title = `Open handler at ${handler.path}:${handler.lineno}`;
+        openHandler.addEventListener('click', () => selectSymbol(handler));
+        handlerCell.append(openHandler);
+      } else {
+        handlerCell.append(el('span', 'route-item-handler', route.handler_name || 'Unknown handler'));
+      }
+      row.append(handlerCell);
+
+      const sourceCell = el('td');
+      sourceCell.append(el('span', 'route-item-location', `${route.source_path || 'Unknown source'}:${route.lineno || 1}`));
+      row.append(sourceCell);
+      root.append(row);
     }
     renderRouteDetail(state.route);
   }

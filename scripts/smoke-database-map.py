@@ -177,7 +177,9 @@ def main() -> int:
             standalone = html_export.read_text(encoding="utf-8")
             assert mermaid.startswith("flowchart LR") and "-->" in mermaid
             assert "<html" in standalone.lower() and "<style>" in standalone
-            assert '<script src=' not in standalone and 'href="https://' not in standalone
+            assert (
+                "<script src=" not in standalone and 'href="https://' not in standalone
+            )
 
             served_map, served_index = open_explorer(command, atlas_dir)
             assert_relationship_source(project, served_map, served_index)

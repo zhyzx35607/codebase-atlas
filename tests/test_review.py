@@ -74,6 +74,7 @@ def test_review_cli_links_changed_symbols_to_call_sites(tmp_path):
         target = links.links[checkout, f"sample_shop.api.{name}"]
         assert call_site in "".join(links.sections[target])
     assert "checkout" in run.stdout and "apply_coupon" in run.stdout
+    assert "Public API  sample_shop.api.checkout" in run.stdout
     assert "tests/test_checkout.py" in run.stdout and "place_order" in run.stdout
     checklist = markdown.read_text(encoding="utf-8").strip()
     assert "- [ ] " in checklist and "checkout" in checklist and checklist in run.stdout

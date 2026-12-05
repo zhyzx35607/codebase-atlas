@@ -10,6 +10,18 @@ from urllib.parse import parse_qs, urlsplit
 
 from atlas.impact_explorer import analyze as analyze_impact
 from atlas.impact_explorer import render_json, render_markdown, render_text
+from atlas.impact_report import (
+    analyze as analyze_impact_report,
+)
+from atlas.impact_report import (
+    render_html as render_impact_html,
+)
+from atlas.impact_report import (
+    render_json as render_impact_json,
+)
+from atlas.impact_report import (
+    render_terminal as render_impact_terminal,
+)
 
 from . import __version__
 from .database_map_render import render_html as render_database_map_html
@@ -29,7 +41,7 @@ from .review_risk.render import (
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="codebase-atlas",
-        description="Browse a local Python codebase without uploading it.",
+        description="Browse a local codebase without uploading it.",
     )
     parser.add_argument(
         "--version", action="version", version=f"codebase-atlas {__version__}"
@@ -37,7 +49,7 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     scan_command = commands.add_parser(
-        "scan", help="index a Python project into a local Atlas directory"
+        "scan", help="index a source project into a local Atlas directory"
     )
     scan_command.add_argument("project", type=Path, help="project directory to index")
     scan_command.add_argument(
@@ -156,17 +168,24 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     impact_command = commands.add_parser(
-        "impact", help="trace callers, callees, routes, and tests for a symbol"
+        "impact", help="show callers, importers, tests, and routes affected by a symbol"
     )
-    impact_command.add_argument("project", type=Path, help="project directory to index")
     impact_command.add_argument(
-        "--symbol", required=True, help="symbol name, qualified name, ID, or route path"
+        "target",
+        help="symbol name (with --root), or project directory for the legacy --symbol form",
+    )
+    impact_command.add_argument(
+        "--root", type=Path, help="repository to index for the selected symbol"
+    )
+    impact_command.add_argument(
+        "--symbol",
+        help="symbol name, qualified name, ID, or route path (legacy project-first form)",
     )
     impact_command.add_argument(
         "--depth",
         type=int,
         default=1,
-        help="maximum call-graph traversal depth (default: 1)",
+        help="maximum dependency depth to traverse (default: 1)",
     )
     impact_command.add_argument(
         "--direction",
@@ -190,10 +209,15 @@ def _parser() -> argparse.ArgumentParser:
         help="limit results by working-tree status against the indexed Git revision",
     )
     impact_command.add_argument(
+        "--scope",
+        choices=("all", "production", "tests"),
+        default="all",
+        help="show all affected code, production code, or tests (default: all)",
+    )
+    impact_command.add_argument(
         "--format",
-        choices=("markdown", "json", "text"),
-        default="markdown",
-        help="report format (default: markdown)",
+        choices=("terminal", "text", "markdown", "json", "html"),
+        help="report format (defaults to terminal for --root, Markdown for legacy use)",
     )
     impact_format = impact_command.add_mutually_exclusive_group()
     impact_format.add_argument(
@@ -205,6 +229,12 @@ def _parser() -> argparse.ArgumentParser:
         action="store_const",
         const="markdown",
         help="print Markdown",
+    )
+    impact_command.add_argument(
+        "--output", type=Path, help="write the selected report format to a file"
+    )
+    impact_command.add_argument(
+        "--html", type=Path, help="write a clickable HTML impact report"
     )
 
     serve_command = commands.add_parser(
@@ -535,22 +565,74 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"Wrote {output}")
             return 0
         if args.command == "impact":
-            report = analyze_impact(
-                args.project,
-                args.symbol,
-                depth=args.depth,
-                direction=args.direction,
-                package=args.package,
-                file_type=args.file_type,
-                kind=args.kind,
-                changed=args.changed,
-            )
-            render = {
-                "markdown": render_markdown,
-                "json": render_json,
-                "text": render_text,
-            }[args.format]
-            print(render(report), end="")
+            legacy_invocation = args.symbol is not None
+            if legacy_invocation:
+                if args.root is not None:
+                    parser.error("use either --root SYMBOL or PROJECT --symbol SYMBOL")
+                if args.html is not None or args.format == "html":
+                    report = analyze_impact_report(
+                        args.target,
+                        args.symbol,
+                        depth=args.depth,
+                        scope=args.scope,
+                    )
+                    output = render_impact_html(report)
+                else:
+                    report = analyze_impact(
+                        args.target,
+                        args.symbol,
+                        depth=args.depth,
+                        direction=args.direction,
+                        package=args.package,
+                        file_type=args.file_type,
+                        kind=args.kind,
+                        changed=args.changed,
+                    )
+                    format_name = args.format or "markdown"
+                    legacy_renderers = {
+                        "markdown": render_markdown,
+                        "json": render_json,
+                        "text": render_text,
+                        "terminal": render_text,
+                    }
+                    render = legacy_renderers.get(format_name)
+                    if render is None:
+                        parser.error(
+                            "unsupported output format for the legacy impact command"
+                        )
+                    output = render(report)
+            else:
+                if args.root is None:
+                    parser.error("provide --root REPO when selecting a symbol")
+                if args.html is not None and args.format not in (None, "html"):
+                    parser.error("--html cannot be combined with a non-HTML --format")
+                report = analyze_impact_report(
+                    args.root,
+                    args.target,
+                    depth=args.depth,
+                    scope=args.scope,
+                )
+                format_name = (
+                    "html" if args.html is not None else (args.format or "terminal")
+                )
+                renderers = {
+                    "terminal": render_impact_terminal,
+                    "text": render_impact_terminal,
+                    "json": render_impact_json,
+                    "html": render_impact_html,
+                }
+                if format_name not in renderers:
+                    parser.error("symbol-first impact supports terminal, JSON, or HTML")
+                output = renderers[format_name](report)
+
+            output_path = args.html or args.output
+            if output_path is not None:
+                output_path = output_path.expanduser()
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                output_path.write_text(output, encoding="utf-8")
+                print(f"Wrote {output_path}")
+            else:
+                print(output, end="")
             return 0
         if args.command == "serve":
             _serve(args.atlas, args.host, args.port)

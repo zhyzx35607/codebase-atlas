@@ -104,14 +104,25 @@ SQLAlchemy and Django declarations Atlas recognizes and commands to run them.
 
 ## Trace symbol impact
 
-`impact` indexes a Python project and follows statically resolved callers and callees. The report links each symbol to its source line, lists HTTP routes reachable through callers, and finds test files that exercise the selected symbol or its neighbors.
+`impact` indexes a project and traces a selected Python or Rust symbol through callers, importers, and subclasses. Reports include route references, related tests, affected files, and clickable source locations. Use the symbol-first form with `--root` to run it before editing:
 
 ```sh
-uv run atlas impact examples/impact_explorer/sample_app --symbol CheckoutService --depth 2
-uv run atlas impact examples/impact_explorer/sample_app --symbol CheckoutService --direction outgoing --format json
+uv run atlas impact CheckoutService --root examples/impact_report/sample_app --depth 2
+uv run atlas impact CheckoutService --root examples/impact_report/sample_app --scope production --format json
+uv run atlas impact CheckoutService --root examples/impact_report/sample_app --format html --output /tmp/impact.html
 ```
 
-Use `--direction incoming` for callers, `--package`, `--file-type`, and `--kind` to narrow related symbols, or `--changed` to select files changed in the working tree from the recorded Git `HEAD` revision. The browser explorer has matching package, file type, kind, and changed-file filters, plus clickable callers, callees, affected routes, related tests, and source locations.
+`--depth` controls how many dependency hops to follow. `--scope production` or `--scope tests` filters relationship records by source file, while the default `all` includes both. Related tests remain listed for context. The report supports terminal, JSON, and standalone HTML output. The existing project-first form (`atlas impact PROJECT --symbol SYMBOL`) remains available for scripts that already use it.
+
+Run the fixture walkthrough from the repository root:
+
+```sh
+uv run atlas scan examples/impact_report/sample_app --out /tmp/impact-index
+uv run atlas impact CheckoutService --root examples/impact_report/sample_app --depth 2
+uv run atlas impact CheckoutService --root examples/impact_report/sample_app --format html --output /tmp/impact.html
+```
+
+Open `/tmp/impact.html` to navigate from the checkout service to its endpoint, inherited implementation, pricing dependency, and test. The fixture also includes a Rust function for symbol lookup.
 
 The included mini shop remains available for exploring module and symbol relationships:
 

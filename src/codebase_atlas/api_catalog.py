@@ -3,16 +3,34 @@ from __future__ import annotations
 import ast
 import html
 import json
+import os
 import re
 import shlex
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 from .indexer import index_project
 
 _PATH_PARAMETER = re.compile(r"\{([A-Za-z_]\w*)(?::[^}]+)?\}")
 _MARKERS = {"Body", "Query", "Path", "Header", "Cookie", "Depends"}
+_SENSITIVE_NAME_COMPONENTS = {
+    "auth",
+    "authorization",
+    "bearer",
+    "cookie",
+    "credential",
+    "credentials",
+    "password",
+    "passwd",
+    "passphrase",
+    "private",
+    "pwd",
+    "secret",
+    "session",
+    "token",
+    "jwt",
+}
 
 
 def _name(node: ast.AST | None) -> str | None:
@@ -80,6 +98,43 @@ def _example_for_type(type_name: str) -> tuple[Any, bool]:
         if name in {"str", "String"}:
             return "请填写", True
     return "待补充", False
+
+
+def _is_sensitive_name(name: str) -> bool:
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name)
+    components = set(re.findall(r"[a-z0-9]+", spaced.lower()))
+    if components & _SENSITIVE_NAME_COMPONENTS or "apikey" in components:
+        return True
+    return "key" in components and (
+        len(components) == 1
+        or bool(
+            components
+            & {"access", "api", "client", "encryption", "private", "service", "signing"}
+        )
+    )
+
+
+def _field_example(
+    name: str, python_name: str, type_name: str, default: ast.AST | None
+) -> tuple[Any, bool]:
+    if _is_sensitive_name(name) or _is_sensitive_name(python_name):
+        return "请填写", False
+    return _default_example(type_name, default)
+
+
+def _redact_url_credentials(url: str) -> str:
+    parts = urlsplit(url)
+    netloc = parts.netloc
+    if parts.username is not None or parts.password is not None:
+        host = netloc.rsplit("@", 1)[-1]
+        netloc = f"REDACTED:REDACTED@{host}"
+    query = urlencode(
+        [
+            (name, "REDACTED" if _is_sensitive_name(name) else value)
+            for name, value in parse_qsl(parts.query, keep_blank_values=True)
+        ]
+    )
+    return urlunsplit(parts._replace(netloc=netloc, query=query)).rstrip("/")
 
 
 def _call_markers(node: ast.AST | None) -> set[str]:
@@ -182,10 +237,14 @@ def _model_fields(
                     ),
                 )
                 has_default = default is not None
-            example, known = _default_example(type_name, default)
+            field_name = alias if isinstance(alias, str) else statement.target.id
+            example, known = _field_example(
+                field_name, statement.target.id, type_name, default
+            )
             fields.append(
                 {
-                    "name": alias if isinstance(alias, str) else statement.target.id,
+                    "name": field_name,
+                    "python_name": statement.target.id,
                     "type": type_name,
                     "required": not has_default,
                     "include_in_example": not (
@@ -235,10 +294,13 @@ def _function_parameters(
         if markers & {"Depends", "Header", "Cookie"}:
             continue
         example_default, required = _parameter_default(default)
-        example, known = _default_example(type_name, example_default)
         alias = _marker_alias(default, annotation)
+        field_name = alias or argument.arg
+        example, known = _field_example(
+            field_name, argument.arg, type_name, example_default
+        )
         field = {
-            "name": alias or argument.arg,
+            "name": field_name,
             "python_name": argument.arg,
             "type": type_name,
             "required": required,
@@ -259,7 +321,24 @@ def _function_parameters(
             if fields:
                 body_fields.extend(fields)
             else:
+                field["body_parameter"] = True
+                field["embedded"] = any(
+                    child.arg == "embed" and _literal(child.value) is True
+                    for source in (default, annotation)
+                    if source is not None
+                    for child in ast.walk(source)
+                    if isinstance(child, ast.keyword)
+                )
                 body_fields.append(field)
+                if type_name == "未知":
+                    uncertain = True
+        elif "Query" in markers:
+            model_name = _annotation_name(annotation)
+            fields = models.get(model_name or "")
+            if fields:
+                query_fields.extend(fields)
+            else:
+                query_fields.append(field)
                 if type_name == "未知":
                     uncertain = True
         else:
@@ -267,7 +346,7 @@ def _function_parameters(
             fields = models.get(model_name or "")
             if fields:
                 body_fields.extend(fields)
-            elif "Query" in markers or not (markers & {"Body", "Path"}):
+            elif not (markers & {"Body", "Path"}):
                 query_fields.append(field)
                 if type_name == "未知":
                     uncertain = True
@@ -328,11 +407,21 @@ def _route_details(root: Path, data: dict[str, Any]) -> list[dict[str, Any]]:
             )
             uncertain |= parameter_uncertain
         path_fields.sort(key=lambda item: item["name"])
-        body = {
-            field["name"]: field["example"]
-            for field in body_fields
-            if field.get("include_in_example", True)
-        }
+        included_body_fields = [
+            field for field in body_fields if field.get("include_in_example", True)
+        ]
+        scalar_body = (
+            body_fields[0]
+            if len(body_fields) == 1 and body_fields[0].get("body_parameter")
+            else None
+        )
+        body = (
+            scalar_body["example"]
+            if scalar_body and not scalar_body.get("embedded", False)
+            else {field["name"]: field["example"] for field in included_body_fields}
+        )
+        base_parts = urlsplit(data["base_url"])
+        base_url = urlunsplit(base_parts._replace(query="", fragment="")).rstrip("/")
         example_path = path or "/待补充路径"
         for field in path_fields:
             value = field["example"] if field["known"] else "待补充"
@@ -343,12 +432,12 @@ def _route_details(root: Path, data: dict[str, Any]) -> list[dict[str, Any]]:
             )
         if path:
             example_path = _PATH_PARAMETER.sub("待补充", example_path)
-        query = [
+        query = parse_qsl(base_parts.query, keep_blank_values=True) + [
             (field["name"], str(field["example"]))
             for field in query_fields
             if field.get("include_in_example", True)
         ]
-        url = data["base_url"].rstrip("/") + "/" + example_path.lstrip("/")
+        url = base_url + "/" + example_path.lstrip("/")
         if query:
             url += "?" + urlencode(query)
         method = route["methods"][0] if route["methods"] else "GET"
@@ -385,14 +474,20 @@ def build_api_catalog(root: str | Path, base_url: str) -> dict[str, Any]:
     project = Path(root).expanduser().resolve()
     if not project.is_dir():
         raise ValueError(f"FastAPI 项目目录不存在：{project}")
-    data = index_project(project)
-    data["base_url"] = base_url.rstrip("/")
-    data["routes"] = [
+    index = index_project(project)
+    safe_base_url = _redact_url_credentials(base_url)
+    index["base_url"] = safe_base_url
+    routes = [
         route
-        for route in _route_details(project, data)
+        for route in _route_details(project, index)
         if route["framework"] == "fastapi"
     ]
-    return data
+    return {
+        "root": index["root"],
+        "project_path": str(project),
+        "base_url": safe_base_url,
+        "routes": routes,
+    }
 
 
 def _field_list(fields: list[dict[str, Any]]) -> str:
@@ -476,8 +571,8 @@ def render_html(data: dict[str, Any], report_path: Path) -> str:
     for group, routes in groups.items():
         parts.append(f"<h2>路由分组：{e(group)}</h2>")
         for route in routes:
-            source = (report_dir / route["source_path"]).resolve()
-            href = Path(__import__("os").path.relpath(source, report_dir)).as_posix()
+            source = Path(data["project_path"]) / route["source_path"]
+            href = Path(os.path.relpath(source.resolve(), report_dir)).as_posix()
             href += f"#L{route['lineno']}"
             state = " <strong>含待补充项</strong>" if route["uncertain"] else ""
             parts.append(

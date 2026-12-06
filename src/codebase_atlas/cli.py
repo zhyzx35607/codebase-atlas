@@ -24,6 +24,9 @@ from atlas.impact_report import (
 )
 
 from . import __version__
+from .api_catalog import build_api_catalog
+from .api_catalog import render_html as render_api_catalog_html
+from .api_catalog import render_terminal as render_api_catalog_terminal
 from .database_map_render import render_html as render_database_map_html
 from .database_map_render import render_mermaid as render_database_map_mermaid
 from .history import GitHistory
@@ -83,6 +86,19 @@ def _parser() -> argparse.ArgumentParser:
         help="print a Markdown table",
     )
     routes_command.set_defaults(format="table")
+
+    catalog_command = commands.add_parser(
+        "api-catalog", help="generate a FastAPI endpoint catalog and curl examples"
+    )
+    catalog_command.add_argument(
+        "--root", type=Path, required=True, help="FastAPI project root"
+    )
+    catalog_command.add_argument(
+        "--base-url", required=True, help="service URL, such as http://127.0.0.1:8000"
+    )
+    catalog_command.add_argument(
+        "--html", type=Path, help="HTML report path (default: <root>/api-catalog.html)"
+    )
 
     database_map_command = commands.add_parser(
         "database-map", help="map statically declared database models and relationships"
@@ -448,6 +464,18 @@ def main(argv: list[str] | None = None) -> int:
                 _print_routes_markdown(routes)
             else:
                 _print_routes(routes)
+            return 0
+        if args.command == "api-catalog":
+            catalog = build_api_catalog(args.root, args.base_url)
+            output = (
+                args.html.expanduser().resolve()
+                if args.html is not None
+                else args.root.expanduser().resolve() / "api-catalog.html"
+            )
+            print(render_api_catalog_terminal(catalog), end="")
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(render_api_catalog_html(catalog, output), encoding="utf-8")
+            print(f"\nWrote API catalog HTML to {output}")
             return 0
         if args.command == "database-map":
             data = index_project(args.project)

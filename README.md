@@ -79,6 +79,26 @@ UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run atlas scan examples/http_ro
 UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run atlas serve /tmp/atlas-http-routes
 ```
 
+### Generate a FastAPI request catalog
+
+`api-catalog` statically analyzes FastAPI route declarations and parameter defaults, then prints a grouped endpoint catalog and writes an editable HTML report with curl examples. Dynamic paths and unknown fields are marked for completion. The report is a source aid and does not import or run the application.
+
+Run the included app in one terminal with FastAPI and Uvicorn installed in the temporary environment:
+
+```sh
+python3 -m venv "${TMPDIR:-/tmp}/venv"
+"${TMPDIR:-/tmp}/venv/bin/pip" install fastapi uvicorn
+PYTHONPATH=examples "${TMPDIR:-/tmp}/venv/bin/uvicorn" api_catalog.main:app --host 127.0.0.1 --port 8103
+```
+
+Generate the catalog from another terminal, then copy a curl example from the HTML report to send a request to the running app:
+
+```sh
+uv run atlas api-catalog --root examples/api_catalog --base-url http://127.0.0.1:8103
+```
+
+The report is written to `examples/api_catalog/api-catalog.html` by default. Use `--html /tmp/api-catalog.html` to choose another report path.
+
 ## Explore database models
 
 `database-map` statically reads explicit SQLAlchemy and Django model declarations

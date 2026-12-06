@@ -50,6 +50,7 @@ def extract_routes(
             "framework_imports": {},
             "module_aliases": {},
             "object_aliases": {},
+            "string_constants": {},
             "module": module,
         }
         states[module["id"]] = state
@@ -101,6 +102,34 @@ def extract_routes(
                 if imported_root in {"fastapi", "flask"}:
                     local_name = imported["alias"] or imported_root
                     state["framework_imports"][local_name] = (imported_root, "module")
+
+    def static_string(module_id: str, node: ast.AST | None) -> str | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.Name):
+            return states[module_id]["string_constants"].get(node.id)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left = static_string(module_id, node.left)
+            right = static_string(module_id, node.right)
+            if left is not None and right is not None:
+                return left + right
+        return None
+
+    for module_id, state in states.items():
+        for statement in state["tree"].body:
+            if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
+                continue
+            value = static_string(module_id, statement.value)
+            if value is None:
+                continue
+            targets = (
+                statement.targets
+                if isinstance(statement, ast.Assign)
+                else [statement.target]
+            )
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    state["string_constants"][target.id] = value
 
     def constructor_kind(
         module_id: str, function_name: str | None
@@ -158,7 +187,7 @@ def extract_routes(
                     if object_kind == "blueprint"
                     else None
                 )
-                prefix = _string_value(prefix_node)
+                prefix = static_string(module_id, prefix_node)
                 prefix_expression = (
                     ast.unparse(prefix_node)
                     if prefix_node is not None and prefix is None
@@ -251,10 +280,10 @@ def extract_routes(
                         {
                             "parent": parent_object,
                             "child": child_object,
-                            "prefix": _string_value(prefix_node),
+                            "prefix": static_string(module_id, prefix_node),
                             "prefix_expression": ast.unparse(prefix_node)
                             if prefix_node is not None
-                            and _string_value(prefix_node) is None
+                            and static_string(module_id, prefix_node) is None
                             else None,
                         }
                     )
@@ -269,10 +298,10 @@ def extract_routes(
                         {
                             "parent": parent_object,
                             "child": child_object,
-                            "prefix": _string_value(prefix_node),
+                            "prefix": static_string(module_id, prefix_node),
                             "prefix_expression": ast.unparse(prefix_node)
                             if prefix_node is not None
-                            and _string_value(prefix_node) is None
+                            and static_string(module_id, prefix_node) is None
                             else None,
                         }
                     )
@@ -384,7 +413,7 @@ def extract_routes(
                                 else None
                             )
                         )
-                        literal_path = _string_value(path_node)
+                        literal_path = static_string(module_id, path_node)
                         path_expression = (
                             ast.unparse(path_node)
                             if path_node is not None and literal_path is None

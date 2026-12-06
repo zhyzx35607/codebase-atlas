@@ -474,7 +474,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(render_api_catalog_terminal(catalog), end="")
             output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_text(render_api_catalog_html(catalog, output), encoding="utf-8")
+            output.write_text(
+                render_api_catalog_html(catalog, output), encoding="utf-8"
+            )
             print(f"\nWrote API catalog HTML to {output}")
             return 0
         if args.command == "database-map":

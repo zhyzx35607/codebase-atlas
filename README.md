@@ -14,6 +14,16 @@ uv run atlas serve .atlas
 
 打开 `serve` 打印的本地地址，即可搜索符号或路由、查看源码，并沿依赖关系和影响视图了解相关代码。无法解析或通过启发式方法发现的引用会与静态解析结果区分显示。
 
+## 生成环境变量配置指南
+
+`env-guide` 扫描 Python 源码中的 `os.getenv`、`os.environ.get` 和 `os.environ[...]` 读取，合并重复变量并链接到源码行。它会展示源码中的字面量默认值，生成终端清单、可点击的 HTML 指南和可编辑的 `.env.example`。扫描只读取 Python 源码，不读取当前进程环境或已有 `.env`；无法静态确定的动态变量名会明确标注。
+
+```sh
+uv run atlas env-guide examples/env_guide --output .tmp/env-guide
+```
+
+打开 `.tmp/env-guide/index.html` 并点击源码位置即可查看对应文件和行号。`.env.example` 使用占位值，可编辑后用于本地开发。
+
 ## 查找重复代码
 
 `duplicates` 面向 Python 源文件，通过分词后的连续代码片段查找重复代码。终端结果按片段令牌数排序，并显示每处文件路径和起止行号。可以调整最小代码令牌数，并排除指定目录。命令只生成报告，不会改写源码。

@@ -10,6 +10,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from atlas.duplicate_blocks import find_duplicates
 from atlas.duplicate_blocks import render_html as render_duplicates_html
+from atlas.env_guide import analyze as analyze_env_guide
+from atlas.env_guide import render_terminal as render_env_guide_terminal
+from atlas.env_guide import write_reports as write_env_guide_reports
 from atlas.impact_explorer import analyze as analyze_impact
 from atlas.impact_explorer import render_json, render_markdown, render_text
 from atlas.impact_report import (
@@ -88,6 +91,19 @@ def _parser() -> argparse.ArgumentParser:
         help="print a Markdown table",
     )
     routes_command.set_defaults(format="table")
+
+    env_guide_command = commands.add_parser(
+        "env-guide", help="生成环境变量清单、HTML 指南和 .env.example"
+    )
+    env_guide_command.add_argument(
+        "project", type=Path, help="要扫描的 Python 项目目录"
+    )
+    env_guide_command.add_argument(
+        "--output",
+        type=Path,
+        default=Path(".atlas/env-guide"),
+        help="报告输出目录（默认：.atlas/env-guide）",
+    )
 
     catalog_command = commands.add_parser(
         "api-catalog", help="generate a FastAPI endpoint catalog and curl examples"
@@ -487,6 +503,13 @@ def main(argv: list[str] | None = None) -> int:
                 _print_routes_markdown(routes)
             else:
                 _print_routes(routes)
+            return 0
+        if args.command == "env-guide":
+            report = analyze_env_guide(args.project)
+            print(render_env_guide_terminal(report), end="")
+            example, guide = write_env_guide_reports(report, args.output)
+            print(f"\n已生成 {example}")
+            print(f"已生成 {guide}")
             return 0
         if args.command == "api-catalog":
             catalog = build_api_catalog(args.root, args.base_url)

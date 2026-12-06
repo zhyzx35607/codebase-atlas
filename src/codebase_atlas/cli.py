@@ -8,6 +8,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from atlas.duplicate_blocks import find_duplicates
+from atlas.duplicate_blocks import render_html as render_duplicates_html
 from atlas.impact_explorer import analyze as analyze_impact
 from atlas.impact_explorer import render_json, render_markdown, render_text
 from atlas.impact_report import (
@@ -251,6 +253,27 @@ def _parser() -> argparse.ArgumentParser:
     )
     impact_command.add_argument(
         "--html", type=Path, help="write a clickable HTML impact report"
+    )
+
+    duplicates_command = commands.add_parser(
+        "duplicates", help="查找 Python 项目中的重复代码片段"
+    )
+    duplicates_command.add_argument("project", type=Path, help="要检查的项目目录")
+    duplicates_command.add_argument(
+        "--min-tokens",
+        type=int,
+        default=30,
+        help="重复片段至少包含的代码令牌数（默认：30）",
+    )
+    duplicates_command.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="排除目录，可重复指定，也可写相对项目目录的路径",
+    )
+    duplicates_command.add_argument(
+        "--html", type=Path, help="将并排对照报告写入指定 HTML 文件"
     )
 
     serve_command = commands.add_parser(
@@ -663,6 +686,36 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Wrote {output_path}")
             else:
                 print(output, end="")
+            return 0
+        if args.command == "duplicates":
+            root = args.project.expanduser().resolve()
+            groups = find_duplicates(
+                root,
+                min_tokens=args.min_tokens,
+                exclude_dirs=args.exclude,
+            )
+            if not groups:
+                print("未发现达到最小长度的重复代码片段。")
+            else:
+                print(f"发现 {len(groups)} 组重复代码片段：")
+                for index, group in enumerate(groups, start=1):
+                    label = "完全重复" if group.kind == "exact" else "仅忽略空白后重复"
+                    print(
+                        f"{index}. {label}，{group.token_count} 个代码令牌，"
+                        f"{len(group.occurrences)} 处"
+                    )
+                    for occurrence in group.occurrences:
+                        print(
+                            f"   {occurrence.path}:{occurrence.start_line}-"
+                            f"{occurrence.end_line}"
+                        )
+            if args.html is not None:
+                output = args.html.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(
+                    render_duplicates_html(groups, root), encoding="utf-8"
+                )
+                print(f"已写入 HTML 报告：{output}")
             return 0
         if args.command == "serve":
             _serve(args.atlas, args.host, args.port)

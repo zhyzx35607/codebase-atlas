@@ -1,5 +1,11 @@
 # Validation record
 
+Checked 2026-12-08 for the callers feature.
+
+- `uv run pytest -q tests/test_callers.py` passed (1 test), `uv run python examples/callers/smoke.py` passed, `ruff check .` passed, and `uv build` produced the source archive and wheel.
+- `python3 scripts/smoke_env_guide.py` passed its environment-value isolation check. Gitleaks scans of the working tree and Git history found no leaks.
+- After integrating the updated `origin/main`, `uv run pytest -q` reported 34 passed and 3 failed. The three failures are existing route-map expectations, reproduced against the baseline before this change; the callers commit does not modify route-map files.
+
 Checked 2026-12-03.
 
 - `uv build` produced the source archive and wheel; `uv run pytest -q` passed (2 tests).

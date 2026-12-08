@@ -51,7 +51,7 @@ def render_text(report: dict[str, Any]) -> str:
             )
     else:
         lines.append("未发现可静态解析的调用者。")
-    lines.extend(["", "可能相关的未解析调用（未计入调用链）："])
+    lines.extend(["", "所选函数内部的未解析调用（不作为调用者计入调用链）："])
     for item in report["unresolved"]:
         lines.extend(
             [

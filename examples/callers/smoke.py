@@ -58,6 +58,16 @@ def assert_source_link(document: str, path: str, fragment: str) -> None:
 
 
 def main() -> None:
+    # 示例项目本身可运行，并经过同一条跨文件调用链返回正确结果。
+    example = subprocess.run(
+        [sys.executable, "-m", "sample_store"],
+        cwd=PROJECT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert example.stdout.strip() == "900"
+
     # 指定符号，验证直接调用以及继续向上两层的别名调用链。
     depth_three = run_callers("--symbol", TARGET, depth=3)
     assert_call(

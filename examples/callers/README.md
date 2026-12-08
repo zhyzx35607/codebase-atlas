@@ -15,4 +15,12 @@ uv run atlas callers examples/callers/project --symbol sample_store.pricing.calc
 uv run atlas callers examples/callers/project --file sample_store/pricing.py --line 4 --depth 3 --html /tmp/callers.html
 ```
 
+这个示例项目也可以直接运行，入口会通过三层跨文件调用计算并打印订单金额：
+
+```sh
+cd examples/callers/project
+python -m sample_store
+# 900
+```
+
 点击报告中的调用位置按钮，可在侧栏查看对应的调用语句和精确文件行号；侧栏链接可打开本机源码文件。

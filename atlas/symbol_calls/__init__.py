@@ -117,8 +117,8 @@ def analyze(
         raise ValueError("提供 --line 时必须同时提供 --file")
     if direction not in {"incoming", "outgoing", "both"}:
         raise ValueError("--direction 必须是 incoming、outgoing 或 both")
-    if depth not in {1, 2}:
-        raise ValueError("--depth 只能是 1 或 2")
+    if depth < 1:
+        raise ValueError("--depth 必须大于 0")
 
     project_path = Path(project).expanduser().resolve()
     data = index_project(project_path)
@@ -271,6 +271,7 @@ def render_html(report: dict[str, Any], project_root: str | Path | None = None) 
     """Render an offline, expandable two-level report with source inspection."""
     esc = lambda value: html.escape(str(value), quote=True)
     nodes: dict[str, dict[str, Any]] = {report["symbol"]["id"]: report["symbol"]}
+    call_sites: dict[str, dict[str, Any]] = {}
     for edge in [*report["callers"], *report["callees"]]:
         nodes[edge["caller"]["id"]] = edge["caller"]
         nodes[edge["callee"]["id"]] = edge["callee"]
@@ -291,12 +292,30 @@ def render_html(report: dict[str, Any], project_root: str | Path | None = None) 
             return esc(label)
         return f'<a class="node-link" href="{esc(destination)}">{esc(label)}</a>'
 
+    def call_site_link(edge: dict[str, Any]) -> str:
+        call_site_id = f"call-site-{len(call_sites)}"
+        destination = None
+        if project_root is not None:
+            destination = (
+                Path(project_root).expanduser().resolve() / edge["path"]
+            ).as_uri() + f"#L{edge['line']}"
+        call_sites[call_site_id] = {
+            "path": edge["path"],
+            "line": edge["line"],
+            "source": edge["source"],
+            "href": destination,
+        }
+        return (
+            f'<button class="call-site-link" type="button" data-call-site="{call_site_id}">'
+            f"{esc(edge['path'])}:{edge['line']}</button>"
+        )
+
     def edge_card(edge: dict[str, Any]) -> str:
         caller, callee = edge["caller"], edge["callee"]
         return (
             '<details class="edge"><summary>'
             f'<span class="edge-title">{node_link(caller)} → {node_link(callee)}</span>'
-            f'<span class="meta">第 {edge["depth"]} 层 · {esc(edge["path"])}:{edge["line"]}</span>'
+            f'<span class="meta">第 {edge["depth"]} 层 · {call_site_link(edge)}</span>'
             "</summary>"
             "<p>调用语句</p>"
             f'<pre class="call-source">{esc(edge["source"])}</pre>'
@@ -316,7 +335,7 @@ def render_html(report: dict[str, Any], project_root: str | Path | None = None) 
         if not edges:
             parts.append('<p class="empty">没有可静态解析的调用关系。</p>')
         else:
-            for depth in (1, 2):
+            for depth in sorted({edge["depth"] for edge in edges}):
                 layer = [edge for edge in edges if edge["depth"] == depth]
                 if not layer:
                     continue
@@ -334,7 +353,7 @@ def render_html(report: dict[str, Any], project_root: str | Path | None = None) 
             unresolved.append(
                 '<details class="unresolved"><summary>'
                 f"{esc(item['caller']['qualname'])} → {esc(item['target'])}"
-                f'<span class="meta">{esc(item["path"])}:{item["line"]} · {esc(item["reason"])}</span>'
+                f'<span class="meta">{call_site_link(item)} · {esc(item["reason"])}</span>'
                 "</summary>"
                 f'<pre class="call-source">{esc(item["source"])}</pre>'
                 f'<button class="source-link" type="button" data-node="{esc(item["caller"]["id"])}">查看调用方源码</button>'
@@ -353,6 +372,12 @@ def render_html(report: dict[str, Any], project_root: str | Path | None = None) 
         .replace(">", "\\u003e")
         .replace("&", "\\u0026")
     )
+    call_site_json = (
+        json.dumps(call_sites, ensure_ascii=True)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
     root_url = href(root)
     source_link = (
         f'<a id="open-source" href="{esc(root_url)}">在项目中打开源码</a>'
@@ -362,6 +387,7 @@ def render_html(report: dict[str, Any], project_root: str | Path | None = None) 
     script = """
 (() => {
   const nodes = JSON.parse(document.getElementById('node-data').textContent);
+  const callSites = JSON.parse(document.getElementById('call-site-data').textContent);
   const panel = document.getElementById('source-code');
   const title = document.getElementById('source-title');
   const location = document.getElementById('source-location');
@@ -375,6 +401,15 @@ def render_html(report: dict[str, Any], project_root: str | Path | None = None) 
     if (node.href) { link.href = node.href; link.hidden = false; }
     else link.hidden = true;
   }));
+  document.querySelectorAll('[data-call-site]').forEach((button) => button.addEventListener('click', () => {
+    const callSite = callSites[button.dataset.callSite];
+    if (!callSite) return;
+    title.textContent = '调用位置';
+    location.textContent = `${callSite.path}:${callSite.line}`;
+    panel.textContent = callSite.source || '没有可用的调用源码';
+    if (callSite.href) { link.href = callSite.href; link.hidden = false; }
+    else link.hidden = true;
+  }));
 })();
 """
     css = """
@@ -385,7 +420,7 @@ main{max-width:1180px;margin:32px auto;padding:0 24px}.heading{margin-bottom:26p
 .columns{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,.8fr);gap:22px;align-items:start}.relations>section,.source{background:white;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:18px}
 h2{font-size:20px;margin:0 0 12px}h3{font-size:15px;color:var(--muted);margin:20px 0 8px}.edge,.unresolved{border:1px solid var(--line);border-radius:8px;margin:8px 0;background:#fff;overflow:hidden}
 summary{cursor:pointer;padding:12px;display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap}.edge-title{font-weight:650}.node-link{color:var(--ink);text-decoration:none}.node-link:hover{text-decoration:underline;color:var(--blue)}.edge[open] summary,.unresolved[open] summary{border-bottom:1px solid var(--line)}
-.call-source,#source-code{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6fa;padding:12px;border-radius:6px;font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}details p{margin:12px 12px 4px;color:var(--muted);font-size:13px}.call-source{margin:8px 12px}.source-link{margin:2px 12px 12px;border:0;background:transparent;color:var(--blue);cursor:pointer;font:inherit;text-decoration:underline}
+.call-source,#source-code{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6fa;padding:12px;border-radius:6px;font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}details p{margin:12px 12px 4px;color:var(--muted);font-size:13px}.call-source{margin:8px 12px}.source-link,.call-site-link{margin:2px 12px 12px;border:0;background:transparent;color:var(--blue);cursor:pointer;font:inherit;text-decoration:underline}.call-site-link{margin:0;padding:0}
 .notice{background:#fff8e8;border-left:3px solid #d89a22;padding:10px 12px;color:#664a15}.source{position:sticky;top:20px}.source a{color:var(--blue)}#source-code{min-height:160px;max-height:65vh;overflow:auto}.empty{color:var(--muted)}
 @media(max-width:800px){.columns{grid-template-columns:1fr}.source{position:static}}
 """
@@ -398,5 +433,5 @@ summary{cursor:pointer;padding:12px;display:flex;gap:12px;justify-content:space-
 <div class="columns"><div class="relations">{"".join(sections)}{"".join(unresolved)}</div>
 <aside class="source"><h2 id="source-title">{esc(root["qualname"])}</h2><p id="source-location" class="muted">{esc(root["path"])}:{root["line"]}</p>
 {source_link}<pre id="source-code">{esc(root["source"])}</pre></aside></div></main>
-<script id="node-data" type="application/json">{node_json}</script><script>{script}</script></body></html>
+<script id="node-data" type="application/json">{node_json}</script><script id="call-site-data" type="application/json">{call_site_json}</script><script>{script}</script></body></html>
 """

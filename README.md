@@ -16,7 +16,24 @@ uv run atlas serve .atlas
 
 打开 `serve` 打印的本地地址，搜索函数或路由并选择结果即可查看源码。依赖和影响分析会显示直接导入者与已解析的调用者；无法静态确认的引用会单独标注。
 
-## 查看函数调用关系
+## 查找 Python 函数的调用者
+
+`atlas callers` 从指定函数向上追踪直接调用者和有限层数的上游调用者。目标可通过模块限定符号指定，也可用文件和行号选择定义。`--depth` 是从目标开始的最大调用边数。终端会列出每个静态调用点的文件、行号和代码片段；无法确认目标的动态调用会单独标注，不会冒充精确结果。
+
+查询示例商店的订单折扣函数，并查看两层调用链：
+
+```sh
+atlas callers examples/callers/project --symbol sample_store.pricing.calculate_discount --depth 3
+atlas callers examples/callers/project --file sample_store/pricing.py --line 4 --depth 3 --html /tmp/callers.html
+```
+
+打开 `/tmp/callers.html` 后，点击调用位置可在报告侧栏查看对应的调用语句和精确文件行号，并可从侧栏链接打开本机源码文件。示例含跨文件导入别名、同名函数和动态回调；安装后的 CLI 冒烟脚本位于 `examples/callers/smoke.py`：
+
+```sh
+python examples/callers/smoke.py
+```
+
+## 查看直接调用关系
 
 `symbol-calls` 可从函数名或文件位置开始，列出它的直接调用者和它直接调用的函数。查询范围包括同一文件中的函数，以及通过明确导入关系可确认的项目内函数；报告展示调用文件和行号，并提供可展开的两层调用关系。点击调用边可查看实际调用语句，点击函数节点可跳回源码。
 

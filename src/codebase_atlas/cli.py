@@ -8,6 +8,9 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from atlas.callers import analyze as analyze_callers
+from atlas.callers import render_html as render_callers_html
+from atlas.callers import render_text as render_callers_text
 from atlas.duplicate_blocks import find_duplicates
 from atlas.duplicate_blocks import render_html as render_duplicates_html
 from atlas.env_guide import analyze as analyze_env_guide
@@ -337,6 +340,28 @@ def _parser() -> argparse.ArgumentParser:
     )
     calls_command.add_argument(
         "--out", type=Path, help="报告保存路径；HTML 格式建议指定此参数"
+    )
+
+    callers_command = commands.add_parser(
+        "callers", help="查找 Python 函数的调用者并展开上游调用链"
+    )
+    callers_command.add_argument("project", type=Path, help="要检查的 Python 项目目录")
+    callers_query = callers_command.add_mutually_exclusive_group(required=True)
+    callers_query.add_argument("--symbol", help="函数限定名或符号 ID")
+    callers_query.add_argument(
+        "--file", help="项目内 Python 文件路径；需同时指定 --line"
+    )
+    callers_command.add_argument(
+        "--line", type=int, help="文件中的行号，用于按位置选择目标函数"
+    )
+    callers_command.add_argument(
+        "--depth",
+        type=int,
+        default=2,
+        help="从目标开始最多追踪的调用边数（默认：2）",
+    )
+    callers_command.add_argument(
+        "--html", type=Path, help="额外生成可点击调用点的离线 HTML 报告"
     )
 
     serve_command = commands.add_parser("serve", help="在浏览器中查看生成的 Atlas 索引")
@@ -824,6 +849,23 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"已写入报告：{output}")
             else:
                 print(rendered, end="")
+            return 0
+        if args.command == "callers":
+            report = analyze_callers(
+                args.project,
+                symbol=args.symbol,
+                file=args.file,
+                line=args.line,
+                depth=args.depth,
+            )
+            print(render_callers_text(report), end="")
+            if args.html is not None:
+                output = args.html.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(
+                    render_callers_html(report, args.project), encoding="utf-8"
+                )
+                print(f"已写入离线 HTML 报告：{output}")
             return 0
         if args.command == "serve":
             _serve(args.atlas, args.host, args.port)

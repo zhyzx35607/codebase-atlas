@@ -16,6 +16,14 @@ def _caller_name(caller: dict[str, Any]) -> str:
     return f"{caller['module']}.{caller['qualname']}"
 
 
+def _public_names(risk: dict[str, Any]) -> list[str]:
+    entries = risk["entry_points"]
+    if entries:
+        return entries
+    symbol = risk["symbol"]
+    return [f"{symbol['module']}.{symbol['qualname']}"]
+
+
 def _revision(report: dict[str, Any], symbol: dict[str, Any]) -> str:
     return report["base"] if symbol["change"] == "deleted" else report["head"]
 
@@ -55,7 +63,7 @@ def render_terminal(report: dict[str, Any]) -> str:
             locations = [f"{item['path']}:{item['line']}" for item in risk["importers"]]
             lines.append("   Module importers  " + ", ".join(locations))
         if risk["public_api"]:
-            lines.append("   Public API  " + ", ".join(risk["entry_points"]))
+            lines.append("   Public API  " + ", ".join(_public_names(risk)))
         if risk["missing_tests"]:
             lines.append("   Missing nearby tests")
         elif risk["nearby_tests"]:
@@ -171,7 +179,7 @@ def render_html(report: dict[str, Any]) -> str:
             ]
             parts.append(f"<dt>Module importers</dt><dd>{', '.join(importers)}</dd>")
         if risk["public_api"]:
-            names = [f"<code>{escape(entry)}</code>" for entry in risk["entry_points"]]
+            names = [f"<code>{escape(entry)}</code>" for entry in _public_names(risk)]
             parts.append(f"<dt>Public API</dt><dd>{', '.join(names)}</dd>")
         if risk["missing_tests"]:
             parts.append('<dt>Nearby tests</dt><dd class="missing">None found</dd>')

@@ -79,17 +79,60 @@ uv run atlas history commit HEAD --repo examples/history_fixture/repository
 
 ```sh
 python3 -m venv "${TMPDIR:-/tmp}/venv"
-"${TMPDIR:-/tmp}/venv/bin/pip" install fastapi uvicorn flask
-PYTHONPATH=examples "${TMPDIR:-/tmp}/venv/bin/uvicorn" fastapi_example.main:app --host 127.0.0.1 --port 8101
+"${TMPDIR:-/tmp}/venv/bin/pip" install fastapi uvicorn
+PYTHONPATH=examples "${TMPDIR:-/tmp}/venv/bin/uvicorn" api_catalog.main:app --host 127.0.0.1 --port 8103
 ```
 
 在另一个终端发送请求、列出索引到的路由，并创建可供浏览器查看的索引：
 
 ```sh
-curl -i http://127.0.0.1:8101/api/items/42
-uv run atlas routes examples/fastapi_example
-uv run atlas routes examples/fastapi_example --json
-uv run atlas scan examples/fastapi_example --out .atlas
+uv run atlas api-catalog --root examples/api_catalog --base-url http://127.0.0.1:8103
+```
+
+报告默认写入 `examples/api_catalog/api-catalog.html`。可通过 `--html /tmp/api-catalog.html` 指定其他位置。
+
+## 浏览数据库模型
+
+`database-map` 会静态读取明确声明的 SQLAlchemy 和 Django 模型，不会导入应用代码或连接数据库。报告包含数据表、字段、主键、外键、可空属性和已识别的关系目标。动态或无法解析的目标会单独标记。`scan` 也会将模型图加入浏览器界面，方便搜索实体并跳转到源码定义。
+
+附带的示例包括 SQLAlchemy 项目和 Django 应用，可使用以下命令查看 JSON、Mermaid、HTML 输出，并生成浏览器索引：
+
+```sh
+atlas database-map examples/database_map/sqlalchemy --format json --out .atlas/sqlalchemy-map.json
+atlas database-map examples/database_map/sqlalchemy --format mermaid --out .atlas/sqlalchemy-map.mmd
+atlas database-map examples/database_map/django_project --format html --out .atlas/django-map.html
+atlas scan examples/database_map/sqlalchemy --out .atlas/sqlalchemy
+atlas serve .atlas/sqlalchemy
+```
+
+[数据库模型示例指南](examples/database_map/README.md)介绍 Atlas 识别的 SQLAlchemy 和 Django 声明形式及运行命令。
+
+## 分析符号影响
+
+`impact` 可追踪 Python 或 Rust 符号的调用方、导入方和子类关系。报告包含关联路由、相关测试、受影响文件和可点击的源码位置。可在修改代码前按符号名称发起分析：
+
+```sh
+uv run atlas impact CheckoutService --root examples/impact_report/sample_app --depth 2
+uv run atlas impact CheckoutService --root examples/impact_report/sample_app --scope production --format json
+uv run atlas impact CheckoutService --root examples/impact_report/sample_app --format html --output /tmp/impact.html
+```
+
+`--depth` 控制追踪的依赖层数。`--scope production` 或 `--scope tests` 可按源码文件筛选关系记录，默认 `all` 会包含两类结果。相关测试仍会作为上下文列出。报告支持终端、JSON 和独立 HTML 格式。已有脚本仍可使用项目优先的命令形式 `atlas impact PROJECT --symbol SYMBOL`。
+
+可以通过附带的示例项目体验分析流程：
+
+```sh
+uv run atlas scan examples/impact_report/sample_app --out /tmp/impact-index
+uv run atlas impact CheckoutService --root examples/impact_report/sample_app --depth 2
+uv run atlas impact CheckoutService --root examples/impact_report/sample_app --format html --output /tmp/impact.html
+```
+
+打开 `/tmp/impact.html`，可从结账服务跳转到接口、继承实现、定价依赖和测试。示例中还包含一个 Rust 函数供符号查询。
+
+也可以使用附带的迷你商店项目浏览模块和符号关系：
+
+```sh
+uv run atlas scan examples/mini_shop --out .atlas
 uv run atlas serve .atlas
 ```
 
@@ -97,9 +140,7 @@ uv run atlas serve .atlas
 
 如需试用 Flask，先停止 FastAPI，再启动 Flask 应用：
 
-```sh
-PYTHONPATH=examples "${TMPDIR:-/tmp}/venv/bin/python" -m flask --app flask_example.app run --host 127.0.0.1 --port 8102
-```
+`review` 会比较两个已提交的 Git 树，并根据调用方、导入方、公共入口和邻近测试文件为变更的 Python 符号评估审查风险。它直接读取两个版本，因此可在当前检出状态下比较分支、标签或提交 ID。已删除符号会使用基准版本中的调用方和源码位置。
 
 随后请求并浏览端点：
 
@@ -141,7 +182,7 @@ uv run atlas serve .atlas
 ```sh
 sh examples/sample-project/setup_git.sh
 git -C examples/sample-project diff --stat main feature
-uv run codebase-atlas review --repo examples/sample-project --base main --head feature --html /tmp/review.html
+uv run atlas review --repo examples/sample-project --base main --head feature --html /tmp/review.html
 ```
 
 打开 `/tmp/review.html`，在“变更文件”中选择 `checkout`，再沿 `sample_shop.api.place_order` 跳转到调用它的代码行。Atlas 还会列出附近测试 `tests/test_checkout.py`。附近测试是根据文件命名或调用关系找到的审查线索。命令也会在终端打印审查清单；添加 `--markdown /tmp/review.md` 可将清单保存为 Markdown 文件，便于附在拉取请求中。

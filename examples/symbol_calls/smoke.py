@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,45 @@ def query(*selection: str) -> dict[str, Any]:
     return json.loads(result.stdout)
 
 
+def html_report(*selection: str) -> str:
+    with tempfile.TemporaryDirectory() as directory:
+        output = Path(directory) / "symbol-calls.html"
+        subprocess.run(
+            [
+                CLI,
+                "symbol-calls",
+                str(PROJECT),
+                *selection,
+                "--depth",
+                "2",
+                "--format",
+                "html",
+                "--out",
+                str(output),
+            ],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return output.read_text(encoding="utf-8")
+
+
+def source_line(path: str, fragment: str) -> int:
+    return next(
+        number
+        for number, text in enumerate(
+            (PROJECT / path).read_text(encoding="utf-8").splitlines(), 1
+        )
+        if fragment in text
+    )
+
+
+def assert_source_link(document: str, path: str, line: int) -> None:
+    target = (PROJECT / path).resolve().as_uri() + f"#L{line}"
+    assert f'href="{target}"' in document, f"报告缺少源码跳转：{path}:{line}"
+
+
 def assert_edge(
     report: dict[str, Any],
     direction: str,
@@ -48,8 +88,7 @@ def assert_edge(
     path: str,
     fragment: str,
 ) -> None:
-    lines = (PROJECT / path).read_text(encoding="utf-8").splitlines()
-    line = next(number for number, text in enumerate(lines, 1) if fragment in text)
+    line = source_line(path, fragment)
     for edge in report[direction]:
         if (
             edge["caller"]["module"] + "." + edge["caller"]["qualname"] == caller
@@ -94,6 +133,23 @@ def main() -> None:
         edge["callee"]["module"] != "sample_app.reporting"
         for edge in billing["callers"] + billing["callees"]
     ), "同名报表函数不能混入计费函数的调用边"
+
+    billing_html = html_report("--symbol", "sample_app.billing.calculate_total")
+    assert_source_link(
+        billing_html,
+        "sample_app/billing.py",
+        source_line("sample_app/billing.py", "def calculate_total("),
+    )
+    assert_source_link(
+        billing_html,
+        "sample_app/app.py",
+        source_line("sample_app/app.py", "def main("),
+    )
+    assert_source_link(
+        billing_html,
+        "sample_app/billing.py",
+        source_line("sample_app/billing.py", "def normalize_amount("),
+    )
 
     line = next(
         number
@@ -147,7 +203,7 @@ def main() -> None:
     assert any(item["target"] == "self.execute" for item in method["unresolved"])
     assert not method["callees"], "复杂方法派发应标记为未解析"
     print(
-        "符号调用冒烟检查通过：调用边、行号、同名消歧、递归和动态调用边界均符合预期。"
+        "符号调用冒烟检查通过：真实 CLI 查询、报告源码跳转、调用边和解析边界均符合预期。"
     )
 
 

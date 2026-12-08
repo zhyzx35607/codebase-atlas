@@ -4,12 +4,15 @@ import ast
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tokenize
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
+
+from atlas.http_routes import extract_routes
 
 SKIP_DIRECTORIES = {
     ".git",
@@ -88,6 +91,7 @@ class _SymbolCollector(ast.NodeVisitor):
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self._add(node, node.name, "class")
+        self.symbols[-1]["bases"] = [ast.unparse(base) for base in node.bases]
         self.scope.append(node.name)
         for child in node.body:
             self.visit(child)
@@ -219,6 +223,23 @@ class _CallCollector(ast.NodeVisitor):
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         for decorator in node.decorator_list:
             self.visit(decorator)
+        symbol_id = self.symbol_ids.get(id(node))
+        if symbol_id:
+            for base in node.bases:
+                target = self._expression(base)
+                if target:
+                    self.references.append(
+                        {
+                            "from": symbol_id,
+                            "to": None,
+                            "target": target,
+                            "kind": "inheritance",
+                            "path": self.path,
+                            "line": getattr(base, "lineno", node.lineno),
+                            "resolved": False,
+                            "confidence": "unresolved",
+                        }
+                    )
         self.scope.append(node.name)
         for child in node.body:
             self.visit(child)
@@ -364,12 +385,338 @@ def parse_module(relative: Path, module_name: str, contents: bytes) -> dict[str,
     }
 
 
-def _python_files(root: Path) -> list[Path]:
-    return sorted(
-        path
-        for path in root.rglob("*.py")
-        if not any(part in SKIP_DIRECTORIES for part in path.relative_to(root).parts)
+def _rust_crate_root(relative: Path, root_name: str) -> str:
+    parts = list(relative.with_suffix("").parts)
+    source_index = max(
+        (index for index, part in enumerate(parts) if part == "src"), default=-1
     )
+    if source_index >= 0:
+        crate_parts = parts[:source_index]
+        return ".".join(crate_parts) if crate_parts else root_name
+    return root_name
+
+
+def _rust_module_name(relative: Path, root_name: str) -> str:
+    parts = list(relative.with_suffix("").parts)
+    source_index = max(
+        (index for index, part in enumerate(parts) if part == "src"), default=-1
+    )
+    if source_index >= 0:
+        crate_parts = parts[:source_index]
+        crate_root = ".".join(crate_parts) if crate_parts else root_name
+        module_parts = parts[source_index + 1 :]
+    else:
+        crate_root = root_name
+        module_parts = parts
+    if module_parts and module_parts[-1] in {"lib", "main", "mod"}:
+        module_parts.pop()
+    return ".".join([crate_root, *module_parts])
+
+
+def _rust_block_end(source: str, opening: int) -> int:
+    depth = 0
+    in_string = False
+    escaped = False
+    line_comment = False
+    block_comment = 0
+    index = opening
+    while index < len(source):
+        character = source[index]
+        following = source[index + 1] if index + 1 < len(source) else ""
+        if line_comment:
+            if character == "\n":
+                line_comment = False
+        elif block_comment:
+            if character == "/" and following == "*":
+                block_comment += 1
+                index += 1
+            elif character == "*" and following == "/":
+                block_comment -= 1
+                index += 1
+        elif in_string:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+        elif character == "/" and following == "/":
+            line_comment = True
+            index += 1
+        elif character == "/" and following == "*":
+            block_comment = 1
+            index += 1
+        elif character == '"':
+            in_string = True
+        elif character == "{":
+            depth += 1
+        elif character == "}":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    return opening + 1
+
+
+def parse_rust_module(
+    relative: Path, module_name: str, crate_root: str, contents: bytes
+) -> dict[str, Any]:
+    """Index common Rust declarations and statically named call/import edges."""
+    path = relative.as_posix()
+    try:
+        source = contents.decode("utf-8")
+    except UnicodeError as error:
+        return {
+            "id": module_name,
+            "name": module_name,
+            "path": path,
+            "language": "rust",
+            "crate_root": crate_root,
+            "source": "",
+            "imports": [],
+            "symbols": [],
+            "references": [],
+            "error": str(error),
+        }
+
+    symbols: list[dict[str, Any]] = []
+    ranges: list[tuple[int, int, str]] = []
+    declaration_pattern = re.compile(
+        r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?"
+        r"(?P<kind>struct|enum|union|trait|type|const|static)\s+"
+        r"(?P<name>[A-Za-z_]\w*)\b"
+    )
+    for match in declaration_pattern.finditer(source):
+        name = match.group("name")
+        declaration_kind = match.group("kind")
+        opening = source.find("{", match.end())
+        semicolon = source.find(";", match.end())
+        if opening >= 0 and (semicolon < 0 or opening < semicolon):
+            end = _rust_block_end(source, opening)
+        else:
+            end = semicolon + 1 if semicolon >= 0 else match.end()
+        line = source.count("\n", 0, match.start()) + 1
+        end_line = source.count("\n", 0, max(match.start(), end - 1)) + 1
+        symbol_id = f"{module_name}:{name}@{line}"
+        symbol_kind = (
+            "class"
+            if declaration_kind in {"struct", "enum", "union", "trait"}
+            else "type"
+            if declaration_kind == "type"
+            else "config"
+        )
+        symbols.append(
+            {
+                "id": symbol_id,
+                "name": name,
+                "qualname": name,
+                "kind": symbol_kind,
+                "module": module_name,
+                "path": path,
+                "lineno": line,
+                "start_lineno": line,
+                "end_lineno": end_line,
+                "source": source[match.start() : end].rstrip(),
+                "bases": [],
+                "language": "rust",
+            }
+        )
+        if symbol_kind == "class" and opening >= 0 and end > opening + 1:
+            ranges.append((opening, end, name))
+
+    impl_pattern = re.compile(
+        r"\bimpl\b(?:\s*<[^>{}]*>)?\s+"
+        r"(?:(?P<trait>[\w:]+(?:\s*<[^>{}]*>)?)\s+for\s+)?"
+        r"(?P<type>[\w:]+)(?:\s*<[^>{}]*>)?\s*\{"
+    )
+    implementations: list[tuple[int, int, str, str | None, int]] = []
+    for match in impl_pattern.finditer(source):
+        opening = source.find("{", match.start(), match.end())
+        end = _rust_block_end(source, opening)
+        type_name = match.group("type").split("::")[-1]
+        trait_name = match.group("trait")
+        trait_name = trait_name.split("<", 1)[0].strip() if trait_name else None
+        line = source.count("\n", 0, match.start()) + 1
+        implementations.append((opening, end, type_name, trait_name, line))
+
+    function_pattern = re.compile(
+        r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?"
+        r"(?:(?:async|unsafe|const|extern\s+\"[^\"]+\")\s+)*"
+        r"fn\s+([A-Za-z_]\w*)\b[^;{]*([;{])"
+    )
+    functions: list[tuple[dict[str, Any], int, int]] = []
+    for match in function_pattern.finditer(source):
+        name = match.group(1)
+        terminator = match.group(2)
+        opening = (
+            source.find("{", match.start(), match.end()) if terminator == "{" else -1
+        )
+        owner_candidates = [
+            (start, end, owner)
+            for start, end, owner in ranges
+            if start < match.start() < end
+        ]
+        owner_candidates.extend(
+            (start, end, owner)
+            for start, end, owner, _, _ in implementations
+            if start < match.start() < end
+        )
+        owner = max(owner_candidates, default=(0, 0, ""), key=lambda item: item[0])[2]
+        qualname = f"{owner}.{name}" if owner else name
+        line = source.count("\n", 0, match.start()) + 1
+        if opening >= 0:
+            end = _rust_block_end(source, opening)
+        else:
+            end = match.end()
+        end_line = source.count("\n", 0, max(match.start(), end - 1)) + 1
+        symbol_id = f"{module_name}:{qualname}@{line}"
+        record = {
+            "id": symbol_id,
+            "name": name,
+            "qualname": qualname,
+            "kind": "function",
+            "module": module_name,
+            "path": path,
+            "lineno": line,
+            "start_lineno": line,
+            "end_lineno": end_line,
+            "source": source[match.start() : end].rstrip(),
+            "language": "rust",
+        }
+        symbols.append(record)
+        if opening >= 0:
+            functions.append((record, opening + 1, end - 1))
+
+    symbols_by_name: dict[str, dict[str, Any]] = {
+        item["name"]: item for item in symbols if item["kind"] == "class"
+    }
+    imports: list[dict[str, Any]] = []
+    references: list[dict[str, Any]] = []
+
+    def add_import(raw_path: str, line: int, alias: str | None = None) -> None:
+        rust_path = raw_path.strip().removeprefix("::")
+        crate_path = (
+            rust_path.removeprefix("crate::")
+            if rust_path.startswith("crate::")
+            else None
+        )
+        if crate_path is not None and "::" not in crate_path:
+            imports.append(
+                {
+                    "module": f"{crate_root}.{crate_path}",
+                    "name": None,
+                    "alias": alias or crate_path,
+                    "line": line,
+                    "scope": None,
+                    "statement": "import",
+                    "level": 0,
+                    "language": "rust",
+                }
+            )
+            return
+        if rust_path.startswith("crate::"):
+            rust_path = f"{crate_root}::{rust_path.removeprefix('crate::')}"
+        elif rust_path.startswith("super::"):
+            parent = module_name.rpartition(".")[0] or crate_root
+            rust_path = f"{parent}::{rust_path.removeprefix('super::')}"
+        parts = rust_path.split("::")
+        if parts[-1] == "*":
+            imported_module = ".".join(parts[:-1])
+            imported_name = None
+            local_name = alias or parts[-2]
+        elif len(parts) == 1:
+            imported_module = ".".join([crate_root, parts[0]])
+            imported_name = None
+            local_name = alias or parts[0]
+        else:
+            imported_module = ".".join(parts[:-1])
+            imported_name = parts[-1]
+            local_name = alias or imported_name
+        imports.append(
+            {
+                "module": imported_module,
+                "name": imported_name,
+                "alias": local_name,
+                "line": line,
+                "scope": None,
+                "statement": "from" if imported_name else "import",
+                "level": 0,
+                "language": "rust",
+            }
+        )
+
+    use_pattern = re.compile(r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);")
+    for match in use_pattern.finditer(source):
+        line = source.count("\n", 0, match.start()) + 1
+        path_text = match.group(1).strip()
+        group = re.match(r"(.+?)::\{([^{}]+)\}", path_text)
+        if group:
+            prefix = group.group(1)
+            for name_text in group.group(2).split(","):
+                if name_text.strip():
+                    add_import(f"{prefix}::{name_text.strip()}", line)
+            continue
+        alias_match = re.match(r"(.+?)\s+as\s+([A-Za-z_]\w*)$", path_text)
+        if alias_match:
+            add_import(alias_match.group(1), line, alias_match.group(2))
+        else:
+            add_import(path_text, line)
+
+    for record, body_start, body_end in functions:
+        body = source[body_start:body_end]
+        call_pattern = re.compile(r"(?<![\w])((?:[A-Za-z_]\w*(?:::|\.)?)+)\s*\(")
+        for match in call_pattern.finditer(body):
+            target = match.group(1).replace("::", ".")
+            if target in {"if", "while", "for", "match", "loop", "return"}:
+                continue
+            offset = body_start + match.start()
+            line = source.count("\n", 0, offset) + 1
+            references.append(
+                {
+                    "from": record["id"],
+                    "to": None,
+                    "target": target,
+                    "kind": "call",
+                    "path": path,
+                    "line": line,
+                    "source": source.splitlines()[line - 1].strip(),
+                    "resolved": False,
+                    "confidence": "unresolved",
+                }
+            )
+
+    for _, _, type_name, trait_name, line in implementations:
+        if not trait_name:
+            continue
+        type_symbol = symbols_by_name.get(type_name)
+        if type_symbol:
+            references.append(
+                {
+                    "from": type_symbol["id"],
+                    "to": None,
+                    "target": trait_name.replace("::", "."),
+                    "kind": "inheritance",
+                    "path": path,
+                    "line": line,
+                    "source": source.splitlines()[line - 1].strip(),
+                    "resolved": False,
+                    "confidence": "unresolved",
+                }
+            )
+
+    return {
+        "id": module_name,
+        "name": module_name,
+        "path": path,
+        "language": "rust",
+        "crate_root": crate_root,
+        "source": source if not symbols else "",
+        "exports": None,
+        "statements": [],
+        "imports": imports,
+        "symbols": symbols,
+        "references": references,
+    }
 
 
 def _symbol_indexes(
@@ -1065,18 +1412,38 @@ def _git_context(project: Path) -> tuple[str | None, list[dict[str, str]]]:
 
 def index_project(root: str | Path) -> dict[str, Any]:
     """Build an in-memory Atlas index for CLI views that do not need to write files."""
+    from .database_map import extract_database_map
+
     project = Path(root).expanduser().resolve()
     if not project.is_dir():
         raise ValueError(f"project directory does not exist: {project}")
 
-    modules = [
-        parse_module(
-            path.relative_to(project),
-            _module_name(path.relative_to(project), project.name),
-            path.read_bytes(),
+    source_files = sorted(
+        path
+        for path in project.rglob("*")
+        if path.is_file()
+        and path.suffix in {".py", ".rs"}
+        and not any(
+            part in SKIP_DIRECTORIES for part in path.relative_to(project).parts
         )
-        for path in _python_files(project)
-    ]
+    )
+    modules = []
+    for path in source_files:
+        relative = path.relative_to(project)
+        contents = path.read_bytes()
+        if path.suffix == ".py":
+            modules.append(
+                parse_module(relative, _module_name(relative, project.name), contents)
+            )
+        else:
+            modules.append(
+                parse_rust_module(
+                    relative,
+                    _rust_module_name(relative, project.name),
+                    _rust_crate_root(relative, project.name),
+                    contents,
+                )
+            )
     symbols = _resolve_index(modules)
     references = [reference for module in modules for reference in module["references"]]
     revision, changed_files = _git_context(project)
@@ -1093,13 +1460,19 @@ def index_project(root: str | Path) -> dict[str, Any]:
         "modules": modules,
         "symbols": symbols,
         "references": references,
-        "routes": _route_index(project, modules),
+        "routes": extract_routes(project, modules),
+        "database_map": {
+            **extract_database_map(project),
+            "project": project.name,
+        },
     }
 
 
 def scan(root: str | Path, out: str | Path) -> dict[str, Any]:
     from .architecture import build_graph
     from .architecture.render import render_html, render_mermaid, render_svg
+    from .database_map_render import render_html as render_database_map_html
+    from .database_map_render import render_mermaid as render_database_map_mermaid
 
     project = Path(root).expanduser().resolve()
     output = Path(out).expanduser().resolve()
@@ -1109,6 +1482,9 @@ def scan(root: str | Path, out: str | Path) -> dict[str, Any]:
     output.mkdir(parents=True, exist_ok=True)
     (output / "index.json").write_text(
         json.dumps(data, indent=2) + "\n", encoding="utf-8"
+    )
+    (output / "database_map.json").write_text(
+        json.dumps(data["database_map"], indent=2) + "\n", encoding="utf-8"
     )
 
     web_dir = Path(__file__).with_name("web")
@@ -1122,4 +1498,9 @@ def scan(root: str | Path, out: str | Path) -> dict[str, Any]:
         (output / f"architecture.{extension}").write_text(
             render(data["architecture"]), encoding="utf-8"
         )
+    for extension, contents in (
+        ("html", render_database_map_html(data["database_map"], data["source_root"])),
+        ("mmd", render_database_map_mermaid(data["database_map"])),
+    ):
+        (output / f"database_map.{extension}").write_text(contents, encoding="utf-8")
     return data

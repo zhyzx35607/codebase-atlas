@@ -322,6 +322,7 @@ def _risk_summary(
     callers = _callers(symbol, data)
     importers = _module_importers(data, symbol["module"])
     public = _public_api(symbol, data)
+    entry_points = _entry_points(symbol, data) if public else []
     nearby_tests = _nearby_tests(symbol, data)
     missing_tests = not nearby_tests
     static_callers = sum(caller["confidence"] == "static" for caller in callers)
@@ -348,7 +349,7 @@ def _risk_summary(
         },
         "score": score,
         "public_api": public,
-        "entry_points": _entry_points(symbol, data) if public else [],
+        "entry_points": entry_points,
         "callers": callers,
         "importers": importers,
         "nearby_tests": nearby_tests,

@@ -27,7 +27,11 @@ def _node(symbol: dict[str, Any]) -> dict[str, Any]:
 def _find_symbol(
     data: dict[str, Any], query: str | None, file: str | None, line: int | None
 ) -> dict[str, Any]:
-    functions = [item for item in data["symbols"] if item["kind"] == "function"]
+    functions = [
+        item
+        for item in data["symbols"]
+        if item["kind"] == "function" and item["path"].endswith(".py")
+    ]
     if file is not None:
         if line is None or line < 1:
             raise ValueError("--file 必须同时提供大于 0 的 --line")
@@ -125,7 +129,12 @@ def analyze(
     data["root_path"] = str(project_path)
     root = _find_symbol(data, symbol, file, line)
     symbols = {item["id"]: item for item in data["symbols"]}
-    functions = [item for item in data["symbols"] if item["kind"] == "function"]
+    functions = [
+        item
+        for item in data["symbols"]
+        if item["kind"] == "function" and item["path"].endswith(".py")
+    ]
+    function_ids = {item["id"] for item in functions}
     root_node = _node(root)
     by_node = {root_node["id"]: root_node}
     outgoing: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -144,8 +153,8 @@ def analyze(
         if is_static and (
             caller_id not in symbols
             or not target
-            or symbols[caller_id]["kind"] != "function"
-            or target["kind"] != "function"
+            or caller_id not in function_ids
+            or target_id not in function_ids
         ):
             continue
         if is_static:

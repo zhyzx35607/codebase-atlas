@@ -194,13 +194,321 @@ class _ImportCollector(ast.NodeVisitor):
             )
 
 
+class _FunctionBindings(ast.NodeVisitor):
+    """Collect names that prevent a call from resolving as a module symbol."""
+
+    def __init__(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        self.names: set[str] = set()
+        self.imports: set[str] = set()
+        self.stores: set[str] = set()
+        self.globals: set[str] = set()
+        self.nonlocals: set[str] = set()
+        args = node.args
+        self.names.update(
+            arg.arg
+            for arg in [
+                *args.posonlyargs,
+                *args.args,
+                *args.kwonlyargs,
+                *([args.vararg] if args.vararg else []),
+                *([args.kwarg] if args.kwarg else []),
+            ]
+        )
+        for child in node.body:
+            self.visit(child)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if isinstance(node.ctx, (ast.Store, ast.Del)):
+            self.stores.add(node.id)
+
+    def visit_Import(self, node: ast.Import) -> None:
+        self.imports.update(
+            alias.asname or alias.name.split(".")[0] for alias in node.names
+        )
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        self.imports.update(
+            alias.asname or alias.name for alias in node.names if alias.name != "*"
+        )
+
+    def visit_Global(self, node: ast.Global) -> None:
+        self.globals.update(node.names)
+
+    def visit_Nonlocal(self, node: ast.Nonlocal) -> None:
+        self.nonlocals.update(node.names)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self.names.add(node.name)
+        self._visit_definition_expressions(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self.names.add(node.name)
+        self._visit_definition_expressions(node)
+
+    def _visit_definition_expressions(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef
+    ) -> None:
+        for expression in [
+            *node.decorator_list,
+            *node.args.defaults,
+            *(item for item in node.args.kw_defaults if item is not None),
+        ]:
+            self.visit(expression)
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self.names.add(node.name)
+        for expression in [*node.decorator_list, *node.bases, *node.keywords]:
+            self.visit(expression)
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        for expression in [*node.args.defaults, *node.args.kw_defaults]:
+            if expression is not None:
+                self.visit(expression)
+
+    def visit_ListComp(self, node: ast.ListComp) -> None:
+        self._visit_comprehension(node.generators, [node.elt])
+
+    def visit_SetComp(self, node: ast.SetComp) -> None:
+        self._visit_comprehension(node.generators, [node.elt])
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
+        self._visit_comprehension(node.generators, [node.elt])
+
+    def visit_DictComp(self, node: ast.DictComp) -> None:
+        self._visit_comprehension(node.generators, [node.key, node.value])
+
+    def _visit_comprehension(
+        self, generators: list[ast.comprehension], result: list[ast.expr]
+    ) -> None:
+        for generator in generators:
+            self.visit(generator.iter)
+            for condition in generator.ifs:
+                self.visit(condition)
+        for expression in result:
+            self.visit(expression)
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
+        if node.name:
+            self.names.add(node.name)
+        if node.type:
+            self.visit(node.type)
+        for child in node.body:
+            self.visit(child)
+
+    def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
+        self.visit(node.value)
+        if isinstance(node.target, ast.Name):
+            self.stores.add(node.target.id)
+
+    def visit_MatchAs(self, node: ast.MatchAs) -> None:
+        if node.name:
+            self.names.add(node.name)
+        if node.pattern:
+            self.visit(node.pattern)
+
+    def visit_MatchStar(self, node: ast.MatchStar) -> None:
+        if node.name:
+            self.names.add(node.name)
+
+    def visit_MatchMapping(self, node: ast.MatchMapping) -> None:
+        if node.rest:
+            self.names.add(node.rest)
+        self.generic_visit(node)
+
+    @property
+    def shadowed_names(self) -> set[str]:
+        imported_and_rebound = self.imports & self.stores
+        return (
+            (self.names | self.stores) - self.globals - self.imports
+        ) | imported_and_rebound
+
+
+class _ModuleBindings(ast.NodeVisitor):
+    """Find module assignments that make a same-named indexed function uncertain."""
+
+    def __init__(self, tree: ast.Module) -> None:
+        self.names: set[str] = set()
+        self.visit(tree)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._visit_definition_expressions(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._visit_definition_expressions(node)
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        for expression in [*node.decorator_list, *node.bases, *node.keywords]:
+            self.visit(expression)
+
+    @staticmethod
+    def _definition_arguments(
+        node: ast.FunctionDef | ast.AsyncFunctionDef,
+    ) -> list[ast.expr]:
+        return [
+            *node.decorator_list,
+            *node.args.defaults,
+            *(item for item in node.args.kw_defaults if item is not None),
+        ]
+
+    def _visit_definition_expressions(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef
+    ) -> None:
+        for expression in self._definition_arguments(node):
+            self.visit(expression)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if isinstance(node.ctx, (ast.Store, ast.Del)):
+            self.names.add(node.id)
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
+        if node.name:
+            self.names.add(node.name)
+        if node.type:
+            self.visit(node.type)
+        for child in node.body:
+            self.visit(child)
+
+    def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
+        self.visit(node.value)
+        if isinstance(node.target, ast.Name):
+            self.names.add(node.target.id)
+
+    def visit_MatchAs(self, node: ast.MatchAs) -> None:
+        if node.name:
+            self.names.add(node.name)
+        if node.pattern:
+            self.visit(node.pattern)
+
+    def visit_MatchStar(self, node: ast.MatchStar) -> None:
+        if node.name:
+            self.names.add(node.name)
+
+    def visit_MatchMapping(self, node: ast.MatchMapping) -> None:
+        if node.rest:
+            self.names.add(node.rest)
+        self.generic_visit(node)
+
+
+class _ClassBindings(ast.NodeVisitor):
+    """Collect names local to a class body without entering nested scopes."""
+
+    def __init__(self, node: ast.ClassDef) -> None:
+        self.names: set[str] = set()
+        for child in node.body:
+            self.visit(child)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if isinstance(node.ctx, (ast.Store, ast.Del)):
+            self.names.add(node.id)
+
+    def visit_Import(self, node: ast.Import) -> None:
+        self.names.update(
+            alias.asname or alias.name.split(".")[0] for alias in node.names
+        )
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        self.names.update(
+            alias.asname or alias.name for alias in node.names if alias.name != "*"
+        )
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self.names.add(node.name)
+        self._visit_definition_expressions(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self.names.add(node.name)
+        self._visit_definition_expressions(node)
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self.names.add(node.name)
+        for expression in [*node.decorator_list, *node.bases, *node.keywords]:
+            self.visit(expression)
+
+    def _visit_definition_expressions(
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef
+    ) -> None:
+        for expression in [
+            *node.decorator_list,
+            *node.args.defaults,
+            *(item for item in node.args.kw_defaults if item is not None),
+        ]:
+            self.visit(expression)
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        for expression in [*node.args.defaults, *node.args.kw_defaults]:
+            if expression is not None:
+                self.visit(expression)
+
+    def visit_ListComp(self, node: ast.ListComp) -> None:
+        self._visit_comprehension(node.generators, [node.elt])
+
+    def visit_SetComp(self, node: ast.SetComp) -> None:
+        self._visit_comprehension(node.generators, [node.elt])
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
+        self._visit_comprehension(node.generators, [node.elt])
+
+    def visit_DictComp(self, node: ast.DictComp) -> None:
+        self._visit_comprehension(node.generators, [node.key, node.value])
+
+    def _visit_comprehension(
+        self, generators: list[ast.comprehension], result: list[ast.expr]
+    ) -> None:
+        for generator in generators:
+            self.visit(generator.iter)
+            for condition in generator.ifs:
+                self.visit(condition)
+        for expression in result:
+            self.visit(expression)
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
+        if node.name:
+            self.names.add(node.name)
+        if node.type:
+            self.visit(node.type)
+        for child in node.body:
+            self.visit(child)
+
+    def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
+        self.visit(node.value)
+        if isinstance(node.target, ast.Name):
+            self.names.add(node.target.id)
+
+    def visit_MatchAs(self, node: ast.MatchAs) -> None:
+        if node.name:
+            self.names.add(node.name)
+        if node.pattern:
+            self.visit(node.pattern)
+
+    def visit_MatchStar(self, node: ast.MatchStar) -> None:
+        if node.name:
+            self.names.add(node.name)
+
+    def visit_MatchMapping(self, node: ast.MatchMapping) -> None:
+        if node.rest:
+            self.names.add(node.rest)
+        self.generic_visit(node)
+
+
 class _CallCollector(ast.NodeVisitor):
-    def __init__(self, path: str, symbol_ids: dict[int, str], source: str) -> None:
+    def __init__(
+        self,
+        path: str,
+        symbol_ids: dict[int, str],
+        source: str,
+        function_bindings: dict[int, tuple[set[str], set[str], set[str]]],
+        module_shadowed: set[str],
+    ) -> None:
         self.path = path
         self.symbol_ids = symbol_ids
         self.source = source
+        self.function_bindings = function_bindings
+        self.module_shadowed = module_shadowed
         self.scope: list[str] = []
         self.symbol_stack: list[str] = []
+        self.binding_stack: list[tuple[set[str], set[str], set[str]]] = []
+        self.comprehension_bindings: list[set[str]] = []
+        self.class_bindings: set[str] | None = None
         self.call_target_depth = 0
         self.references: list[dict[str, Any]] = []
 
@@ -212,12 +520,18 @@ class _CallCollector(ast.NodeVisitor):
                 self.visit(default)
         self.scope.append(node.name)
         symbol_id = self.symbol_ids.get(id(node))
+        bindings = self.function_bindings.get(id(node), (set(), set(), set()))
+        self.binding_stack.append(bindings)
         if symbol_id:
             self.symbol_stack.append(symbol_id)
+        class_bindings = self.class_bindings
+        self.class_bindings = None
         for child in node.body:
             self.visit(child)
+        self.class_bindings = class_bindings
         if symbol_id:
             self.symbol_stack.pop()
+        self.binding_stack.pop()
         self.scope.pop()
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
@@ -240,16 +554,73 @@ class _CallCollector(ast.NodeVisitor):
                             "confidence": "unresolved",
                         }
                     )
+        class_bindings = self.class_bindings
+        self.class_bindings = _ClassBindings(node).names
         self.scope.append(node.name)
         for child in node.body:
             self.visit(child)
         self.scope.pop()
+        self.class_bindings = class_bindings
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self._visit_function(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         self._visit_function(node)
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        for default in [*node.args.defaults, *node.args.kw_defaults]:
+            if default is not None:
+                self.visit(default)
+        arguments = {
+            arg.arg
+            for arg in [
+                *node.args.posonlyargs,
+                *node.args.args,
+                *node.args.kwonlyargs,
+                *([node.args.vararg] if node.args.vararg else []),
+                *([node.args.kwarg] if node.args.kwarg else []),
+            ]
+        }
+        self.binding_stack.append((arguments, set(), set()))
+        class_bindings = self.class_bindings
+        self.class_bindings = None
+        self.visit(node.body)
+        self.class_bindings = class_bindings
+        self.binding_stack.pop()
+
+    def visit_ListComp(self, node: ast.ListComp) -> None:
+        self._visit_comprehension(node.generators, [node.elt])
+
+    def visit_SetComp(self, node: ast.SetComp) -> None:
+        self._visit_comprehension(node.generators, [node.elt])
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
+        self._visit_comprehension(node.generators, [node.elt])
+
+    def visit_DictComp(self, node: ast.DictComp) -> None:
+        self._visit_comprehension(node.generators, [node.key, node.value])
+
+    def _visit_comprehension(
+        self, generators: list[ast.comprehension], result: list[ast.expr]
+    ) -> None:
+        class_bindings = self.class_bindings
+        for index, generator in enumerate(generators):
+            self.visit(generator.iter)
+            if index == 0:
+                self.comprehension_bindings.append(set())
+                self.class_bindings = None
+            self.comprehension_bindings[-1].update(
+                node.id
+                for node in ast.walk(generator.target)
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+            )
+            for condition in generator.ifs:
+                self.visit(condition)
+        for expression in result:
+            self.visit(expression)
+        self.comprehension_bindings.pop()
+        self.class_bindings = class_bindings
 
     @staticmethod
     def _expression(node: ast.AST) -> str | None:
@@ -278,6 +649,7 @@ class _CallCollector(ast.NodeVisitor):
                     "kind": "call",
                     "path": self.path,
                     "line": node.lineno,
+                    "_shadowed": sorted(self._shadowed_names()),
                     "call_source": (
                         ast.get_source_segment(self.source, node) or ast.unparse(node)
                     ).strip(),
@@ -292,6 +664,22 @@ class _CallCollector(ast.NodeVisitor):
             self.visit(argument)
         for keyword in node.keywords:
             self.visit(keyword.value)
+
+    def _shadowed_names(self) -> set[str]:
+        local_names: set[str] = set()
+        local_imports: set[str] = set()
+        for names, imports, globals_ in self.binding_stack:
+            local_names.difference_update(globals_ | imports)
+            local_imports.difference_update(globals_ | names)
+            local_imports.update(imports - names)
+            local_names.update(names)
+        for names in self.comprehension_bindings:
+            local_imports.difference_update(names)
+            local_names.update(names)
+        if self.class_bindings is not None:
+            local_imports.difference_update(self.class_bindings)
+            local_names.update(self.class_bindings)
+        return (self.module_shadowed - local_imports) | local_names
 
     def visit_Name(self, node: ast.Name) -> None:
         if self.call_target_depth or not isinstance(node.ctx, ast.Load):
@@ -342,7 +730,26 @@ def parse_module(relative: Path, module_name: str, contents: bytes) -> dict[str,
     )
     import_collector = _ImportCollector(package_name)
     import_collector.visit(tree)
-    call_collector = _CallCollector(path, symbol_collector.node_ids, source)
+    function_bindings = {}
+    global_writes: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            bindings = _FunctionBindings(node)
+            function_bindings[id(node)] = (
+                bindings.shadowed_names,
+                bindings.imports,
+                bindings.globals,
+            )
+            global_writes.update(bindings.globals & bindings.stores)
+    module_shadowed = _ModuleBindings(tree).names
+    module_shadowed.update(global_writes)
+    call_collector = _CallCollector(
+        path,
+        symbol_collector.node_ids,
+        source,
+        function_bindings,
+        module_shadowed,
+    )
     call_collector.visit(tree)
     for ref in call_collector.references:
         ref["source"] = lines[ref["line"] - 1].strip()
@@ -808,6 +1215,7 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
         resolved_references = []
         for reference in module["references"]:
             target_name = reference["target"]
+            shadowed = set(reference.pop("_shadowed", []))
             from_symbol = symbols_by_id.get(reference["from"])
             scope = from_symbol["qualname"] if from_symbol else None
             target_id: str | None = None
@@ -818,7 +1226,11 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
             )
 
             parts = target_name.split(".")
-            imported = resolve_import(module, scope, parts[0])
+            # A local parameter or assignment takes precedence over an import or
+            # module symbol with the same name. Keep self/cls calls available to
+            # the existing labeled method heuristic below.
+            blocked = parts[0] in shadowed and parts[0] not in {"self", "cls"}
+            imported = None if blocked else resolve_import(module, scope, parts[0])
             if imported and imported.startswith("module:") and len(parts) > 1:
                 _, candidate_module, import_style = imported.split(":", 2)
                 remainder = parts[1:]
@@ -841,7 +1253,7 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if len(candidates) == 1:
                     target_id = candidates[0]["id"]
 
-            if target_id is None and len(parts) == 1:
+            if target_id is None and len(parts) == 1 and not blocked and not imported:
                 current_scope = scope
                 while current_scope:
                     candidates = resolve_symbol(
@@ -856,7 +1268,7 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     if len(candidates) == 1:
                         target_id = candidates[0]["id"]
 
-            if target_id is None and len(parts) > 1 and not imported:
+            if target_id is None and len(parts) > 1 and not imported and not blocked:
                 candidates = resolve_symbol(module["name"], target_name)
                 if len(candidates) == 1:
                     target_id = candidates[0]["id"]

@@ -48,3 +48,110 @@ def test_callers_follows_alias_chain_and_links_call_sites() -> None:
         item["target"] == "callback" and item["source"] == "callback(subtotal)"
         for item in dynamic["unresolved"]
     )
+
+
+def test_local_bindings_do_not_resolve_as_imported_callers(tmp_path: Path) -> None:
+    project = tmp_path / "shadowed"
+    project.mkdir()
+    (project / "target.py").write_text(
+        "def render():\n    return 'target'\n", encoding="utf-8"
+    )
+    (project / "caller.py").write_text(
+        "from target import render as alias\n"
+        "alias = lambda: None\n"
+        "\n"
+        "def parameter_shadow(alias):\n    return alias()\n"
+        "\n"
+        "def local_shadow():\n    alias = lambda: None\n    return alias()\n"
+        "\n"
+        "def import_rebound():\n"
+        "    from target import render as alias\n"
+        "    alias = lambda: None\n"
+        "    return alias()\n"
+        "\n"
+        "def local_import():\n"
+        "    from target import render as alias\n"
+        "    return alias()\n"
+        "\n"
+        "def module_shadow():\n    return alias()\n"
+        "\n"
+        "def global_shadow(callback):\n"
+        "    global alias\n"
+        "    alias = callback\n"
+        "    return alias()\n",
+        encoding="utf-8",
+    )
+
+    report = analyze(project, symbol="target.render", depth=1)
+
+    assert [edge["caller"]["qualname"] for edge in report["callers"]] == [
+        "local_import"
+    ]
+    global_shadow = analyze(project, symbol="caller.global_shadow")
+    assert any(
+        item["target"] == "alias" and item["source"] == "alias()"
+        for item in global_shadow["unresolved"]
+    )
+
+
+def test_nested_scope_bindings_do_not_resolve_as_module_callers(tmp_path: Path) -> None:
+    project = tmp_path / "scopes"
+    package = project / "demo"
+    package.mkdir(parents=True)
+    (package / "pricing.py").write_text(
+        "def target(value):\n    return value\n", encoding="utf-8"
+    )
+    (package / "calls.py").write_text(
+        "def target(value):\n    return value\n"
+        "\n"
+        "def comprehension_caller(values):\n"
+        "    return [target(value) for target in values]\n"
+        "\n"
+        "def class_body_caller(callback):\n"
+        "    class Inner:\n"
+        "        target = callback\n"
+        "        result = target(1)\n"
+        "    return Inner.result\n"
+        "\n"
+        "def nonlocal_static_outer():\n"
+        "    from .pricing import target as selected\n"
+        "    def caller():\n"
+        "        nonlocal selected\n"
+        "        return selected(1)\n"
+        "    return caller\n"
+        "\n"
+        "def nonlocal_dynamic_outer(callback):\n"
+        "    from .pricing import target as selected\n"
+        "    def caller():\n"
+        "        nonlocal selected\n"
+        "        selected = callback\n"
+        "        return selected(1)\n"
+        "    return caller\n",
+        encoding="utf-8",
+    )
+
+    module_target = analyze(project, symbol="demo.calls.target")
+    assert not {edge["caller"]["qualname"] for edge in module_target["callers"]} & {
+        "comprehension_caller",
+        "class_body_caller",
+    }
+
+    for caller, target, source in (
+        ("comprehension_caller", "target", "target(value)"),
+        ("class_body_caller", "target", "target(1)"),
+    ):
+        report = analyze(project, symbol=f"demo.calls.{caller}")
+        assert any(
+            item["target"] == target and item["source"] == source
+            for item in report["unresolved"]
+        )
+
+    imported_target = analyze(project, symbol="demo.pricing.target")
+    assert [edge["caller"]["qualname"] for edge in imported_target["callers"]] == [
+        "nonlocal_static_outer.caller"
+    ]
+    rebound = analyze(project, symbol="demo.calls.nonlocal_dynamic_outer.caller")
+    assert any(
+        item["target"] == "selected" and item["source"] == "selected(1)"
+        for item in rebound["unresolved"]
+    )

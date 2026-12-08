@@ -1,0 +1,402 @@
+"""Static caller and callee reports for Python functions."""
+
+from __future__ import annotations
+
+import html
+import json
+from collections import defaultdict, deque
+from pathlib import Path
+from typing import Any
+
+from codebase_atlas.indexer import index_project
+
+
+def _node(symbol: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": symbol["id"],
+        "name": symbol["name"],
+        "qualname": symbol["qualname"],
+        "module": symbol["module"],
+        "path": symbol["path"],
+        "line": symbol["lineno"],
+        "end_line": symbol["end_lineno"],
+        "source": symbol["source"],
+    }
+
+
+def _find_symbol(
+    data: dict[str, Any], query: str | None, file: str | None, line: int | None
+) -> dict[str, Any]:
+    functions = [item for item in data["symbols"] if item["kind"] == "function"]
+    if file is not None:
+        if line is None or line < 1:
+            raise ValueError("--file 必须同时提供大于 0 的 --line")
+        path = Path(file).expanduser()
+        if path.is_absolute():
+            try:
+                relative = path.resolve().relative_to(Path(data["root_path"]))
+            except ValueError as error:
+                raise ValueError(f"文件不在项目目录中：{file}") from error
+            path = relative
+        normalized = path.as_posix().removeprefix("./")
+        matches = [
+            item
+            for item in functions
+            if item["path"] == normalized
+            and item["start_lineno"] <= line <= item["end_lineno"]
+        ]
+        if not matches:
+            raise ValueError(f"{normalized}:{line} 不在任何 Python 函数中")
+        matches.sort(key=lambda item: item["end_lineno"] - item["start_lineno"])
+        if len(matches) > 1 and (
+            matches[0]["end_lineno"] - matches[0]["start_lineno"]
+            == matches[1]["end_lineno"] - matches[1]["start_lineno"]
+        ):
+            raise ValueError(f"{normalized}:{line} 对应多个函数，请使用 --symbol 指定")
+        return matches[0]
+
+    assert query is not None
+    matched = [
+        item
+        for item in functions
+        if query
+        in {
+            item["id"],
+            item["name"],
+            item["qualname"],
+            f"{item['module']}.{item['qualname']}",
+        }
+        or query.casefold()
+        in {
+            value.casefold()
+            for value in (
+                item["id"],
+                item["name"],
+                item["qualname"],
+                f"{item['module']}.{item['qualname']}",
+            )
+        }
+    ]
+    if not matched:
+        raise ValueError(f"未找到函数：{query}（项目：{data['root']}）")
+    if len(matched) > 1:
+        choices = "、".join(
+            f"{item['module']}.{item['qualname']}（{item['path']}:{item['lineno']}）"
+            for item in matched[:8]
+        )
+        raise ValueError(f"函数名 {query!r} 有歧义，请使用限定名：{choices}")
+    return matched[0]
+
+
+def _unresolved_reason(
+    reference: dict[str, Any], functions: list[dict[str, Any]]
+) -> str:
+    target = reference["target"]
+    final_name = target.rsplit(".", 1)[-1]
+    same_name = [item for item in functions if item["name"] == final_name]
+    if len(same_name) > 1:
+        return "项目中存在多个同名目标，无法唯一确定"
+    if target.startswith(("self.", "cls.")) or "." in target:
+        return "方法派发或属性调用无法静态确定"
+    return "调用目标未解析，可能是外部函数或动态绑定"
+
+
+def analyze(
+    project: str | Path,
+    *,
+    symbol: str | None = None,
+    file: str | None = None,
+    line: int | None = None,
+    direction: str = "both",
+    depth: int = 2,
+) -> dict[str, Any]:
+    """Find a function and its statically resolved callers or callees."""
+    if (symbol is None) == (file is None):
+        raise ValueError("请在 --symbol 与 --file/--line 之间选择一种查询方式")
+    if file is None and line is not None:
+        raise ValueError("提供 --line 时必须同时提供 --file")
+    if direction not in {"incoming", "outgoing", "both"}:
+        raise ValueError("--direction 必须是 incoming、outgoing 或 both")
+    if depth not in {1, 2}:
+        raise ValueError("--depth 只能是 1 或 2")
+
+    project_path = Path(project).expanduser().resolve()
+    data = index_project(project_path)
+    data["root_path"] = str(project_path)
+    root = _find_symbol(data, symbol, file, line)
+    symbols = {item["id"]: item for item in data["symbols"]}
+    functions = [item for item in data["symbols"] if item["kind"] == "function"]
+    root_node = _node(root)
+    by_node = {root_node["id"]: root_node}
+    outgoing: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    incoming: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    unresolved_refs: list[dict[str, Any]] = []
+
+    for reference in data["references"]:
+        if reference.get("kind") != "call":
+            continue
+        caller_id = reference.get("from")
+        target_id = reference.get("to")
+        target = symbols.get(target_id)
+        is_static = (
+            reference.get("resolved") and reference.get("confidence") == "static"
+        )
+        if is_static and (
+            caller_id not in symbols
+            or not target
+            or symbols[caller_id]["kind"] != "function"
+            or target["kind"] != "function"
+        ):
+            continue
+        if is_static:
+            caller = by_node.setdefault(caller_id, _node(symbols[caller_id]))
+            callee = by_node.setdefault(target_id, _node(target))
+            source = reference.get(
+                "call_source", reference.get("source", reference["target"])
+            )
+            edge = {
+                "caller": caller,
+                "callee": callee,
+                "path": reference["path"],
+                "line": reference["line"],
+                "source": source,
+                "confidence": "static",
+            }
+            outgoing[caller_id].append(edge)
+            incoming[target_id].append(edge)
+        else:
+            unresolved_refs.append(reference)
+
+    def traverse(graph: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+        edges: list[dict[str, Any]] = []
+        visited = {root["id"]}
+        queue = deque([(root["id"], 0)])
+        while queue:
+            current, distance = queue.popleft()
+            if distance >= depth:
+                continue
+            for edge in graph.get(current, []):
+                neighbor = (
+                    edge["caller"]["id"] if graph is incoming else edge["callee"]["id"]
+                )
+                edges.append({**edge, "depth": distance + 1})
+                if neighbor not in visited:
+                    visited.add(neighbor)
+                    queue.append((neighbor, distance + 1))
+        return sorted(
+            edges,
+            key=lambda item: (
+                item["depth"],
+                item["path"],
+                item["line"],
+                item["caller"]["id"],
+            ),
+        )
+
+    callers = traverse(incoming) if direction in {"incoming", "both"} else []
+    callees = traverse(outgoing) if direction in {"outgoing", "both"} else []
+
+    unresolved = []
+    for reference in unresolved_refs:
+        caller_id = reference.get("from")
+        caller = symbols.get(caller_id)
+        if caller_id != root["id"] or not caller:
+            continue
+        unresolved.append(
+            {
+                "caller": by_node.setdefault(caller_id, _node(caller)),
+                "target": reference["target"],
+                "path": reference["path"],
+                "line": reference["line"],
+                "source": reference.get(
+                    "call_source", reference.get("source", reference["target"])
+                ),
+                "reason": _unresolved_reason(reference, functions),
+            }
+        )
+    unresolved.sort(key=lambda item: (item["path"], item["line"], item["target"]))
+
+    return {
+        "project": data["root"],
+        "symbol": root_node,
+        "direction": direction,
+        "depth": depth,
+        "callers": callers,
+        "callees": callees,
+        "unresolved": unresolved,
+    }
+
+
+def render_json(report: dict[str, Any]) -> str:
+    return json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+
+
+def _edge_text(edge: dict[str, Any], direction: str) -> str:
+    related = edge["caller"] if direction == "incoming" else edge["callee"]
+    return (
+        f"  第 {edge['depth']} 层：{related['qualname']}（{related['path']}:{related['line']}）\n"
+        f"    调用位置：{edge['path']}:{edge['line']}\n"
+        f"    调用语句：{edge['source']}\n"
+    )
+
+
+def render_text(report: dict[str, Any]) -> str:
+    symbol = report["symbol"]
+    lines = [
+        f"符号调用：{symbol['qualname']}",
+        f"源码位置：{symbol['path']}:{symbol['line']}",
+        f"方向：{report['direction']}；展开层数：{report['depth']}",
+        "",
+        "调用者（调用链终点为所选函数）：",
+    ]
+    lines.extend(_edge_text(edge, "incoming") for edge in report["callers"])
+    if not report["callers"]:
+        lines.append("  未发现可静态解析的调用者。")
+    lines.extend(["", "被调用函数（调用链起点为所选函数）："])
+    lines.extend(_edge_text(edge, "outgoing") for edge in report["callees"])
+    if not report["callees"]:
+        lines.append("  未发现可静态解析的被调用函数。")
+    lines.extend(["", "未解析调用（不会计入调用边）："])
+    for item in report["unresolved"]:
+        lines.append(
+            f"  {item['caller']['qualname']} → {item['target']}（{item['path']}:{item['line']}）：{item['reason']}"
+        )
+        lines.append(f"    调用语句：{item['source']}")
+    if not report["unresolved"]:
+        lines.append("  无。")
+    return "\n".join(lines) + "\n"
+
+
+def render_html(report: dict[str, Any], project_root: str | Path | None = None) -> str:
+    """Render an offline, expandable two-level report with source inspection."""
+    esc = lambda value: html.escape(str(value), quote=True)
+    nodes: dict[str, dict[str, Any]] = {report["symbol"]["id"]: report["symbol"]}
+    for edge in [*report["callers"], *report["callees"]]:
+        nodes[edge["caller"]["id"]] = edge["caller"]
+        nodes[edge["callee"]["id"]] = edge["callee"]
+    for item in report["unresolved"]:
+        nodes[item["caller"]["id"]] = item["caller"]
+
+    def href(node: dict[str, Any]) -> str:
+        if project_root is None:
+            return ""
+        return (
+            Path(project_root).expanduser().resolve() / node["path"]
+        ).as_uri() + f"#L{node['line']}"
+
+    def node_link(node: dict[str, Any]) -> str:
+        destination = href(node)
+        label = f"{node['qualname']}（{node['path']}:{node['line']}）"
+        if not destination:
+            return esc(label)
+        return f'<a class="node-link" href="{esc(destination)}">{esc(label)}</a>'
+
+    def edge_card(edge: dict[str, Any]) -> str:
+        caller, callee = edge["caller"], edge["callee"]
+        return (
+            '<details class="edge"><summary>'
+            f'<span class="edge-title">{node_link(caller)} → {node_link(callee)}</span>'
+            f'<span class="meta">第 {edge["depth"]} 层 · {esc(edge["path"])}:{edge["line"]}</span>'
+            "</summary>"
+            "<p>调用语句</p>"
+            f'<pre class="call-source">{esc(edge["source"])}</pre>'
+            '<button class="source-link" type="button" data-node="'
+            f'{esc(caller["id"])}">查看调用方源码片段</button>'
+            '<button class="source-link" type="button" data-node="'
+            f'{esc(callee["id"])}">查看被调用函数片段</button></details>'
+        )
+
+    sections = []
+    for key, title, direction in (
+        ("callers", "调用者", "incoming"),
+        ("callees", "被调用函数", "outgoing"),
+    ):
+        edges = report[key]
+        parts = [f"<section><h2>{title}</h2>"]
+        if not edges:
+            parts.append('<p class="empty">没有可静态解析的调用关系。</p>')
+        else:
+            for depth in (1, 2):
+                layer = [edge for edge in edges if edge["depth"] == depth]
+                if not layer:
+                    continue
+                parts.append(f"<h3>第 {depth} 层</h3>")
+                parts.extend(edge_card(edge) for edge in layer)
+        parts.append("</section>")
+        sections.append("".join(parts))
+
+    unresolved = ["<section><h2>所选函数中的未解析调用</h2>"]
+    if report["unresolved"]:
+        unresolved.append(
+            '<p class="notice">这些调用不构成已确认的项目内调用边；Atlas 不会按同名函数猜测目标。</p>'
+        )
+        for item in report["unresolved"]:
+            unresolved.append(
+                '<details class="unresolved"><summary>'
+                f"{esc(item['caller']['qualname'])} → {esc(item['target'])}"
+                f'<span class="meta">{esc(item["path"])}:{item["line"]} · {esc(item["reason"])}</span>'
+                "</summary>"
+                f'<pre class="call-source">{esc(item["source"])}</pre>'
+                f'<button class="source-link" type="button" data-node="{esc(item["caller"]["id"])}">查看调用方源码</button>'
+                "</details>"
+            )
+    else:
+        unresolved.append('<p class="empty">没有未解析调用。</p>')
+    unresolved.append("</section>")
+    root = report["symbol"]
+    node_json = (
+        json.dumps(
+            {key: {**value, "href": href(value)} for key, value in nodes.items()},
+            ensure_ascii=True,
+        )
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
+    root_url = href(root)
+    source_link = (
+        f'<a id="open-source" href="{esc(root_url)}">在项目中打开源码</a>'
+        if root_url
+        else '<span id="open-source">源码片段来自本次索引</span>'
+    )
+    script = """
+(() => {
+  const nodes = JSON.parse(document.getElementById('node-data').textContent);
+  const panel = document.getElementById('source-code');
+  const title = document.getElementById('source-title');
+  const location = document.getElementById('source-location');
+  const link = document.getElementById('open-source');
+  document.querySelectorAll('[data-node]').forEach((button) => button.addEventListener('click', () => {
+    const node = nodes[button.dataset.node];
+    if (!node) return;
+    title.textContent = node.qualname;
+    location.textContent = `${node.path}:${node.line}`;
+    panel.textContent = node.source || '没有可用的源码片段';
+    if (node.href) { link.href = node.href; link.hidden = false; }
+    else link.hidden = true;
+  }));
+})();
+"""
+    css = """
+:root{color-scheme:light;--ink:#17253a;--muted:#586b82;--line:#d9e2ed;--blue:#155eef;--paper:#f6f8fb}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:18px max(24px,calc((100vw - 1180px)/2));background:#10213a;color:white;font-weight:700}header span{color:#b9c8dc}
+main{max-width:1180px;margin:32px auto;padding:0 24px}.heading{margin-bottom:26px}h1{font-size:32px;margin:4px 0}.meta,.location,.muted{color:var(--muted);font-size:14px}
+.columns{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,.8fr);gap:22px;align-items:start}.relations>section,.source{background:white;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:18px}
+h2{font-size:20px;margin:0 0 12px}h3{font-size:15px;color:var(--muted);margin:20px 0 8px}.edge,.unresolved{border:1px solid var(--line);border-radius:8px;margin:8px 0;background:#fff;overflow:hidden}
+summary{cursor:pointer;padding:12px;display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap}.edge-title{font-weight:650}.node-link{color:var(--ink);text-decoration:none}.node-link:hover{text-decoration:underline;color:var(--blue)}.edge[open] summary,.unresolved[open] summary{border-bottom:1px solid var(--line)}
+.call-source,#source-code{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6fa;padding:12px;border-radius:6px;font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}details p{margin:12px 12px 4px;color:var(--muted);font-size:13px}.call-source{margin:8px 12px}.source-link{margin:2px 12px 12px;border:0;background:transparent;color:var(--blue);cursor:pointer;font:inherit;text-decoration:underline}
+.notice{background:#fff8e8;border-left:3px solid #d89a22;padding:10px 12px;color:#664a15}.source{position:sticky;top:20px}.source a{color:var(--blue)}#source-code{min-height:160px;max-height:65vh;overflow:auto}.empty{color:var(--muted)}
+@media(max-width:800px){.columns{grid-template-columns:1fr}.source{position:static}}
+"""
+    return f"""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{esc(root["qualname"])} · 符号调用</title><style>{css}</style></head><body>
+<header>Codebase Atlas <span>/ Python 符号调用</span></header><main>
+<div class="heading"><p class="muted">项目：{esc(report["project"])} · 调用方向：{esc(report["direction"])} · 最多展开 {report["depth"]} 层</p>
+<h1>{esc(root["qualname"])}</h1><p class="location">{esc(root["path"])}:{root["line"]}</p></div>
+<div class="columns"><div class="relations">{"".join(sections)}{"".join(unresolved)}</div>
+<aside class="source"><h2 id="source-title">{esc(root["qualname"])}</h2><p id="source-location" class="muted">{esc(root["path"])}:{root["line"]}</p>
+{source_link}<pre id="source-code">{esc(root["source"])}</pre></aside></div></main>
+<script id="node-data" type="application/json">{node_json}</script><script>{script}</script></body></html>
+"""

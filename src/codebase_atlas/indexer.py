@@ -74,7 +74,10 @@ class _SymbolCollector(ast.NodeVisitor):
                 "path": self.path,
                 "lineno": line,
                 "start_lineno": min(
-                    [line, *(item.lineno for item in getattr(node, "decorator_list", []))]
+                    [
+                        line,
+                        *(item.lineno for item in getattr(node, "decorator_list", [])),
+                    ]
                 ),
                 "end_lineno": getattr(node, "end_lineno", line),
                 "source": _source_for(node, self.source_lines),
@@ -104,7 +107,11 @@ class _SymbolCollector(ast.NodeVisitor):
             return
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
         for target in targets:
-            if isinstance(target, ast.Name) and target.id.isupper() and target.id != "__ALL__":
+            if (
+                isinstance(target, ast.Name)
+                and target.id.isupper()
+                and target.id != "__ALL__"
+            ):
                 self._add(node, target.id, "config")
 
     def visit_Assign(self, node: ast.Assign) -> None:
@@ -184,9 +191,10 @@ class _ImportCollector(ast.NodeVisitor):
 
 
 class _CallCollector(ast.NodeVisitor):
-    def __init__(self, path: str, symbol_ids: dict[int, str]) -> None:
+    def __init__(self, path: str, symbol_ids: dict[int, str], source: str) -> None:
         self.path = path
         self.symbol_ids = symbol_ids
+        self.source = source
         self.scope: list[str] = []
         self.symbol_stack: list[str] = []
         self.call_target_depth = 0
@@ -249,6 +257,9 @@ class _CallCollector(ast.NodeVisitor):
                     "kind": "call",
                     "path": self.path,
                     "line": node.lineno,
+                    "call_source": (
+                        ast.get_source_segment(self.source, node) or ast.unparse(node)
+                    ).strip(),
                     "resolved": False,
                     "confidence": "heuristic" if heuristic else "unresolved",
                 }
@@ -310,10 +321,12 @@ def parse_module(relative: Path, module_name: str, contents: bytes) -> dict[str,
     )
     import_collector = _ImportCollector(package_name)
     import_collector.visit(tree)
-    call_collector = _CallCollector(path, symbol_collector.node_ids)
+    call_collector = _CallCollector(path, symbol_collector.node_ids, source)
     call_collector.visit(tree)
     for ref in call_collector.references:
         ref["source"] = lines[ref["line"] - 1].strip()
+        if ref["kind"] == "call":
+            ref["call_source"] = ref.get("call_source") or ref["source"]
 
     statements = []
     exports = None
@@ -335,7 +348,14 @@ def parse_module(relative: Path, module_name: str, contents: bytes) -> dict[str,
                     exports = [item.value for item in value.elts]
     return {
         **record,
-        "source": source if not symbol_collector.symbols else "",
+        "source": (
+            source
+            if not any(
+                symbol["kind"] in {"function", "class"}
+                for symbol in symbol_collector.symbols
+            )
+            else ""
+        ),
         "exports": exports,
         "statements": statements,
         "imports": import_collector.imports,
@@ -496,7 +516,10 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
             if target_id is not None:
                 target_symbol = symbols_by_id[target_id]
-                if reference["kind"] == "reference" and target_symbol["kind"] != "config":
+                if (
+                    reference["kind"] == "reference"
+                    and target_symbol["kind"] != "config"
+                ):
                     continue
                 reference["to"] = target_id
                 reference["resolved"] = True
@@ -773,9 +796,10 @@ def _route_index(project: Path, modules: list[dict[str, Any]]) -> list[dict[str,
                 continue
             method = node.func.attr
             parent_object = resolve_object(module_id, node.func.value)
-            if not parent_object:
+            parent = route_objects.get(parent_object) if parent_object else None
+            if not parent:
                 continue
-            framework = route_objects[parent_object]["framework"]
+            framework = parent["framework"]
             if framework == "fastapi" and method == "include_router":
                 child_expression = (
                     node.args[0] if node.args else _keyword(node, "router")
@@ -1006,7 +1030,18 @@ def _git_context(project: Path) -> tuple[str | None, list[dict[str, str]]]:
             text=True,
         )
         status_result = subprocess.run(
-            ["git", "-C", str(repository), "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", project_prefix or "."],
+            [
+                "git",
+                "-C",
+                str(repository),
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--no-renames",
+                "--",
+                project_prefix or ".",
+            ],
             capture_output=True,
             check=True,
         )

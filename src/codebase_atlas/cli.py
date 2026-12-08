@@ -9,8 +9,29 @@ from urllib.parse import parse_qs, urlsplit
 
 from atlas.impact_explorer import analyze as analyze_impact
 from atlas.impact_explorer import render_json, render_markdown, render_text
+from atlas.symbol_calls import (
+    analyze as analyze_symbol_calls,
+)
+from atlas.symbol_calls import (
+    render_html as render_symbol_calls_html,
+)
+from atlas.symbol_calls import (
+    render_json as render_symbol_calls_json,
+)
+from atlas.symbol_calls import (
+    render_text as render_symbol_calls_text,
+)
 
 from . import __version__
+from .architecture import build_graph, filter_graph
+from .architecture.render import (
+    render_html as render_diagram_html,
+)
+from .architecture.render import (
+    render_mermaid,
+    render_svg,
+)
+from .history import GitHistory
 from .indexer import index_project, scan
 from .review_risk import analyze
 from .review_risk.render import render_checklist, render_html, render_terminal
@@ -36,6 +57,41 @@ def _parser() -> argparse.ArgumentParser:
         default=Path(".atlas"),
         help="output directory (default: .atlas)",
     )
+
+    diagram_command = commands.add_parser("diagram", help="导出索引中的模块依赖图")
+    diagram_command.add_argument("atlas", type=Path, help="scan 生成的 Atlas 目录")
+    diagram_command.add_argument(
+        "--package", action="append", help="仅显示此包及其子包，可重复指定"
+    )
+    diagram_command.add_argument(
+        "--format",
+        choices=("html", "svg", "mermaid", "mmd"),
+        default="html",
+        help="导出格式（默认：html）",
+    )
+    diagram_command.add_argument("--out", type=Path, help="报告输出路径")
+
+    history_command = commands.add_parser("history", help="查看符号、文件和提交历史")
+    history_actions = history_command.add_subparsers(
+        dest="history_action", required=True
+    )
+    for action, help_text, positional in (
+        ("file", "查看文件提交记录", "path"),
+        ("symbol", "查看符号提交记录", "query"),
+        ("commit", "查看提交及其差异", "revision"),
+        ("blame", "查看源码行归属", "path"),
+    ):
+        item = history_actions.add_parser(action, help=help_text)
+        item.add_argument(positional, help=help_text)
+        item.add_argument("--repo", type=Path, required=True, help="Git 仓库目录")
+        item.add_argument("--json", action="store_true", help="输出 JSON")
+        if action == "symbol":
+            item.add_argument("--atlas", type=Path, help="可选的已生成 Atlas 索引目录")
+        if action in {"file", "symbol"}:
+            item.add_argument("--limit", type=int, default=20, help="提交记录数量")
+        if action == "blame":
+            item.add_argument("--line", type=int, required=True, help="起始行号")
+            item.add_argument("--end", type=int, help="结束行号")
 
     routes_command = commands.add_parser(
         "routes", help="list statically discovered HTTP routes"
@@ -112,6 +168,30 @@ def _parser() -> argparse.ArgumentParser:
         action="store_const",
         const="markdown",
         help="print Markdown",
+    )
+
+    calls_command = commands.add_parser(
+        "symbol-calls", help="查询 Python 函数的调用者和被调用函数"
+    )
+    calls_command.add_argument("project", type=Path, help="要检查的 Python 项目目录")
+    calls_query = calls_command.add_mutually_exclusive_group(required=True)
+    calls_query.add_argument("--symbol", help="函数名、限定名或符号 ID")
+    calls_query.add_argument("--file", help="项目内 Python 文件路径；需同时指定 --line")
+    calls_command.add_argument("--line", type=int, help="文件中的行号，用于按位置查询")
+    calls_command.add_argument(
+        "--direction",
+        choices=("incoming", "outgoing", "both"),
+        default="both",
+        help="查询调用者、被调用函数或两者（默认：both）",
+    )
+    calls_command.add_argument(
+        "--depth", type=int, choices=(1, 2), default=2, help="调用链展开层数（1 或 2）"
+    )
+    calls_command.add_argument(
+        "--format", choices=("text", "json", "html"), default="text", help="输出格式"
+    )
+    calls_command.add_argument(
+        "--out", type=Path, help="报告保存路径；HTML 格式建议指定此参数"
     )
 
     serve_command = commands.add_parser(
@@ -267,6 +347,120 @@ def _print_routes(routes: list[dict[str, object]]) -> None:
             )
 
 
+def _history_report(args: argparse.Namespace) -> dict[str, object]:
+    history = GitHistory(args.repo)
+    if args.history_action == "file":
+        return history.file_history(args.path, limit=args.limit)
+    if args.history_action == "commit":
+        return history.commit(args.revision)
+    if args.history_action == "blame":
+        return history.blame(args.path, args.line, args.end)
+
+    if args.atlas:
+        index = json.loads((args.atlas / "index.json").read_text(encoding="utf-8"))
+    else:
+        index = index_project(args.repo)
+    query = args.query
+    matches = [
+        symbol
+        for symbol in index["symbols"]
+        if query
+        in {
+            symbol["id"],
+            symbol["name"],
+            symbol["qualname"],
+            f"{symbol['module']}.{symbol['qualname']}",
+        }
+        or query.casefold()
+        in {
+            value.casefold()
+            for value in (
+                symbol["id"],
+                symbol["name"],
+                symbol["qualname"],
+                f"{symbol['module']}.{symbol['qualname']}",
+            )
+        }
+    ]
+    if not matches:
+        raise ValueError(f"未找到符号：{query}")
+    if len(matches) > 1:
+        choices = "、".join(
+            f"{symbol['qualname']}（{symbol['path']}:{symbol['lineno']}）"
+            for symbol in matches[:8]
+        )
+        raise ValueError(f"符号名 {query!r} 有歧义，请使用限定名：{choices}")
+    symbol = matches[0]
+    report = history.file_history(
+        symbol["path"],
+        start=symbol.get("start_lineno", symbol["lineno"]),
+        end=symbol["end_lineno"],
+        limit=args.limit,
+    )
+    report["symbol"] = {
+        "id": symbol["id"],
+        "name": symbol["name"],
+        "qualname": symbol["qualname"],
+        "module": symbol["module"],
+        "path": symbol["path"],
+        "lineno": symbol["lineno"],
+    }
+    return report
+
+
+def _print_history(report: dict[str, object]) -> None:
+    if not report.get("available"):
+        print(f"历史不可用：{report.get('reason', '未知原因')}")
+        return
+    symbol = report.get("symbol")
+    if isinstance(symbol, dict):
+        print(f"符号：{symbol['qualname']}（{symbol['path']}:{symbol['lineno']}）")
+    commit = report.get("commit")
+    if isinstance(commit, dict):
+        print(f"提交：{commit['subject']}（{commit['hash']}）")
+        for item in commit.get("files", []):
+            print(f"\n{item['path']} +{item['additions']} -{item['deletions']}")
+            if item.get("patch"):
+                print(item["patch"], end="")
+        return
+    commits = report.get("commits")
+    if isinstance(commits, list):
+        for item in commits:
+            paths = ", ".join(item.get("files", []))
+            print(f"{item['short_hash']} {item['subject']} — {paths}")
+        if not commits:
+            print("未找到提交记录。")
+        return
+    blame = report.get("blame")
+    if isinstance(blame, list):
+        for item in blame:
+            print(
+                f"{item['line']:>5} {item['short_hash']} {item['author']}  {item['text']}"
+            )
+
+
+def _write_diagram(args: argparse.Namespace) -> None:
+    directory = args.atlas.expanduser().resolve()
+    if not directory.is_dir():
+        raise ValueError(f"Atlas 目录不存在：{directory}")
+    index = json.loads((directory / "index.json").read_text(encoding="utf-8"))
+    graph = index.get("architecture") or build_graph(index)
+    graph = filter_graph(graph, args.package)
+    renders = {
+        "html": ("html", lambda: render_diagram_html(graph)),
+        "svg": ("svg", lambda: render_svg(graph)),
+        "mermaid": ("mmd", lambda: render_mermaid(graph)),
+        "mmd": ("mmd", lambda: render_mermaid(graph)),
+    }
+    extension, render = renders[args.format]
+    output = (
+        args.out.expanduser() if args.out else directory / f"architecture.{extension}"
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(render(), encoding="utf-8")
+    print(f"已写入图表：{output}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
@@ -276,6 +470,16 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"Indexed {len(data['modules'])} modules and {len(data['symbols'])} symbols into {args.out}"
             )
+            return 0
+        if args.command == "diagram":
+            _write_diagram(args)
+            return 0
+        if args.command == "history":
+            report = _history_report(args)
+            if args.json:
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+            else:
+                _print_history(report)
             return 0
         if args.command == "routes":
             routes = index_project(args.project)["routes"]
@@ -315,9 +519,120 @@ def main(argv: list[str] | None = None) -> int:
             }[args.format]
             print(render(report), end="")
             return 0
+        if args.command == "symbol-calls":
+            report = analyze_symbol_calls(
+                args.project,
+                symbol=args.symbol,
+                file=args.file,
+                line=args.line,
+                direction=args.direction,
+                depth=args.depth,
+            )
+            if args.format == "html":
+                rendered = render_symbol_calls_html(report, args.project)
+            elif args.format == "json":
+                rendered = render_symbol_calls_json(report)
+            else:
+                rendered = render_symbol_calls_text(report)
+            if args.out:
+                output = args.out.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(rendered, encoding="utf-8")
+                print(f"已写入报告：{output}")
+            else:
+                print(rendered, end="")
+            return 0
         if args.command == "serve":
             _serve(args.atlas, args.host, args.port)
             return 0
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    return 2
+
+
+def endpoint_main(argv: list[str] | None = None) -> int:
+    """Run the focused endpoint list and source inspection command."""
+    parser = argparse.ArgumentParser(
+        prog="atlas-endpoints", description="查看项目中的 HTTP 路由和处理函数。"
+    )
+    commands = parser.add_subparsers(dest="action", required=True)
+    list_command = commands.add_parser("list", help="列出发现的 HTTP 路由")
+    list_command.add_argument("project", type=Path, help="Python 项目目录")
+    list_command.add_argument(
+        "--format", choices=("text", "json"), default="text", help="输出格式"
+    )
+    show_command = commands.add_parser("show", help="查看路由处理函数和直接调用")
+    show_command.add_argument("project", type=Path, help="Python 项目目录")
+    show_command.add_argument("--method", required=True, help="HTTP 方法")
+    show_command.add_argument("--path", required=True, help="路由路径")
+    show_command.add_argument(
+        "--format", choices=("text", "json"), default="text", help="输出格式"
+    )
+
+    args = parser.parse_args(argv)
+    try:
+        data = index_project(args.project)
+        if args.action == "list":
+            routes = data["routes"]
+            if args.format == "json":
+                print(json.dumps(routes, ensure_ascii=False, indent=2))
+            else:
+                for route in routes:
+                    methods = ", ".join(route["methods"])
+                    path = route["path"] or route["path_expression"] or "<动态路径>"
+                    print(
+                        f"{methods:<12} {path}  {route['source_path']}:{route['lineno']}"
+                    )
+            return 0
+
+        matches = [
+            route
+            for route in data["routes"]
+            if args.method.upper() in route["methods"] and route["path"] == args.path
+        ]
+        if len(matches) != 1:
+            raise ValueError(f"未找到唯一匹配的路由：{args.method.upper()} {args.path}")
+        route = matches[0]
+        symbols = {symbol["id"]: symbol for symbol in data["symbols"]}
+        handler = symbols.get(route["handler"])
+        if not handler:
+            raise ValueError(f"路由处理函数未找到：{route['handler_name']}")
+        callees = []
+        for reference in data["references"]:
+            if (
+                reference.get("from") != handler["id"]
+                or reference.get("kind") != "call"
+            ):
+                continue
+            target = (
+                symbols.get(reference.get("to")) if reference.get("resolved") else None
+            )
+            callees.append(
+                {
+                    "name": target["name"] if target else reference["target"],
+                    "status": reference.get("confidence", "unresolved")
+                    if reference.get("resolved")
+                    else "unresolved",
+                    "symbol": target,
+                    "path": reference["path"],
+                    "line": reference["line"],
+                    "source": reference.get("call_source", reference.get("source", "")),
+                }
+            )
+        report = {"route": route, "handler": handler, "callees": callees}
+        if args.format == "json":
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+        else:
+            print(
+                f"{args.method.upper()} {args.path} → {handler['qualname']} "
+                f"（{handler['path']}:{handler['lineno']}）"
+            )
+            for callee in callees:
+                print(
+                    f"  {callee['name']}（{callee['status']}，"
+                    f"{callee['path']}:{callee['line']}）"
+                )
+        return 0
     except (OSError, ValueError) as error:
         parser.error(str(error))
     return 2

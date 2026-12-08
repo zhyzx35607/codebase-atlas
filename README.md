@@ -1,42 +1,57 @@
 # Codebase Atlas
 
-Codebase Atlas builds a clickable map of a Python repository on your machine. It indexes modules, classes, functions, imports, statically resolvable references, and statically discoverable FastAPI and Flask routes. The local browser explorer supports search, source navigation, dependencies, and likely change impact.
+Codebase Atlas 是一款在本机运行的 Python 代码浏览工具。它会为项目建立可点击的代码索引，帮助你查找模块、类、函数、导入关系、可静态解析的引用，以及 FastAPI 和 Flask 路由；你可以在浏览器中搜索符号、查看源码、浏览依赖并追踪可能受影响的代码。
 
-The scan uses Python's AST and writes a self-contained index to the output directory. Repository code is not uploaded.
+索引通过 Python AST 生成，保存在指定的本地目录中。项目源码不会上传。
 
-## Quickstart
+## 安装与快速开始
 
-Install uv and Python 3.10 or newer. From this repository, install the project and scan a Python project:
+需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库中安装依赖，为任意 Python 项目建立索引并启动本地浏览器：
 
 ```sh
 uv sync
-uv run codebase-atlas scan ./project --out .atlas
-uv run codebase-atlas serve .atlas
+uv run atlas scan ./project --out .atlas
+uv run atlas serve .atlas
 ```
 
-Open the local address printed by `serve`. Search for a symbol or endpoint, select it to view its source, and use the dependency and impact views to follow related code. Impact includes direct module importers and resolved callers. Unresolved and heuristic references are identified separately from established static references.
+打开 `serve` 打印的本地地址，搜索函数或路由并选择结果即可查看源码。依赖和影响分析会显示直接导入者与已解析的调用者；无法静态确认的引用会单独标注。
 
-## Explore architecture diagrams
+## 查看函数调用关系
 
-`scan` builds a package-clustered dependency graph from resolved imports and static cross-module calls. Select a package in the explorer to include its nested packages, then click a module to highlight its dependencies and inspect its indexed symbol source. The diagram is also written as Mermaid, SVG, and a self-contained HTML file.
+`symbol-calls` 可从函数名或文件位置开始，列出它的直接调用者和它直接调用的函数。查询范围包括同一文件中的函数，以及通过明确导入关系可确认的项目内函数；报告展示调用文件和行号，并提供可展开的两层调用关系。点击调用边可查看实际调用语句，点击函数节点可跳回源码。
 
-Try the scan-to-diagram smoke path with the bundled shop repository:
+```sh
+uv run atlas symbol-calls examples/symbol_calls/project --symbol sample_app.billing.calculate_total
+uv run atlas symbol-calls examples/symbol_calls/project --symbol sample_app.billing.calculate_total --format html --out /tmp/calculate-total-calls.html
+```
+
+查询文件位置时使用 `--file` 和 `--line` 指定目标定义所在行，也可用 `--direction incoming|outgoing|both` 选择调用方向，或用 `--format text|json|html` 选择输出格式。动态调用、复杂方法派发以及存在歧义的同名函数会标记为未解析，不会猜测目标。递归调用会作为边显示，展开报告不会无限递归。示例项目与真实 CLI 冒烟脚本位于 `examples/symbol_calls/`：
+
+```sh
+python examples/symbol_calls/smoke.py
+```
+
+## 浏览架构图
+
+`scan` 会依据已解析的导入和静态跨模块调用，生成按包聚类的依赖图。在浏览器中选择一个包可展开其子包，再选择模块即可高亮依赖并查看索引到的符号源码。架构图同时导出为 Mermaid、SVG 和独立 HTML 文件。
+
+用内置的商店示例试跑扫描和图表生成：
 
 ```sh
 uv run atlas scan examples/architecture_demo --out /tmp/atlas-architecture-demo
 uv run atlas diagram /tmp/atlas-architecture-demo --format html
 ```
 
-Open `/tmp/atlas-architecture-demo/architecture.html`, click `atlas_shop.api`, then choose `checkout` in the source inspector to view its source at `api.py:4`. The same scan output contains `architecture.svg` and `architecture.mmd`. Export another diagram from an existing index with a package filter:
+打开 `/tmp/atlas-architecture-demo/architecture.html`，点击 `atlas_shop.api`，再在源码查看器中选择 `checkout`，即可查看 `api.py:4` 的源码。同一索引还包含 `architecture.svg` 和 `architecture.mmd`。也可以按包筛选，或从已有索引单独导出图表：
 
 ```sh
 uv run atlas diagram /tmp/atlas-architecture-demo --package atlas_shop.domain --format svg --out /tmp/domain.svg
 uv run atlas diagram /tmp/atlas-architecture-demo --format mermaid --out /tmp/architecture.mmd
 ```
 
-## Explore Git history
+## 浏览 Git 历史
 
-Create a small local Git repository with three commits, then index and serve it:
+创建一个含三次提交的本地 Git 仓库，然后为它建立索引并启动浏览器：
 
 ```sh
 sh examples/history_fixture/setup_git.sh
@@ -44,9 +59,9 @@ uv run atlas scan examples/history_fixture/repository --out examples/history_fix
 uv run atlas serve examples/history_fixture/repository/.atlas
 ```
 
-Search for `price_for` in the browser and select it. Its history panel links to each commit, shows the other files changed in that commit, and renders the local diff. The blame panel attributes the selected source lines to their commits. Select a commit to inspect its changed-file list and diff.
+在浏览器中搜索 `price_for` 并选择它。历史面板会链接到每次提交，列出该提交中其他变更文件并显示本地差异；归属面板会标明选中源码行对应的提交。选择一条提交还可以查看它的变更文件列表和差异。
 
-The same history is available in the terminal. These commands show the symbol's commits, the ownership of line 8, and the latest commit's diff:
+也可以在终端查看符号提交记录、第 8 行的代码归属以及最新提交的差异：
 
 ```sh
 uv run atlas history symbol price_for --repo examples/history_fixture/repository --atlas examples/history_fixture/repository/.atlas
@@ -54,13 +69,13 @@ uv run atlas history blame src/catalog.py --repo examples/history_fixture/reposi
 uv run atlas history commit HEAD --repo examples/history_fixture/repository
 ```
 
-Add `--json` to any history command for machine-readable output. Run the setup script once per fixture directory. To recreate the history, remove the generated `repository` directory and run the script again.
+任一历史命令都可添加 `--json` 输出机器可读的数据。每个示例目录只需运行一次初始化脚本；如需重建历史，先删除生成的 `repository` 目录，再重新运行脚本。
 
-## Explore HTTP routes
+## 查看 HTTP 路由
 
-`routes` prints a project's discovered endpoints in the terminal. Add `--json` for machine-readable output. The route list includes the HTTP methods, path, handler location, and literal router or blueprint prefixes. Dynamic path expressions are marked unresolved. In the browser, open Routes, search for an endpoint, select its handler to open the source, then follow its local callees.
+`routes` 会在终端列出项目中静态发现的 HTTP 路由，添加 `--json` 可输出机器可读结果。列表包含 HTTP 方法、路径、处理函数的位置，以及可从字面量确认的路由器或蓝图前缀；动态路径表达式会标记为未解析。在浏览器中打开“路由”，搜索端点并选择处理函数即可查看源码，再沿其本地调用继续浏览。
 
-The examples use FastAPI and Flask without adding either framework to Atlas's dependencies. Install their runtime dependencies into the temporary directory and start FastAPI from the repository root:
+示例使用 FastAPI 和 Flask，但 Atlas 不会将这两个框架加入自身依赖。将运行依赖安装到临时目录，并从仓库根目录启动 FastAPI：
 
 ```sh
 python3 -m venv "${TMPDIR:-/tmp}/venv"
@@ -68,7 +83,7 @@ python3 -m venv "${TMPDIR:-/tmp}/venv"
 PYTHONPATH=examples "${TMPDIR:-/tmp}/venv/bin/uvicorn" fastapi_example.main:app --host 127.0.0.1 --port 8101
 ```
 
-In another terminal, send a real request, list the indexed route, and create an index for browser navigation:
+在另一个终端发送请求、列出索引到的路由，并创建可供浏览器查看的索引：
 
 ```sh
 curl -i http://127.0.0.1:8101/api/items/42
@@ -78,15 +93,15 @@ uv run atlas scan examples/fastapi_example --out .atlas
 uv run atlas serve .atlas
 ```
 
-The request returns the item from `fastapi_example.main.get_item`, which calls `fastapi_example.catalog.lookup_item`. In the browser, open Routes, search for `/api/items/{item_id}`, and select `get_item` to view its source. Select `lookup_item` in the local-callees list to open the helper source.
+请求由 `fastapi_example.main.get_item` 处理，它会调用 `fastapi_example.catalog.lookup_item`。在浏览器的“路由”视图中搜索 `/api/items/{item_id}` 并选择 `get_item`，即可查看其源码；选择本地调用列表中的 `lookup_item` 可打开辅助函数。
 
-To try Flask, stop FastAPI and run the Flask app instead:
+如需试用 Flask，先停止 FastAPI，再启动 Flask 应用：
 
 ```sh
 PYTHONPATH=examples "${TMPDIR:-/tmp}/venv/bin/python" -m flask --app flask_example.app run --host 127.0.0.1 --port 8102
 ```
 
-Then request and explore its endpoint:
+随后请求并浏览端点：
 
 ```sh
 curl -i http://127.0.0.1:8102/api/items/42
@@ -95,33 +110,33 @@ uv run atlas scan examples/flask_example --out .atlas
 uv run atlas serve .atlas
 ```
 
-The Flask request is handled by `flask_example.app.get_item`, which calls `flask_example.catalog.lookup_item`. Its blueprint registration adds the `/api` prefix.
+Flask 请求由 `flask_example.app.get_item` 处理，并调用 `flask_example.catalog.lookup_item`；蓝图注册会添加 `/api` 前缀。
 
-## Trace symbol impact
+## 追踪符号影响
 
-`impact` indexes a Python project and follows statically resolved callers and callees. The report links each symbol to its source line, lists HTTP routes reachable through callers, and finds test files that exercise the selected symbol or its neighbors.
+`impact` 会为 Python 项目建立索引，并沿着静态解析出的调用者和被调用函数追踪影响。报告将符号链接到源码行，列出调用者可到达的 HTTP 路由，并查找覆盖目标符号或其邻近符号的测试文件。
 
 ```sh
 uv run atlas impact examples/impact_explorer/sample_app --symbol CheckoutService --depth 2
 uv run atlas impact examples/impact_explorer/sample_app --symbol CheckoutService --direction outgoing --format json
 ```
 
-Use `--direction incoming` for callers, `--package`, `--file-type`, and `--kind` to narrow related symbols, or `--changed` to select files changed in the working tree from the recorded Git `HEAD` revision. The browser explorer has matching package, file type, kind, and changed-file filters, plus clickable callers, callees, affected routes, related tests, and source locations.
+使用 `--direction incoming` 仅追踪调用者，使用 `outgoing` 追踪被调用函数；还可通过 `--package`、`--file-type` 和 `--kind` 缩小范围，或用 `--changed` 选择相对索引 Git `HEAD` 发生变化的工作区文件。浏览器中的影响分析也支持这些筛选项，并提供可点击的调用者、被调用函数、受影响路由、相关测试和源码位置。
 
-The included mini shop remains available for exploring module and symbol relationships:
+也可以用内置迷你商店示例浏览模块和符号关系：
 
 ```sh
-uv run codebase-atlas scan examples/mini_shop --out .atlas
-uv run codebase-atlas serve .atlas
+uv run atlas scan examples/mini_shop --out .atlas
+uv run atlas serve .atlas
 ```
 
-The explorer stays local to the machine running it. The generated index contains source excerpts for navigation, so keep the output directory private when the repository is private.
+浏览器服务仅在运行它的本机提供访问。索引包含用于源码导航的代码片段；如果源仓库是私有的，请妥善保管生成的索引目录。
 
-## Review a pull request
+## 审查拉取请求
 
-`review` compares two committed Git trees and ranks changed Python symbols by their callers, imports, public entry points, and nearby tests. It reads both revisions directly, so you can compare any two branches, tags, or commit IDs with your current checkout in place. Deleted symbols use the base revision's callers and source locations.
+`review` 会比较两个已提交的 Git 树，并依据变更符号的调用者、导入者、公开入口和附近测试对审查风险排序。它直接读取两个版本，因此可在当前工作区中比较任意分支、标签或提交。已删除符号的分析会使用基准版本中的调用者和源码位置。
 
-To try the sample shop, create its local fixture branches and inspect the same diff that Atlas will analyze.
+试用示例商店：创建本地示例分支，并查看 Atlas 将分析的差异：
 
 ```sh
 sh examples/sample-project/setup_git.sh
@@ -129,9 +144,9 @@ git -C examples/sample-project diff --stat main feature
 uv run codebase-atlas review --repo examples/sample-project --base main --head feature --html /tmp/review.html
 ```
 
-Open `/tmp/review.html`, select `checkout` in **Changed files**, then follow `sample_shop.api.place_order` to the line that calls it. Atlas also lists `tests/test_checkout.py` as a nearby test. A nearby test is a review lead based on file naming or calls. The command prints the checklist in the terminal. Add `--markdown /tmp/review.md` to the same command to save a copy for a pull request.
+打开 `/tmp/review.html`，在“变更文件”中选择 `checkout`，再沿 `sample_shop.api.place_order` 跳转到调用它的代码行。Atlas 还会列出附近测试 `tests/test_checkout.py`。附近测试是根据文件命名或调用关系找到的审查线索。命令也会在终端打印审查清单；添加 `--markdown /tmp/review.md` 可将清单保存为 Markdown 文件，便于附在拉取请求中。
 
-## Development
+## 开发
 
 ```sh
 uv sync --dev

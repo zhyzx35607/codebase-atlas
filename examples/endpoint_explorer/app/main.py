@@ -2,7 +2,6 @@ from fastapi import APIRouter, FastAPI
 
 from .orders import fetch_orders
 
-
 app = FastAPI(title="Atlas endpoint explorer example")
 api = APIRouter(prefix="/api")
 

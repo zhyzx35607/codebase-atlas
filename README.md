@@ -153,16 +153,17 @@ uv run atlas env-map examples/env_map --output .atlas/env-map
 
 ## 汇总代码待办标记
 
-`todo-map` 会扫描源码文件中的 `TODO` 和 `FIXME`，按文件和标记类别列出路径、行号及附近文本。可用重复的 `--marker` 参数追加团队自定义标记；支持文件链接的交互终端可点击文件位置打开源码，离线 HTML 则内嵌源码并可直接定位到对应行。
+`todo-map` 会扫描源码文件中的 `TODO` 和 `FIXME`，按文件列出标记类别、路径、行号及所在行文本。可用重复的 `--marker` 参数追加团队自定义标记，默认标记仍会保留。终端表格适合直接查看，`--format json` 可输出机器可读报告；交互终端支持点击文件位置打开源码。离线 HTML 清单内嵌源码，点击文件与行号可展开对应文件并定位到该行。
 
 先查看默认标记，再把团队的 `UX`、`LATER` 标记加入扫描并生成 HTML：
 
 ```sh
 uv run atlas todo-map examples/todo_map/sample_app
+uv run atlas todo-map examples/todo_map/sample_app --format json
 uv run atlas todo-map examples/todo_map/sample_app --marker UX --marker LATER --html /tmp/todo-map.html
 ```
 
-直接用浏览器打开 `/tmp/todo-map.html`，点击条目的文件与行号即可查看对应源码。原创示例和更多运行说明见[待办标记示例](examples/todo_map/README.md)。
+第三条命令会在终端输出清单，并将离线 HTML 写入指定路径。也可运行 `uv run atlas todo-map examples/todo_map/sample_app --format html`，默认生成 `examples/todo_map/sample_app/.atlas/todo-map.html`。用浏览器打开报告，点击条目的文件与行号即可查看对应源码。原创示例和更多运行说明见[待办标记示例](examples/todo_map/README.md)。
 
 ## 浏览数据库模型
 

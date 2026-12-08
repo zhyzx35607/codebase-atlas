@@ -32,6 +32,7 @@ def test_todo_map_cli_reports_custom_markers_and_clickable_html(tmp_path: Path) 
     source = """# TODO: add an order retry policy.
 # FIXME: release the inventory lock after errors.
 # UX: show the restock date on product cards.
+# LATER: report inventory drift to the operations team.
 """
     source_path = project / "catalog.py"
     source_path.write_text(source, encoding="utf-8")
@@ -51,6 +52,8 @@ def test_todo_map_cli_reports_custom_markers_and_clickable_html(tmp_path: Path) 
             str(project),
             "--marker",
             "UX",
+            "--marker",
+            "LATER",
             "--format",
             "json",
             "--html",
@@ -70,6 +73,12 @@ def test_todo_map_cli_reports_custom_markers_and_clickable_html(tmp_path: Path) 
         ("catalog.py", 1, "TODO", "# TODO: add an order retry policy."),
         ("catalog.py", 2, "FIXME", "# FIXME: release the inventory lock after errors."),
         ("catalog.py", 3, "UX", "# UX: show the restock date on product cards."),
+        (
+            "catalog.py",
+            4,
+            "LATER",
+            "# LATER: report inventory drift to the operations team.",
+        ),
     ]
 
     report = html_path.read_text(encoding="utf-8")
@@ -82,6 +91,7 @@ def test_todo_map_cli_reports_custom_markers_and_clickable_html(tmp_path: Path) 
         "catalog.py:1",
         "catalog.py:2",
         "catalog.py:3",
+        "catalog.py:4",
     ]
     assert all(
         href.startswith("#source-") and href[1:] in links.ids
@@ -102,6 +112,8 @@ def test_todo_map_cli_reports_custom_markers_and_clickable_html(tmp_path: Path) 
                 str(project),
                 "--marker",
                 "UX",
+                "--marker",
+                "LATER",
             ],
             stdout=slave,
             env=environment,
@@ -126,5 +138,9 @@ def test_todo_map_cli_reports_custom_markers_and_clickable_html(tmp_path: Path) 
         )
         assert (
             f"\x1b]8;;{source_uri}#L3\x1b\\catalog.py:3\x1b]8;;\x1b\\"
+            in terminal_output
+        )
+        assert (
+            f"\x1b]8;;{source_uri}#L4\x1b\\catalog.py:4\x1b]8;;\x1b\\"
             in terminal_output
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -60,13 +61,17 @@ def scan_todos(project: str | Path, markers: list[str] | None = None) -> dict[st
         raise ValueError("标记词不能包含换行符。")
     pattern, by_lower = _marker_pattern(marker_list)
 
-    files = sorted(
-        path
-        for path in root.rglob("*")
-        if path.is_file()
-        and path.suffix.lower() in _SOURCE_EXTENSIONS
-        and not any(part in SKIP_DIRECTORIES for part in path.relative_to(root).parts)
-    )
+    files: list[Path] = []
+    for directory, subdirectories, filenames in os.walk(root):
+        subdirectories[:] = sorted(
+            name for name in subdirectories if name not in SKIP_DIRECTORIES
+        )
+        files.extend(
+            Path(directory, name)
+            for name in filenames
+            if Path(name).suffix.lower() in _SOURCE_EXTENSIONS
+        )
+    files.sort()
     items: list[dict[str, Any]] = []
     sources: dict[str, str] = {}
     for path in files:

@@ -73,23 +73,18 @@ uv run atlas history commit HEAD --repo examples/history_fixture/repository
 
 ## 查看 HTTP 路由
 
-`routes` 会在终端列出项目中静态发现的 HTTP 路由，添加 `--json` 可输出机器可读结果。列表包含 HTTP 方法、路径、处理函数的位置，以及可从字面量确认的路由器或蓝图前缀；动态路径表达式会标记为未解析。在浏览器中打开“路由”，搜索端点并选择处理函数即可查看源码，再沿其本地调用继续浏览。
+`atlas routes` 只读取 Python 源码的语法树，不会导入应用或启动服务。首版识别 FastAPI 与 `APIRouter` 的 `get`、`post`、`put`、`delete`、`patch`、`options`、`head`、`trace`、`api_route` 装饰器，支持字面量路径、标签，以及可静态解析的嵌套 `include_router` 前缀。动态路径、未解析的别名或挂载会列在“待确认”中，不会推测地址。
 
-示例使用 FastAPI 和 Flask，但 Atlas 不会将这两个框架加入自身依赖。将运行依赖安装到临时目录，并从仓库根目录启动 FastAPI：
-
-```sh
-python3 -m venv "${TMPDIR:-/tmp}/venv"
-"${TMPDIR:-/tmp}/venv/bin/pip" install fastapi uvicorn
-PYTHONPATH=examples "${TMPDIR:-/tmp}/venv/bin/uvicorn" api_catalog.main:app --host 127.0.0.1 --port 8103
-```
-
-在另一个终端发送请求、列出索引到的路由，并创建可供浏览器查看的索引：
+在终端查看接口，或生成可离线搜索和浏览源码的单文件 HTML：
 
 ```sh
-uv run atlas api-catalog --root examples/api_catalog --base-url http://127.0.0.1:8103
+uv run atlas routes examples/route_map
+uv run atlas routes examples/route_map --format json
+uv run atlas routes examples/route_map --search orders --method GET
+uv run atlas routes examples/route_map --group orders --html .atlas/routes.html
 ```
 
-报告默认写入 `examples/api_catalog/api-catalog.html`。可通过 `--html /tmp/api-catalog.html` 指定其他位置。
+HTML 按路径、方法、分组、标签和处理函数筛选；点击源码位置会在报告内打开完整源文件并定位到处理函数定义行。完整的多文件示例与真实服务核对脚本位于 [examples/route_map](examples/route_map/README.md)。准备好 FastAPI 与 Uvicorn 后，可运行 `python examples/route_map/smoke.py`，将扫描结果与示例服务的 OpenAPI 比较。
 
 ## 浏览数据库模型
 
@@ -138,15 +133,14 @@ uv run atlas serve .atlas
 
 请求由 `fastapi_example.main.get_item` 处理，它会调用 `fastapi_example.catalog.lookup_item`。在浏览器的“路由”视图中搜索 `/api/items/{item_id}` 并选择 `get_item`，即可查看其源码；选择本地调用列表中的 `lookup_item` 可打开辅助函数。
 
-如需试用 Flask，先停止 FastAPI，再启动 Flask 应用：
-
 `review` 会比较两个已提交的 Git 树，并根据调用方、导入方、公共入口和邻近测试文件为变更的 Python 符号评估审查风险。它直接读取两个版本，因此可在当前检出状态下比较分支、标签或提交 ID。已删除符号会使用基准版本中的调用方和源码位置。
+
+Flask 项目仍可通过 `atlas scan` 查看已有的浏览器路由视图；独立的 `atlas routes` 接口地图聚焦于 FastAPI。
 
 随后请求并浏览端点：
 
 ```sh
 curl -i http://127.0.0.1:8102/api/items/42
-uv run atlas routes examples/flask_example
 uv run atlas scan examples/flask_example --out .atlas
 uv run atlas serve .atlas
 ```

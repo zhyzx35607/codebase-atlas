@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +20,16 @@ from atlas.impact_report import analyze as analyze_impact_report
 from atlas.impact_report import render_html as render_impact_html
 from atlas.impact_report import render_json as render_impact_json
 from atlas.impact_report import render_terminal as render_impact_terminal
+from atlas.route_map import scan_routes
+from atlas.route_map.render import (
+    render_html as render_route_map_html,
+)
+from atlas.route_map.render import (
+    render_markdown as render_route_map_markdown,
+)
+from atlas.route_map.render import (
+    render_text as render_route_map_text,
+)
 from atlas.symbol_calls import (
     analyze as analyze_symbol_calls,
 )
@@ -102,28 +113,40 @@ def _parser() -> argparse.ArgumentParser:
             item.add_argument("--end", type=int, help="结束行号")
 
     routes_command = commands.add_parser(
-        "routes", help="list statically discovered HTTP routes"
+        "routes", help="静态扫描 FastAPI 路由并生成离线接口地图"
     )
-    routes_command.add_argument(
-        "project", type=Path, help="project directory to inspect"
-    )
+    routes_command.add_argument("project", type=Path, help="要扫描的 FastAPI 项目目录")
     routes_command.add_argument(
         "--format",
-        choices=("table", "json", "markdown"),
+        choices=("table", "json", "markdown", "html"),
         default="table",
-        help="output format (default: table)",
+        help="输出格式：终端表格、JSON、Markdown 或 HTML（默认：table）",
     )
     routes_format = routes_command.add_mutually_exclusive_group()
     routes_format.add_argument(
-        "--json", dest="format", action="store_const", const="json", help="print JSON"
+        "--json",
+        dest="format",
+        action="store_const",
+        const="json",
+        help="输出接口与待确认项的 JSON",
     )
     routes_format.add_argument(
         "--markdown",
         dest="format",
         action="store_const",
         const="markdown",
-        help="print a Markdown table",
+        help="输出 Markdown 表格",
     )
+    routes_command.add_argument(
+        "--out",
+        "--html",
+        dest="out",
+        type=Path,
+        help="HTML 报告路径；默认写入项目目录下的 routes.html",
+    )
+    routes_command.add_argument("--search", help="按路径、处理函数、标签或分组搜索")
+    routes_command.add_argument("--method", help="仅显示含此 HTTP 方法的路由")
+    routes_command.add_argument("--group", help="按路由分组筛选")
     routes_command.set_defaults(format="table")
 
     env_guide_command = commands.add_parser(
@@ -641,13 +664,85 @@ def main(argv: list[str] | None = None) -> int:
                 _print_history(report)
             return 0
         if args.command == "routes":
-            routes = index_project(args.project)["routes"]
+            report = scan_routes(args.project)
+            routes = report["routes"]
+            pending = report["pending"]
+
+            # Keep the existing Flask-only list available for its original formats.
+            if (
+                not routes
+                and not pending
+                and args.format in {"table", "markdown", "json"}
+                and not args.out
+                and not args.search
+                and not args.method
+                and not args.group
+            ):
+                legacy_routes = index_project(args.project)["routes"]
+                if legacy_routes:
+                    if args.format == "json":
+                        print(json.dumps(legacy_routes, indent=2, ensure_ascii=False))
+                    elif args.format == "markdown":
+                        _print_routes_markdown(legacy_routes)
+                    else:
+                        _print_routes(legacy_routes)
+                    return 0
+
+            def matches(item: dict[str, object]) -> bool:
+                if args.method and args.method.upper() not in item.get("methods", []):
+                    return False
+                if (
+                    args.group
+                    and args.group.casefold()
+                    not in str(item.get("group", "")).casefold()
+                ):
+                    return False
+                if args.search:
+                    text = (
+                        " ".join(
+                            str(item.get(key) or "")
+                            for key in (
+                                "path",
+                                "path_expression",
+                                "expression",
+                                "reason",
+                                "handler_name",
+                                "source_path",
+                                "group",
+                            )
+                        )
+                        + " "
+                        + " ".join(item.get("tags", []))
+                    )
+                    if args.search.casefold() not in text.casefold():
+                        return False
+                return True
+
+            report["routes"] = [item for item in routes if matches(item)]
+            report["pending"] = [item for item in pending if matches(item)]
+            html_output = None
+            if args.format == "html" or args.out:
+                html_output = (
+                    (args.out or (args.project / "routes.html")).expanduser().resolve()
+                )
+                html_output.parent.mkdir(parents=True, exist_ok=True)
+                html_output.write_text(render_route_map_html(report), encoding="utf-8")
             if args.format == "json":
-                print(json.dumps(routes, indent=2))
+                print(
+                    json.dumps(
+                        {"routes": report["routes"], "pending": report["pending"]},
+                        indent=2,
+                        ensure_ascii=False,
+                    )
+                )
             elif args.format == "markdown":
-                _print_routes_markdown(routes)
+                print(render_route_map_markdown(report), end="")
+            elif args.format == "html":
+                print(f"已生成离线接口地图：{html_output}")
             else:
-                _print_routes(routes)
+                print(render_route_map_text(report), end="")
+            if html_output is not None and args.format != "html":
+                print(f"已生成离线接口地图：{html_output}", file=sys.stderr)
             return 0
         if args.command == "env-guide":
             report = analyze_env_guide(args.project)

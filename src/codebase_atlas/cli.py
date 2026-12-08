@@ -2,11 +2,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from atlas.duplicate_blocks import find_duplicates
+from atlas.duplicate_blocks import render_html as render_duplicates_html
+from atlas.env_guide import analyze as analyze_env_guide
+from atlas.env_guide import render_terminal as render_env_guide_terminal
+from atlas.env_guide import write_reports as write_env_guide_reports
 from atlas.impact_explorer import analyze as analyze_impact
 from atlas.impact_explorer import render_json, render_markdown, render_text
 from atlas.symbol_calls import (
@@ -34,13 +40,19 @@ from .architecture.render import (
 from .history import GitHistory
 from .indexer import index_project, scan
 from .review_risk import analyze
-from .review_risk.render import render_checklist, render_html, render_terminal
+from .review_risk.render import (
+    render_checklist,
+    render_terminal,
+)
+from .review_risk.render import (
+    render_html as render_review_html,
+)
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="codebase-atlas",
-        description="Browse a local Python codebase without uploading it.",
+        description="Browse a local codebase without uploading it.",
     )
     parser.add_argument(
         "--version", action="version", version=f"codebase-atlas {__version__}"
@@ -48,7 +60,7 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
 
     scan_command = commands.add_parser(
-        "scan", help="index a Python project into a local Atlas directory"
+        "scan", help="index a source project into a local Atlas directory"
     )
     scan_command.add_argument("project", type=Path, help="project directory to index")
     scan_command.add_argument(
@@ -100,8 +112,117 @@ def _parser() -> argparse.ArgumentParser:
         "project", type=Path, help="project directory to inspect"
     )
     routes_command.add_argument(
-        "--json", action="store_true", help="print JSON route records"
+        "--format",
+        choices=("table", "json", "markdown"),
+        default="table",
+        help="output format (default: table)",
     )
+    routes_format = routes_command.add_mutually_exclusive_group()
+    routes_format.add_argument(
+        "--json", dest="format", action="store_const", const="json", help="print JSON"
+    )
+    routes_format.add_argument(
+        "--markdown",
+        dest="format",
+        action="store_const",
+        const="markdown",
+        help="print a Markdown table",
+    )
+    routes_command.set_defaults(format="table")
+
+    env_guide_command = commands.add_parser(
+        "env-guide", help="生成环境变量清单、HTML 指南和 .env.example"
+    )
+    env_guide_command.add_argument(
+        "project", type=Path, help="要扫描的 Python 项目目录"
+    )
+    env_guide_command.add_argument(
+        "--output",
+        type=Path,
+        default=Path(".atlas/env-guide"),
+        help="报告输出目录（默认：.atlas/env-guide）",
+    )
+
+    catalog_command = commands.add_parser(
+        "api-catalog", help="generate a FastAPI endpoint catalog and curl examples"
+    )
+    catalog_command.add_argument(
+        "--root", type=Path, required=True, help="FastAPI project root"
+    )
+    catalog_command.add_argument(
+        "--base-url", required=True, help="service URL, such as http://127.0.0.1:8000"
+    )
+    catalog_command.add_argument(
+        "--html", type=Path, help="HTML report path (default: <root>/api-catalog.html)"
+    )
+
+    database_map_command = commands.add_parser(
+        "database-map", help="map statically declared database models and relationships"
+    )
+    database_map_command.add_argument(
+        "project", type=Path, help="project directory to inspect"
+    )
+    database_map_command.add_argument(
+        "--format",
+        choices=("json", "mermaid", "html"),
+        default="json",
+        help="output format (default: json)",
+    )
+    database_map_command.add_argument(
+        "--out", type=Path, help="write the export to this file instead of stdout"
+    )
+
+    diagram_command = commands.add_parser(
+        "diagram", help="export a module dependency diagram from an Atlas index"
+    )
+    diagram_command.add_argument("atlas", type=Path, help="directory produced by scan")
+    diagram_command.add_argument(
+        "--package", action="append", help="include this package and its descendants"
+    )
+    diagram_command.add_argument(
+        "--format",
+        choices=("mermaid", "svg", "html"),
+        default="html",
+        help="export format (default: html)",
+    )
+    diagram_command.add_argument("--out", type=Path, help="write export to this file")
+
+    history_command = commands.add_parser(
+        "history", help="inspect Git history for indexed source"
+    )
+    history_commands = history_command.add_subparsers(
+        dest="history_command", required=True
+    )
+    file_history = history_commands.add_parser(
+        "file", help="show commits affecting a file"
+    )
+    file_history.add_argument("path")
+    file_history.add_argument("--repo", type=Path, required=True)
+    file_history.add_argument("--start", type=int)
+    file_history.add_argument("--end", type=int)
+    file_history.add_argument("--limit", type=int, default=20)
+    file_history.add_argument("--json", action="store_true")
+    symbol_history = history_commands.add_parser(
+        "symbol", help="show commits affecting a symbol"
+    )
+    symbol_history.add_argument("symbol")
+    symbol_history.add_argument("--repo", type=Path, required=True)
+    symbol_history.add_argument("--limit", type=int, default=20)
+    symbol_history.add_argument("--json", action="store_true")
+    commit_history = history_commands.add_parser(
+        "commit", help="show a commit and its changed files"
+    )
+    commit_history.add_argument("revision")
+    commit_history.add_argument("--repo", type=Path, required=True)
+    commit_history.add_argument("--json", action="store_true")
+    blame_history = history_commands.add_parser(
+        "blame", help="show line ownership for a file"
+    )
+    blame_history.add_argument("path")
+    blame_history.add_argument("--repo", type=Path, required=True)
+    blame_history.add_argument("--line", type=int, required=True)
+    blame_history.add_argument("--end-line", type=int)
+    blame_history.add_argument("--json", action="store_true")
 
     review_command = commands.add_parser(
         "review", help="rank changed symbols by downstream review risk"
@@ -119,17 +240,24 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     impact_command = commands.add_parser(
-        "impact", help="trace callers, callees, routes, and tests for a symbol"
+        "impact", help="show callers, importers, tests, and routes affected by a symbol"
     )
-    impact_command.add_argument("project", type=Path, help="project directory to index")
     impact_command.add_argument(
-        "--symbol", required=True, help="symbol name, qualified name, ID, or route path"
+        "target",
+        help="symbol name (with --root), or project directory for the legacy --symbol form",
+    )
+    impact_command.add_argument(
+        "--root", type=Path, help="repository to index for the selected symbol"
+    )
+    impact_command.add_argument(
+        "--symbol",
+        help="symbol name, qualified name, ID, or route path (legacy project-first form)",
     )
     impact_command.add_argument(
         "--depth",
         type=int,
         default=1,
-        help="maximum call-graph traversal depth (default: 1)",
+        help="maximum dependency depth to traverse (default: 1)",
     )
     impact_command.add_argument(
         "--direction",
@@ -153,10 +281,15 @@ def _parser() -> argparse.ArgumentParser:
         help="limit results by working-tree status against the indexed Git revision",
     )
     impact_command.add_argument(
+        "--scope",
+        choices=("all", "production", "tests"),
+        default="all",
+        help="show all affected code, production code, or tests (default: all)",
+    )
+    impact_command.add_argument(
         "--format",
-        choices=("markdown", "json", "text"),
-        default="markdown",
-        help="report format (default: markdown)",
+        choices=("terminal", "text", "markdown", "json", "html"),
+        help="report format (defaults to terminal for --root, Markdown for legacy use)",
     )
     impact_format = impact_command.add_mutually_exclusive_group()
     impact_format.add_argument(
@@ -168,6 +301,33 @@ def _parser() -> argparse.ArgumentParser:
         action="store_const",
         const="markdown",
         help="print Markdown",
+    )
+    impact_command.add_argument(
+        "--output", type=Path, help="write the selected report format to a file"
+    )
+    impact_command.add_argument(
+        "--html", type=Path, help="write a clickable HTML impact report"
+    )
+
+    duplicates_command = commands.add_parser(
+        "duplicates", help="查找 Python 项目中的重复代码片段"
+    )
+    duplicates_command.add_argument("project", type=Path, help="要检查的项目目录")
+    duplicates_command.add_argument(
+        "--min-tokens",
+        type=int,
+        default=30,
+        help="重复片段至少包含的代码令牌数（默认：30）",
+    )
+    duplicates_command.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="DIR",
+        help="排除目录，可重复指定，也可写相对项目目录的路径",
+    )
+    duplicates_command.add_argument(
+        "--html", type=Path, help="将并排对照报告写入指定 HTML 文件"
     )
 
     calls_command = commands.add_parser(
@@ -326,25 +486,65 @@ def _serve(atlas: Path, host: str, port: int) -> None:
         server.server_close()
 
 
+def _route_path(route: dict[str, object]) -> str:
+    if route["resolved"]:
+        return str(route["path"])
+    expression = route["path_expression"] or "dynamic path expression"
+    return f"UNRESOLVED ({expression})"
+
+
+def _route_rows(routes: list[dict[str, object]]) -> list[list[str]]:
+    rows = []
+    for route in routes:
+        methods = ", ".join(str(method) for method in route["methods"])
+        prefix_chain = (
+            f"prefix chain {' + '.join(str(prefix) for prefix in route['prefixes'])}"
+            if route["prefixes"]
+            else "—"
+        )
+        rows.append(
+            [
+                methods,
+                _route_path(route),
+                str(route["framework"]),
+                str(route["handler_name"]),
+                f"{route['source_path']}:{route['lineno']}",
+                prefix_chain,
+            ]
+        )
+    return rows
+
+
 def _print_routes(routes: list[dict[str, object]]) -> None:
     if not routes:
         print("No statically discoverable FastAPI or Flask routes found.")
         return
-    for route in routes:
-        methods = ", ".join(str(method) for method in route["methods"])
-        path = (
-            route["path"]
-            if route["resolved"]
-            else f"UNRESOLVED ({route['path_expression'] or 'dynamic path expression'})"
-        )
-        print(f"{methods:<16} {path}")
-        print(
-            f"  {route['handler_name']}  {route['source_path']}:{route['lineno']}  [{route['framework']}]"
-        )
-        if route["prefixes"]:
-            print(
-                f"  prefix chain {' + '.join(str(prefix) for prefix in route['prefixes'])}"
-            )
+    headers = ["Methods", "Path", "Framework", "Handler", "Source", "Prefixes"]
+    rows = _route_rows(routes)
+    widths = [
+        max(len(header), *(len(row[index]) for row in rows))
+        for index, header in enumerate(headers)
+    ]
+
+    def format_row(row: list[str]) -> str:
+        return " | ".join(value.ljust(widths[index]) for index, value in enumerate(row))
+
+    print(format_row(headers))
+    print("-+-".join("-" * width for width in widths))
+    for row in rows:
+        print(format_row(row))
+
+
+def _print_routes_markdown(routes: list[dict[str, object]]) -> None:
+    if not routes:
+        print("No statically discoverable FastAPI or Flask routes found.")
+        return
+    headers = ["Methods", "Path", "Framework", "Handler", "Source", "Prefixes"]
+    print("| " + " | ".join(headers) + " |")
+    print("| " + " | ".join("---" for _ in headers) + " |")
+    for row in _route_rows(routes):
+        cells = [value.replace("|", "\\|").replace("\n", " ") for value in row]
+        print("| " + " | ".join(cells) + " |")
 
 
 def _history_report(args: argparse.Namespace) -> dict[str, object]:
@@ -483,16 +683,141 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "routes":
             routes = index_project(args.project)["routes"]
-            if args.json:
+            if args.format == "json":
                 print(json.dumps(routes, indent=2))
+            elif args.format == "markdown":
+                _print_routes_markdown(routes)
             else:
                 _print_routes(routes)
+            return 0
+        if args.command == "env-guide":
+            report = analyze_env_guide(args.project)
+            print(render_env_guide_terminal(report), end="")
+            example, guide = write_env_guide_reports(report, args.output)
+            print(f"\n已生成 {example}")
+            print(f"已生成 {guide}")
+            return 0
+        if args.command == "api-catalog":
+            catalog = build_api_catalog(args.root, args.base_url)
+            output = (
+                args.html.expanduser().resolve()
+                if args.html is not None
+                else args.root.expanduser().resolve() / "api-catalog.html"
+            )
+            print(render_api_catalog_terminal(catalog), end="")
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(
+                render_api_catalog_html(catalog, output), encoding="utf-8"
+            )
+            print(f"\nWrote API catalog HTML to {output}")
+            return 0
+        if args.command == "database-map":
+            data = index_project(args.project)
+            database_map = data["database_map"]
+            if args.format == "json":
+                contents = json.dumps(database_map, indent=2, ensure_ascii=False) + "\n"
+            elif args.format == "mermaid":
+                contents = render_database_map_mermaid(database_map)
+            else:
+                project = args.project.expanduser().resolve()
+                root = (
+                    Path(
+                        os.path.relpath(project, args.out.expanduser().resolve().parent)
+                    )
+                    if args.out
+                    else Path(os.path.relpath(project, Path.cwd()))
+                )
+                contents = render_database_map_html(database_map, root.as_posix())
+            if args.out:
+                output = args.out.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(contents, encoding="utf-8")
+                print(f"Wrote {output}")
+            else:
+                print(contents, end="")
+            return 0
+        if args.command == "diagram":
+            from .architecture import build_graph, filter_graph
+            from .architecture.render import render_html, render_mermaid, render_svg
+
+            atlas = args.atlas.expanduser().resolve()
+            index = json.loads((atlas / "index.json").read_text(encoding="utf-8"))
+            graph = index.get("architecture") or build_graph(index)
+            graph = filter_graph(graph, args.package)
+            render = {
+                "mermaid": render_mermaid,
+                "svg": render_svg,
+                "html": render_html,
+            }[args.format]
+            contents = render(graph)
+            if args.out:
+                output = args.out.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(contents, encoding="utf-8")
+                print(f"Wrote {output}")
+            else:
+                print(contents, end="")
+            return 0
+        if args.command == "history":
+            history = GitHistory(args.repo)
+            if args.history_command == "file":
+                result = history.file_history(
+                    args.path, start=args.start, end=args.end, limit=args.limit
+                )
+            elif args.history_command == "symbol":
+                index = index_project(args.repo)
+                matches = [
+                    symbol
+                    for symbol in index["symbols"]
+                    if args.symbol in {symbol["id"], symbol["name"], symbol["qualname"]}
+                    or args.symbol.casefold()
+                    in {symbol["name"].casefold(), symbol["qualname"].casefold()}
+                ]
+                if len(matches) != 1:
+                    result = {
+                        "available": False,
+                        "reason": f"Expected one symbol named {args.symbol!r}, found {len(matches)}.",
+                        "symbol": None,
+                        "commits": [],
+                    }
+                else:
+                    symbol = matches[0]
+                    result = history.file_history(
+                        symbol["path"],
+                        start=symbol.get("start_lineno", symbol["lineno"]),
+                        end=symbol["end_lineno"],
+                        limit=args.limit,
+                    )
+                    result["symbol"] = {
+                        "id": symbol["id"],
+                        "name": symbol["name"],
+                        "qualname": symbol["qualname"],
+                        "path": symbol["path"],
+                        "lineno": symbol["lineno"],
+                        "end_lineno": symbol["end_lineno"],
+                    }
+            elif args.history_command == "commit":
+                result = history.commit(args.revision)
+            else:
+                result = history.blame(args.path, args.line, args.end_line)
+            if args.json:
+                print(json.dumps(result, indent=2, ensure_ascii=False))
+            elif args.history_command in {"file", "symbol"}:
+                print(
+                    f"History for {result.get('path') or args.path if args.history_command == 'file' else result.get('symbol', {}).get('qualname', args.symbol)}"
+                )
+                if not result.get("available"):
+                    print(result.get("reason") or "History unavailable.")
+                for commit in result.get("commits", []):
+                    print(f"{commit.get('short_hash', '')} {commit.get('subject', '')}")
+            else:
+                print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0
         if args.command == "review":
             report = analyze(args.repo, args.base, args.head)
             print(render_terminal(report), end="")
             for path, render in (
-                (args.html, render_html),
+                (args.html, render_review_html),
                 (args.markdown, render_checklist),
             ):
                 if path is not None:
@@ -502,22 +827,104 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"Wrote {output}")
             return 0
         if args.command == "impact":
-            report = analyze_impact(
-                args.project,
-                args.symbol,
-                depth=args.depth,
-                direction=args.direction,
-                package=args.package,
-                file_type=args.file_type,
-                kind=args.kind,
-                changed=args.changed,
+            legacy_invocation = args.symbol is not None
+            if legacy_invocation:
+                if args.root is not None:
+                    parser.error("use either --root SYMBOL or PROJECT --symbol SYMBOL")
+                if args.html is not None or args.format == "html":
+                    report = analyze_impact_report(
+                        args.target,
+                        args.symbol,
+                        depth=args.depth,
+                        scope=args.scope,
+                    )
+                    output = render_impact_html(report)
+                else:
+                    report = analyze_impact(
+                        args.target,
+                        args.symbol,
+                        depth=args.depth,
+                        direction=args.direction,
+                        package=args.package,
+                        file_type=args.file_type,
+                        kind=args.kind,
+                        changed=args.changed,
+                    )
+                    format_name = args.format or "markdown"
+                    legacy_renderers = {
+                        "markdown": render_markdown,
+                        "json": render_json,
+                        "text": render_text,
+                        "terminal": render_text,
+                    }
+                    render = legacy_renderers.get(format_name)
+                    if render is None:
+                        parser.error(
+                            "unsupported output format for the legacy impact command"
+                        )
+                    output = render(report)
+            else:
+                if args.root is None:
+                    parser.error("provide --root REPO when selecting a symbol")
+                if args.html is not None and args.format not in (None, "html"):
+                    parser.error("--html cannot be combined with a non-HTML --format")
+                report = analyze_impact_report(
+                    args.root,
+                    args.target,
+                    depth=args.depth,
+                    scope=args.scope,
+                )
+                format_name = (
+                    "html" if args.html is not None else (args.format or "terminal")
+                )
+                renderers = {
+                    "terminal": render_impact_terminal,
+                    "text": render_impact_terminal,
+                    "json": render_impact_json,
+                    "html": render_impact_html,
+                }
+                if format_name not in renderers:
+                    parser.error("symbol-first impact supports terminal, JSON, or HTML")
+                output = renderers[format_name](report)
+
+            output_path = args.html or args.output
+            if output_path is not None:
+                output_path = output_path.expanduser()
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                output_path.write_text(output, encoding="utf-8")
+                print(f"Wrote {output_path}")
+            else:
+                print(output, end="")
+            return 0
+        if args.command == "duplicates":
+            root = args.project.expanduser().resolve()
+            groups = find_duplicates(
+                root,
+                min_tokens=args.min_tokens,
+                exclude_dirs=args.exclude,
             )
-            render = {
-                "markdown": render_markdown,
-                "json": render_json,
-                "text": render_text,
-            }[args.format]
-            print(render(report), end="")
+            if not groups:
+                print("未发现达到最小长度的重复代码片段。")
+            else:
+                print(f"发现 {len(groups)} 组重复代码片段：")
+                for index, group in enumerate(groups, start=1):
+                    label = "完全重复" if group.kind == "exact" else "仅忽略空白后重复"
+                    print(
+                        f"{index}. {label}，{group.token_count} 个代码令牌，"
+                        f"{len(group.occurrences)} 处"
+                    )
+                    for occurrence in group.occurrences:
+                        print(
+                            f"   {occurrence.path}:{occurrence.start_line}-"
+                            f"{occurrence.end_line}"
+                        )
+            if args.html is not None:
+                output = args.html.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(
+                    render_duplicates_html(groups, root), encoding="utf-8"
+                )
+                print(f"已写入 HTML 报告：{output}")
             return 0
         if args.command == "symbol-calls":
             report = analyze_symbol_calls(

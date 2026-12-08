@@ -348,7 +348,7 @@ def _risk_summary(
         },
         "score": score,
         "public_api": public,
-        "entry_points": _entry_points(symbol, data) if public else [],
+        "entry_points": entry_points,
         "callers": callers,
         "importers": importers,
         "nearby_tests": nearby_tests,

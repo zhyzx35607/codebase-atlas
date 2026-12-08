@@ -1,6 +1,6 @@
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { index: null, query: '', symbol: null, module: null, route: null, routesQuery: '', view: 'impact', filters: { package: 'all', fileType: 'all', kind: 'all', changed: false } };
+  const state = { index: null, databaseMap: { models: [], relationships: [] }, databaseQuery: '', databaseModel: null, query: '', symbol: null, module: null, route: null, routesMethod: '', routesPath: '', view: 'impact', filters: { package: 'all', fileType: 'all', kind: 'all', changed: false } };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const el = (tag, className, text) => {
@@ -41,13 +41,16 @@
     });
     byId('impact-view').hidden = view !== 'impact';
     byId('map-view').hidden = view !== 'map';
+    byId('database-view').hidden = view !== 'database';
     byId('routes-view').hidden = view !== 'routes';
     byId('history-view').hidden = view !== 'history';
     if (view === 'map' && state.index) renderMap();
+    if (view === 'database' && state.index) renderDatabaseMap();
     byId('view-hint').textContent = view === 'impact'
       ? 'Select a symbol to trace where it is used'
       : view === 'map' ? 'Filter packages and select a module to explore dependencies'
-        : view === 'routes' ? 'Select an endpoint to inspect its handler' : 'Inspect commits, diffs, and line ownership';
+        : view === 'database' ? 'Search tables and follow declared model relationships'
+          : view === 'routes' ? 'Select an endpoint to inspect its handler' : 'Inspect commits, diffs, and line ownership';
   }
 
   function resultRecords() {
@@ -169,8 +172,7 @@
     });
   }
 
-  function focusSourceLine(line) {
-    const source = byId('source-code');
+  function focusSourceLine(line, source = byId('source-code')) {
     source.querySelectorAll('.code-line').forEach((row) => row.classList.remove('reference-marked'));
     const row = source.querySelector(`[data-line="${Number(line)}"]`);
     if (row) {
@@ -181,21 +183,26 @@
   }
 
   function navigateToLocation(path, line, preferredSymbol = null) {
-    const symbol = preferredSymbol || state.index.symbols
+    const module = moduleForPath(path);
+    const symbols = state.index.symbols
       .filter((item) => item.path === path && item.lineno <= line && item.end_lineno >= line)
-      .sort((left, right) => (right.end_lineno - right.lineno) - (left.end_lineno - left.lineno))[0]
+      .sort((left, right) => (right.end_lineno - right.lineno) - (left.end_lineno - left.lineno));
+    const symbol = preferredSymbol || symbols[0]
       || state.index.symbols.filter((item) => item.path === path).sort((left, right) => left.lineno - right.lineno)[0];
     if (symbol) {
       selectSymbol(symbol);
+      if (!(symbol.start_lineno <= line && symbol.end_lineno >= line) && module?.source) {
+        renderSource({ source: module.source, lineno: 1 });
+      }
       requestAnimationFrame(() => focusSourceLine(line));
       return;
     }
-    const module = moduleForPath(path);
     if (module) {
       state.module = module.id;
       setView('map');
       renderMap();
       renderResults();
+      requestAnimationFrame(() => focusSourceLine(line, byId('map-source-code')));
     }
   }
 
@@ -473,27 +480,56 @@
     root.replaceChildren();
     if (!routes.length) {
       const hasFilters = Boolean(state.routesMethod || pathFilter);
-      root.append(el('div', 'route-empty', hasFilters ? 'No endpoints match these filters.' : 'No statically discoverable FastAPI or Flask endpoints were found.'));
+      const row = el('tr', 'route-empty-row');
+      const cell = el('td');
+      cell.colSpan = 5;
+      cell.append(el('div', 'route-empty', hasFilters ? 'No endpoints match these filters.' : 'No statically discoverable FastAPI or Flask endpoints were found.'));
+      row.append(cell);
+      root.append(row);
       renderRouteDetail(null);
       return;
     }
 
     for (const route of routes) {
-      const button = el('button', `route-item${state.route === route ? ' active' : ''}${route.resolved ? '' : ' unresolved'}`);
-      button.type = 'button';
-      const top = el('span', 'route-item-top');
-      top.append(el('span', 'route-framework', route.framework || 'HTTP'));
-      for (const method of route.methods || []) top.append(el('span', 'route-method', method));
-      button.append(top);
-      button.append(el('span', 'route-item-path', route.resolved ? (route.path || '/') : 'Unresolved route path'));
-      if (!route.resolved) button.append(el('span', 'route-item-expression', route.path_expression || 'Dynamic path expression'));
-      button.append(el('span', 'route-item-handler', route.handler_name || 'Unknown handler'));
-      button.append(el('span', 'route-item-location', `${route.source_path || 'Unknown source'}:${route.lineno || 1}`));
-      button.addEventListener('click', () => {
+      const row = el('tr', `route-item${state.route === route ? ' active' : ''}${route.resolved ? '' : ' unresolved'}`);
+      const frameworkCell = el('td');
+      frameworkCell.append(el('span', 'route-framework', route.framework || 'HTTP'));
+      row.append(frameworkCell);
+
+      const methodCell = el('td');
+      const methods = el('span', 'route-methods-cell');
+      for (const method of route.methods || []) methods.append(el('span', 'route-method', method));
+      methodCell.append(methods);
+      row.append(methodCell);
+
+      const pathCell = el('td');
+      const selectRoute = el('button', 'route-row-select', route.resolved ? (route.path || '/') : 'Unresolved route path');
+      selectRoute.type = 'button';
+      selectRoute.addEventListener('click', () => {
         state.route = route;
         renderRoutes();
       });
-      root.append(button);
+      pathCell.append(selectRoute);
+      if (!route.resolved) pathCell.append(el('span', 'route-item-expression', route.path_expression || 'Dynamic path expression'));
+      row.append(pathCell);
+
+      const handlerCell = el('td');
+      const handler = routeHandler(route);
+      if (handler) {
+        const openHandler = el('button', 'route-row-handler', route.handler_name || handler.name);
+        openHandler.type = 'button';
+        openHandler.title = `Open handler at ${handler.path}:${handler.lineno}`;
+        openHandler.addEventListener('click', () => selectSymbol(handler));
+        handlerCell.append(openHandler);
+      } else {
+        handlerCell.append(el('span', 'route-item-handler', route.handler_name || 'Unknown handler'));
+      }
+      row.append(handlerCell);
+
+      const sourceCell = el('td');
+      sourceCell.append(el('span', 'route-item-location', `${route.source_path || 'Unknown source'}:${route.lineno || 1}`));
+      row.append(sourceCell);
+      root.append(row);
     }
     renderRouteDetail(state.route);
   }
@@ -715,12 +751,299 @@
     downloadMap(new XMLSerializer().serializeToString(svg), 'svg', 'image/svg+xml');
   }
 
+  function databaseRelations() {
+    const relations = [...(state.databaseMap.relationships || [])];
+    const seen = new Set(relations.map((relation) => [relation.from, relation.to, relation.kind, relation.name, relation.path, relation.lineno].join('|')));
+    for (const model of state.databaseMap.models) {
+      for (const relation of model.relationships || []) {
+        const record = {
+          ...relation,
+          from: relation.from || model.id,
+          path: relation.path || model.path,
+          lineno: relation.lineno || model.lineno,
+        };
+        const key = [record.from, record.to, record.kind, record.name, record.path, record.lineno].join('|');
+        if (!seen.has(key)) {
+          relations.push(record);
+          seen.add(key);
+        }
+      }
+    }
+    return relations;
+  }
+
+  function databaseModelSource(model) {
+    navigateToLocation(model.path, model.lineno || 1);
+  }
+
+  function selectDatabaseModel(modelId) {
+    state.databaseModel = modelId;
+    renderDatabaseMap();
+  }
+
+  function renderDatabaseDetail(model, relations, modelById) {
+    const root = byId('database-detail');
+    root.replaceChildren();
+    if (!model) {
+      root.append(el('div', 'database-empty', state.databaseMap.models.length
+        ? 'No database entities match this search.'
+        : 'No statically recognized SQLAlchemy or Django models were found in this index.'));
+      return;
+    }
+
+    const heading = el('div', 'database-detail-heading');
+    const copy = el('div');
+    copy.append(el('h3', '', model.name || model.table || 'Database model'));
+    copy.append(el('p', '', `${model.framework || 'Database'} · ${model.table || 'table name not declared'} · ${model.path}:${model.lineno || 1}`));
+    heading.append(copy);
+    const source = el('button', 'database-source-link', `Open source · ${model.path}:${model.lineno || 1}`);
+    source.type = 'button';
+    source.addEventListener('click', () => databaseModelSource(model));
+    heading.append(source);
+    root.append(heading);
+
+    const declared = relations.filter((relation) => relation.from === model.id);
+    const section = el('div', 'database-relations');
+    if (!declared.length) {
+      section.append(el('div', 'database-empty', 'No explicit relationships were recognized for this model.'));
+    }
+    for (const relation of declared) {
+      const target = relation.to ? modelById.get(relation.to) : null;
+      const unresolved = relation.dynamic || !relation.resolved || !target;
+      const item = el('div', `database-relation${unresolved ? ' unresolved' : ''}`);
+      const label = relation.name || relation.kind || 'relationship';
+      item.append(el('span', 'database-relation-name', `${label} → ${target?.name || relation.target || 'unknown target'}`));
+      const status = relation.dynamic ? 'Dynamic target' : unresolved ? 'Unresolved target' : `${target.table || target.name} · ${relation.kind || 'relationship'}`;
+      item.append(el('span', 'database-relation-meta', `${status} · ${relation.path || model.path}:${relation.lineno || model.lineno || 1}`));
+      const actions = el('div', 'database-relation-actions');
+      if (relation.path) {
+        const declaration = el('button', 'database-source-link', 'Declaration');
+        declaration.type = 'button';
+        declaration.addEventListener('click', () => navigateToLocation(relation.path, relation.lineno || 1));
+        actions.append(declaration);
+      }
+      if (target) {
+        const targetButton = el('button', 'database-source-link', `Open ${target.name}`);
+        targetButton.type = 'button';
+        targetButton.addEventListener('click', () => databaseModelSource(target));
+        actions.append(targetButton);
+      }
+      item.append(actions);
+      section.append(item);
+    }
+    root.append(section);
+  }
+
+  function renderDatabaseMap() {
+    const root = byId('database-map');
+    const list = byId('database-entities');
+    const models = state.databaseMap.models || [];
+    const allRelations = databaseRelations();
+    const modelById = new Map(models.map((model) => [model.id, model]));
+    const query = state.databaseQuery.trim().toLowerCase();
+    const visible = models.filter((model) => {
+      if (!query) return true;
+      const fields = (model.columns || []).map((column) => `${column.name} ${column.type || ''} ${column.foreign_key || ''}`).join(' ');
+      const relationText = (model.relationships || []).map((relation) => `${relation.name || ''} ${relation.target || ''}`).join(' ');
+      return `${model.name} ${model.table} ${model.framework} ${model.path} ${fields} ${relationText}`.toLowerCase().includes(query);
+    }).sort((left, right) => String(left.table || left.name).localeCompare(String(right.table || right.name)) || String(left.path).localeCompare(String(right.path)));
+    const visibleIds = new Set(visible.map((model) => model.id));
+    const edges = allRelations.filter((relation) => relation.resolved && !relation.dynamic && relation.from && relation.to && visibleIds.has(relation.from) && visibleIds.has(relation.to));
+    if (!visibleIds.has(state.databaseModel)) state.databaseModel = visible[0]?.id || null;
+
+    list.replaceChildren();
+    for (const model of visible) {
+      const button = el('button', `database-entity${model.id === state.databaseModel ? ' active' : ''}`);
+      button.type = 'button';
+      button.setAttribute('aria-current', String(model.id === state.databaseModel));
+      button.append(el('span', 'database-entity-name', model.name || model.table));
+      button.append(el('span', 'database-entity-meta', `${model.framework || 'Database'} · ${model.table || 'table not declared'}`));
+      button.append(el('span', 'database-entity-location', `${model.path}:${model.lineno || 1}`));
+      button.addEventListener('click', () => selectDatabaseModel(model.id));
+      list.append(button);
+    }
+    if (!visible.length) {
+      list.append(el('div', 'database-empty', models.length ? 'No entities match this search.' : 'No database models found.'));
+    }
+
+    root.replaceChildren();
+    if (!visible.length) {
+      root.style.minWidth = '100%';
+      root.style.minHeight = '300px';
+      renderDatabaseDetail(null, allRelations, modelById);
+      byId('database-summary').textContent = models.length
+        ? 'No database entities match this search.'
+        : 'No statically recognized SQLAlchemy or Django models are available in this index.';
+      return;
+    }
+
+    const nodeWidth = 300;
+    const positions = new Map();
+    const rows = [];
+    let rowY = 18;
+    for (let index = 0; index < visible.length; index += 2) {
+      const row = visible.slice(index, index + 2).map((model, column) => {
+        const modelRelations = allRelations.filter((relation) => relation.from === model.id);
+        const uncertain = modelRelations.filter((relation) => relation.dynamic || !relation.resolved || !relation.to);
+        const height = 49 + Math.max(1, (model.columns || []).length) * 18 + uncertain.length * 16 + 8;
+        const node = { model, x: 18 + column * 350, y: rowY, width: nodeWidth, height, uncertain };
+        positions.set(model.id, node);
+        return node;
+      });
+      rows.push(row);
+      rowY += Math.max(...row.map((node) => node.height)) + 32;
+    }
+
+    const width = Math.max(640, nodeWidth * 2 + 88);
+    const height = Math.max(300, rowY);
+    const svg = svgElement('svg', { xmlns: SVG_NS, width, height, viewBox: `0 0 ${width} ${height}`, 'aria-label': 'Database tables and relationships' });
+    const defs = svgElement('defs');
+    const marker = svgElement('marker', { id: 'database-arrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto' });
+    marker.append(svgElement('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: 'context-stroke' }));
+    defs.append(marker);
+    svg.append(defs);
+
+    const selected = positions.get(state.databaseModel);
+    const relatedIds = new Set([state.databaseModel]);
+    for (const edge of edges) {
+      if (edge.from === state.databaseModel) relatedIds.add(edge.to);
+      if (edge.to === state.databaseModel) relatedIds.add(edge.from);
+    }
+    for (const edge of edges) {
+      const start = positions.get(edge.from);
+      const end = positions.get(edge.to);
+      if (!start || !end) continue;
+      const sameColumn = start.x === end.x;
+      const forward = start.x < end.x;
+      const sx = sameColumn ? start.x + nodeWidth : start.x + (forward ? nodeWidth : 0);
+      const ex = sameColumn ? end.x + nodeWidth : end.x + (forward ? 0 : nodeWidth);
+      const sy = start.y + 30;
+      const ey = end.y + 30;
+      const bend = sameColumn ? sx + 30 : (sx + ex) / 2;
+      const path = svgElement('path', {
+        d: `M ${sx} ${sy} C ${bend} ${sy}, ${bend} ${ey}, ${ex} ${ey}`,
+        class: `database-edge${selected && relatedIds.has(edge.from) && relatedIds.has(edge.to) ? ' related' : selected ? ' dimmed' : ''}`,
+        'marker-end': 'url(#database-arrow)',
+        'data-source': edge.from,
+        'data-target': edge.to,
+        tabindex: '0',
+        role: 'button',
+        'aria-label': `${modelById.get(edge.from)?.name || edge.from} relates to ${modelById.get(edge.to)?.name || edge.to}`,
+      });
+      const title = svgElement('title');
+      title.textContent = `${edge.name || edge.kind || 'relationship'} · ${modelById.get(edge.from)?.table || edge.from} → ${modelById.get(edge.to)?.table || edge.to} · ${edge.path || ''}:${edge.lineno || 1}`;
+      path.append(title);
+      path.addEventListener('click', () => {
+        if (edge.path) navigateToLocation(edge.path, edge.lineno || 1);
+        else selectDatabaseModel(edge.from);
+      });
+      path.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          if (edge.path) navigateToLocation(edge.path, edge.lineno || 1);
+          else selectDatabaseModel(edge.from);
+        }
+      });
+      svg.append(path);
+    }
+
+    for (const row of rows) {
+      for (const node of row) {
+        const { model, x, y, height: nodeHeight, uncertain } = node;
+        const modelRelations = allRelations.filter((relation) => relation.from === model.id);
+        const dimmed = selected && !relatedIds.has(model.id);
+        const group = svgElement('g', {
+          class: `database-node${model.id === state.databaseModel ? ' selected' : ''}${dimmed ? ' dimmed' : ''}`,
+          transform: `translate(${x},${y})`,
+          tabindex: '0',
+          role: 'button',
+          'aria-label': `Select ${model.table || model.name}`,
+          'data-model': model.id,
+        });
+        group.append(svgElement('rect', { width: nodeWidth, height: nodeHeight, rx: 7 }));
+        const name = svgElement('text', { class: 'database-node-title', x: 10, y: 17 });
+        name.textContent = String(model.name || model.table || 'Model').slice(0, 38);
+        group.append(name);
+        const table = svgElement('text', { class: 'database-node-meta', x: 10, y: 33 });
+        table.textContent = `${model.table || 'table not declared'} · ${model.framework || 'Database'}`.slice(0, 54);
+        group.append(table);
+
+        let lineY = 52;
+        const columns = model.columns || [];
+        if (!columns.length) {
+          const noColumns = svgElement('text', { class: 'database-column-meta', x: 10, y: lineY + 4 });
+          noColumns.textContent = 'No columns recognized';
+          group.append(noColumns);
+          lineY += 18;
+        }
+        for (const column of columns) {
+          const columnName = svgElement('text', { class: `database-column-name${column.primary_key ? ' key' : ''}`, x: 10, y: lineY + 4 });
+          columnName.textContent = String(column.name || 'field').slice(0, 30);
+          columnName.style.pointerEvents = 'auto';
+          columnName.style.cursor = 'pointer';
+          columnName.setAttribute('tabindex', '0');
+          columnName.setAttribute('role', 'button');
+          columnName.setAttribute('aria-label', `Open ${column.name || 'field'} source at ${column.path || model.path}:${column.lineno || model.lineno || 1}`);
+          const openColumnSource = (event) => {
+            event.stopPropagation();
+            navigateToLocation(column.path || model.path, column.lineno || model.lineno || 1);
+          };
+          columnName.addEventListener('click', openColumnSource);
+          columnName.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              openColumnSource(event);
+            }
+          });
+          const columnType = svgElement('text', { class: 'database-column-meta', x: 186, y: lineY + 4 });
+          columnType.textContent = String(column.type || '').slice(0, 13);
+          const tags = [column.primary_key ? 'PK' : '', column.foreign_key ? 'FK' : '', column.nullable === false ? 'required' : column.nullable === true ? 'nullable' : ''].filter(Boolean).join(' · ');
+          const columnTags = svgElement('text', { class: `database-column-meta${column.primary_key || column.foreign_key ? ' key' : ''}`, x: 10, y: lineY + 14 });
+          columnTags.textContent = tags;
+          group.append(columnName, columnType, columnTags);
+          lineY += 18;
+        }
+        if (uncertain.length) {
+          for (const relation of uncertain) {
+            const target = relation.target || 'unknown target';
+            const label = relation.dynamic ? 'Dynamic' : 'Unresolved';
+            const text = svgElement('text', { class: 'database-unresolved', x: 10, y: lineY + 4 });
+            text.textContent = `${label} ${relation.name || relation.kind || 'relationship'} → ${target}`.slice(0, 50);
+            group.append(text);
+            lineY += 16;
+          }
+        }
+        const activate = () => selectDatabaseModel(model.id);
+        group.addEventListener('click', activate);
+        group.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            activate();
+          }
+        });
+        svg.append(group);
+      }
+    }
+
+    root.style.minWidth = `${width}px`;
+    root.style.minHeight = `${height}px`;
+    root.append(svg);
+    const selectedModel = modelById.get(state.databaseModel);
+    renderDatabaseDetail(selectedModel, allRelations, modelById);
+    const unresolvedCount = allRelations.filter((relation) => relation.dynamic || !relation.resolved).length;
+    byId('database-summary').textContent = `${models.length} entities · ${allRelations.length} declared relationships · ${unresolvedCount} unresolved or dynamic`;
+  }
+
   function fillFilter(select, values, allLabel) {
     select.replaceChildren(new Option(allLabel, 'all'));
     values.forEach((value) => select.add(new Option(value, value)));
   }
 
   function initialize(index) {
+    state.databaseMap = {
+      models: Array.isArray(index.database_map?.models) ? index.database_map.models : [],
+      relationships: Array.isArray(index.database_map?.relationships) ? index.database_map.relationships : [],
+    };
     state.index = {
       ...index,
       modules: Array.isArray(index.modules) ? index.modules : [],
@@ -756,6 +1079,7 @@
     });
     renderResults();
     renderMap();
+    renderDatabaseMap();
     renderRouteFilters();
     renderRoutes();
     if (state.index.symbols.length) {
@@ -780,6 +1104,10 @@
   });
   byId('map-export-mermaid').addEventListener('click', exportMermaid);
   byId('map-export-svg').addEventListener('click', exportSvg);
+  byId('database-search').addEventListener('input', (event) => {
+    state.databaseQuery = event.target.value;
+    renderDatabaseMap();
+  });
   byId('route-method-filter').addEventListener('change', (event) => {
     state.routesMethod = event.target.value;
     renderRoutes();
@@ -816,4 +1144,16 @@
       byId('index-status').textContent = 'Index unavailable';
       byId('project-name').textContent = 'No index loaded';
     });
+
+  fetch('./database_map.json', { cache: 'no-store' })
+    .then((response) => response.ok ? response.json() : null)
+    .then((databaseMap) => {
+      if (!databaseMap) return;
+      state.databaseMap = {
+        models: Array.isArray(databaseMap.models) ? databaseMap.models : [],
+        relationships: Array.isArray(databaseMap.relationships) ? databaseMap.relationships : [],
+      };
+      if (state.index) renderDatabaseMap();
+    })
+    .catch(() => {});
 })();

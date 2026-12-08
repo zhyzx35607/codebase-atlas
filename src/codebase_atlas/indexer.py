@@ -803,7 +803,9 @@ def _rust_crate_root(relative: Path, root_name: str) -> str:
     return root_name
 
 
-def _rust_module_name(relative: Path, root_name: str) -> str:
+def _rust_module_name(
+    relative: Path, root_name: str, *, has_library_root: bool = False
+) -> str:
     parts = list(relative.with_suffix("").parts)
     source_index = max(
         (index for index, part in enumerate(parts) if part == "src"), default=-1
@@ -815,7 +817,11 @@ def _rust_module_name(relative: Path, root_name: str) -> str:
     else:
         crate_root = root_name
         module_parts = parts
-    if module_parts and module_parts[-1] in {"lib", "main", "mod"}:
+    if (
+        module_parts
+        and module_parts[-1] in {"lib", "main", "mod"}
+        and not (module_parts == ["main"] and has_library_root)
+    ):
         module_parts.pop()
     return ".".join([crate_root, *module_parts])
 
@@ -1839,6 +1845,15 @@ def index_project(root: str | Path) -> dict[str, Any]:
             part in SKIP_DIRECTORIES for part in path.relative_to(project).parts
         )
     )
+    library_roots = set()
+    for path in source_files:
+        relative = path.relative_to(project)
+        if (
+            relative.suffix == ".rs"
+            and relative.stem == "lib"
+            and relative.parent.name == "src"
+        ):
+            library_roots.add(_rust_crate_root(relative, project.name))
     modules = []
     for path in source_files:
         relative = path.relative_to(project)
@@ -1848,11 +1863,16 @@ def index_project(root: str | Path) -> dict[str, Any]:
                 parse_module(relative, _module_name(relative, project.name), contents)
             )
         else:
+            crate_root = _rust_crate_root(relative, project.name)
             modules.append(
                 parse_rust_module(
                     relative,
-                    _rust_module_name(relative, project.name),
-                    _rust_crate_root(relative, project.name),
+                    _rust_module_name(
+                        relative,
+                        project.name,
+                        has_library_root=crate_root in library_roots,
+                    ),
+                    crate_root,
                     contents,
                 )
             )

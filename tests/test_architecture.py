@@ -166,3 +166,40 @@ def test_relationship_counts_use_visible_module_edges_and_preserve_legacy_graphs
     assert filtered_nodes["legacy.worker"]["outgoing_count"] == 0
     assert filtered_nodes["legacy.worker"]["relationship_count"] == 1
     assert graph == original
+
+
+def test_rust_library_and_binary_roots_keep_distinct_graph_nodes(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "src"
+    source.mkdir()
+    (source / "lib.rs").write_text("pub fn library_entry() {}\n", encoding="utf-8")
+    (source / "main.rs").write_text(
+        "use crate::common::shared;\nfn main() { shared(); }\n", encoding="utf-8"
+    )
+    (source / "common.rs").write_text("pub fn shared() {}\n", encoding="utf-8")
+
+    index = index_project(tmp_path)
+    modules = {module["path"]: module for module in index["modules"]}
+    assert modules["src/lib.rs"]["id"] == tmp_path.name
+    assert modules["src/main.rs"]["id"] == f"{tmp_path.name}.main"
+    assert index["references"][0]["resolved"]
+    assert index["references"][0]["to"] == f"{tmp_path.name}.common:shared@1"
+
+    graph = build_graph(index)
+    nodes = {node["path"]: node for node in graph["nodes"]}
+    assert set(nodes) == {"src/lib.rs", "src/main.rs", "src/common.rs"}
+    assert nodes["src/main.rs"]["symbols"][0]["path"] == "src/main.rs"
+    assert graph["edges"] == [
+        {
+            "source": f"{tmp_path.name}.main",
+            "target": f"{tmp_path.name}.common",
+            "kinds": ["call", "import"],
+            "count": 2,
+        }
+    ]
+
+    binary_only = tmp_path / "binary-only"
+    (binary_only / "src").mkdir(parents=True)
+    (binary_only / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+    assert index_project(binary_only)["modules"][0]["id"] == binary_only.name

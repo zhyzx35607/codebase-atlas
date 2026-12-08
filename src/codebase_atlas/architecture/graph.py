@@ -17,17 +17,33 @@ def _clusters(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def filter_graph(
-    graph: dict[str, Any], packages: list[str] | None = None
+    graph: dict[str, Any],
+    packages: list[str] | None = None,
+    *,
+    directories: list[str] | None = None,
+    languages: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Keep selected packages and descendants, with only edges between visible nodes."""
+    """Keep selected packages, directories, and languages with visible edges only."""
     nodes = [
         node
         for node in graph["nodes"]
-        if not packages
-        or any(
-            node["package"] == package or node["package"].startswith(package + ".")
-            for package in packages
+        if (
+            not packages
+            or any(
+                node["package"] == package
+                or node["package"].startswith(package + ".")
+                for package in packages
+            )
         )
+        and (
+            not directories
+            or any(
+                node["directory"] == directory
+                or node["directory"].startswith(directory.rstrip("/") + "/")
+                for directory in directories
+            )
+        )
+        and (not languages or node["language"] in languages)
     ]
     visible = {node["id"] for node in nodes}
     return {
@@ -43,7 +59,11 @@ def filter_graph(
 
 
 def build_graph(
-    index: dict[str, Any], packages: list[str] | None = None
+    index: dict[str, Any],
+    packages: list[str] | None = None,
+    *,
+    directories: list[str] | None = None,
+    languages: list[str] | None = None,
 ) -> dict[str, Any]:
     """Cluster indexed modules and combine resolved imports and calls into directed edges.
 
@@ -68,11 +88,15 @@ def build_graph(
         path = module["path"]
         is_package = path.replace("\\", "/").rsplit("/", 1)[-1] == "__init__.py"
         package = module_id if is_package else module_id.rpartition(".")[0]
+        normalized_path = path.replace("\\", "/")
+        directory = normalized_path.rpartition("/")[0] or "."
         nodes.append(
             {
                 "id": module_id,
                 "name": module.get("name", module_id),
                 "path": path,
+                "directory": directory,
+                "language": module.get("language", "python"),
                 "package": package or "(root)",
                 "symbols": sorted(
                     module_symbols[module_id],
@@ -128,4 +152,17 @@ def build_graph(
         ],
         "clusters": _clusters(nodes),
     }
-    return filter_graph(graph, packages)
+    incoming_counts: dict[str, int] = defaultdict(int)
+    outgoing_counts: dict[str, int] = defaultdict(int)
+    for edge in graph["edges"]:
+        outgoing_counts[edge["source"]] += edge["count"]
+        incoming_counts[edge["target"]] += edge["count"]
+    for node in graph["nodes"]:
+        incoming = incoming_counts[node["id"]]
+        outgoing = outgoing_counts[node["id"]]
+        node["incoming_count"] = incoming
+        node["outgoing_count"] = outgoing
+        node["relationship_count"] = incoming + outgoing
+    return filter_graph(
+        graph, packages, directories=directories, languages=languages
+    )

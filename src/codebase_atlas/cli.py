@@ -197,6 +197,17 @@ def _parser() -> argparse.ArgumentParser:
     )
     diagram_command.add_argument("--out", type=Path, help="将图表写入指定文件")
 
+    graph_command = commands.add_parser(
+        "graph", help="扫描 Python 和 Rust 仓库并生成可点击的模块依赖图"
+    )
+    graph_command.add_argument("--root", type=Path, required=True, help="仓库目录")
+    graph_command.add_argument(
+        "--json", type=Path, help="JSON 输出路径（默认：仓库/.atlas/module-graph.json）"
+    )
+    graph_command.add_argument(
+        "--html", type=Path, help="离线 HTML 输出路径（默认：仓库/.atlas/module-graph.html）"
+    )
+
     history_command = commands.add_parser(
         "history", help="查看文件、符号和提交的 Git 历史"
     )
@@ -658,6 +669,46 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Wrote {output}")
             else:
                 print(contents, end="")
+            return 0
+        if args.command == "graph":
+            from .architecture import build_graph
+            from .architecture.render import render_html
+
+            root = args.root.expanduser().resolve()
+            graph = build_graph(index_project(root))
+            json_output = (
+                args.json.expanduser()
+                if args.json is not None
+                else root / ".atlas" / "module-graph.json"
+            )
+            html_output = (
+                args.html.expanduser()
+                if args.html is not None
+                else root / ".atlas" / "module-graph.html"
+            )
+            source_root = Path(
+                os.path.relpath(root, html_output.resolve().parent)
+            ).as_posix()
+            if not source_root.endswith("/"):
+                source_root += "/"
+            json_output.parent.mkdir(parents=True, exist_ok=True)
+            html_output.parent.mkdir(parents=True, exist_ok=True)
+            json_output.write_text(
+                json.dumps(graph, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            html_output.write_text(
+                render_html(graph, source_root=source_root), encoding="utf-8"
+            )
+            languages = sorted(
+                {str(node.get("language", "未知")) for node in graph["nodes"]}
+            )
+            print(
+                f"模块依赖图：{len(graph['nodes'])} 个模块，"
+                f"{len(graph['edges'])} 条关系，语言：{', '.join(languages) or '无'}"
+            )
+            print(f"JSON：{json_output.resolve()}")
+            print(f"离线 HTML：{html_output.resolve()}")
             return 0
         if args.command == "history":
             history = GitHistory(args.repo)

@@ -66,6 +66,17 @@ uv run atlas diagram /tmp/atlas-architecture-demo --package atlas_shop.domain --
 uv run atlas diagram /tmp/atlas-architecture-demo --format mermaid --out /tmp/architecture.mmd
 ```
 
+## 生成可点击的模块依赖图
+
+`atlas graph` 会直接扫描 Python 或 Rust 仓库，输出模块依赖摘要、JSON 数据和可离线打开的 HTML 图谱。节点显示模块路径、关系数量和源码位置；在 HTML 中可按目录或语言筛选，点击节点可跳转到对应源码。默认文件写入仓库的 `.atlas/module-graph.json` 和 `.atlas/module-graph.html`，也可以指定其他路径：
+
+```sh
+uv run atlas graph --root examples/architecture_demo --json /tmp/python-module-graph.json --html /tmp/python-module-graph.html
+uv run atlas graph --root examples/impact_report/sample_app/rust --json /tmp/rust-module-graph.json --html /tmp/rust-module-graph.html
+```
+
+HTML 文件包含图谱所需的数据和脚本，可直接在浏览器中打开，无需启动 `serve`。仓库中的 Python 商店示例和 Rust 示例分别位于 `examples/architecture_demo/` 与 `examples/impact_report/sample_app/rust/`。
+
 ## 浏览 Git 历史
 
 创建一个含三次提交的本地 Git 仓库，然后为它建立索引并启动浏览器：

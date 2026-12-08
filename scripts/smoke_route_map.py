@@ -44,7 +44,8 @@ def main() -> int:
         static = {
             (method, route["path"]): route
             for route in report["routes"]
-            if route["resolved"]
+            # 全目录也包含独立的 route_demo 应用，此处对照实际启动的书架服务。
+            if route["resolved"] and not route["source_path"].startswith("route_demo/")
             for method in route["methods"]
         }
         assert len(static) == 6, "应有六组静态方法与路径"

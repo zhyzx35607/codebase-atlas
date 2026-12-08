@@ -34,7 +34,9 @@ class RouteMapExtractionTest(unittest.TestCase):
 
             result = scan_routes(root)
 
-        paths = {route["path"]: route for route in result["routes"]}
+        paths = {
+            route["path"]: route for route in result["routes"] if route["resolved"]
+        }
         self.assertEqual(set(paths), {"/health", "/api/v1/catalog/items"})
         route = paths["/api/v1/catalog/items"]
         self.assertEqual(route["methods"], ["GET"])
@@ -43,12 +45,20 @@ class RouteMapExtractionTest(unittest.TestCase):
         self.assertEqual(route["source_path"], "routers/catalog.py")
         self.assertEqual(route["lineno"], 4)
         self.assertEqual(result["sources"]["api.py"].splitlines()[2], "app = FastAPI()")
+        dynamic = next(
+            route
+            for route in result["routes"]
+            if route["handler_name"] == "dynamic_item"
+        )
+        self.assertIsNone(dynamic["path"])
+        self.assertFalse(dynamic["resolved"])
         issue = next(
             item for item in result["pending"] if item["handler_name"] == "dynamic_item"
         )
-        self.assertIsNone(issue["path"])
-        self.assertFalse(issue["resolved"])
-        self.assertIn("不是字面量", issue["reason"])
+        self.assertEqual(issue["kind"], "动态路径")
+        self.assertEqual(issue["expression"], "make_path()")
+        self.assertEqual(issue["source_path"], "routers/catalog.py")
+        self.assertEqual(issue["lineno"], 6)
 
     def test_reports_each_literal_mount_and_unmounted_router(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -70,12 +80,19 @@ class RouteMapExtractionTest(unittest.TestCase):
             result = scan_routes(root)
 
         self.assertEqual(
-            {route["path"] for route in result["routes"]},
+            {route["path"] for route in result["routes"] if route["resolved"]},
             {"/one/submit", "/two/submit"},
         )
-        self.assertTrue(
-            any("未发现可确认" in item["reason"] for item in result["pending"])
+        unmounted = next(
+            route for route in result["routes"] if route["handler_name"] == "x"
         )
+        self.assertIsNone(unmounted["path"])
+        self.assertFalse(unmounted["resolved"])
+        issue = next(
+            item for item in result["pending"] if item.get("handler_name") == "x"
+        )
+        self.assertEqual(issue["kind"], "未确认挂载")
+        self.assertEqual(issue["source_path"], "main.py")
 
 
 if __name__ == "__main__":

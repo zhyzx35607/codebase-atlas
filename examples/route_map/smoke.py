@@ -18,7 +18,7 @@ from urllib.request import urlopen
 
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
-    project = root / "examples" / "route_map"
+    project = root / "examples" / "route_map" / "route_demo"
     scratch = root / ".tmp"
     scratch.mkdir(exist_ok=True)
     executable = Path(sys.executable).with_name("atlas")
@@ -43,10 +43,16 @@ def main() -> None:
         )
         report = json.loads(result.stdout)
         routes = report["routes"]
-        assert len(routes) == 4, routes
+        static = [route for route in routes if route["resolved"]]
+        dynamic = [route for route in routes if not route["resolved"]]
+        assert len(routes) == 5, routes
+        assert len(static) == 4, static
+        assert dynamic[0]["handler_name"] == "preview"
+        assert dynamic[0]["path"] is None
         assert len(report["pending"]) == 1, report["pending"]
         assert report["pending"][0]["handler_name"] == "preview"
-        assert report["pending"][0]["path"] is None
+        assert report["pending"][0]["kind"] == "动态路径"
+        assert "ATLAS_PREVIEW_PATH" in report["pending"][0]["expression"]
         assert "待确认" in listing
         rendered = html.read_text(encoding="utf-8")
         assert "read_order" in rendered
@@ -63,16 +69,22 @@ def main() -> None:
                     f"async def {route['handler_name']}(",
                 )
             ), (route, definition)
-            source_header = re.search(
-                rf'<article class="source-file" id="(source-\d+)"><h3>'
-                rf"{re.escape(html_escape.escape(route['source_path']))}</h3>",
+            location = f"{route['source_path']}:{route['lineno']}"
+            source_link = re.search(
+                rf'href="#([^"]+)"[^>]*>{re.escape(html_escape.escape(location))}</a>',
                 rendered,
             )
-            assert source_header, route["source_path"]
-            line_anchor = f"{source_header.group(1)}-L{route['lineno']}"
-            assert f'href="#{line_anchor}"' in rendered, route
-            assert f'id="{line_anchor}"' in rendered, route
-            assert html_escape.escape(definition) in rendered, route
+            assert source_link, location
+            source_line = re.search(
+                rf'<span class="code-line source-target" '
+                rf'id="{re.escape(source_link.group(1))}">'
+                rf'<span class="line-number" aria-hidden="true">\s*'
+                rf"{route['lineno']}</span> "
+                rf'<span class="line-text">'
+                rf"{re.escape(html_escape.escape(definition))}</span></span>",
+                rendered,
+            )
+            assert source_line, (route, location)
 
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -89,7 +101,7 @@ def main() -> None:
                     "uvicorn",
                     "route_demo.main:app",
                     "--app-dir",
-                    str(project),
+                    str(project.parent),
                     "--host",
                     "127.0.0.1",
                     "--port",
@@ -136,16 +148,17 @@ def main() -> None:
                 }
                 scanned = {
                     (method, route["path"])
-                    for route in routes
+                    for route in static
                     for method in route["methods"]
                 }
                 actual_dynamic_route = ("GET", f"/internal/preview{dynamic_path}")
                 assert actual_dynamic_route in runtime
                 assert actual_dynamic_route not in scanned
                 assert scanned == set(runtime) - {actual_dynamic_route}
-                for route in routes:
+                for route in static:
                     for method in route["methods"]:
                         assert route["tags"] == runtime[(method, route["path"])]["tags"]
+                assert dynamic[0]["tags"] == runtime[actual_dynamic_route]["tags"]
                 with urlopen(
                     f"{base_url}/v1/api/shop/orders/42", timeout=2
                 ) as response:

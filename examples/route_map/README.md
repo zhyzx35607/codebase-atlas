@@ -1,6 +1,6 @@
 # 多文件 FastAPI 接口地图示例
 
-这是一个原创书架服务，包含跨文件路由、四层路径前缀、继承标签、多个请求方法和一个动态路径。扫描过程只读取 Python 源码，不需要安装 FastAPI，也不会启动服务。
+本目录包含两个独立的 FastAPI 服务：顶层的书架服务和 `route_demo/` 中的订单服务。它们都包含跨文件路由、嵌套路径前缀、继承标签、多个请求方法和动态路径。扫描过程只读取 Python 源码，不需要安装 FastAPI，也不会启动服务。
 
 从仓库根目录扫描并生成离线报告：
 
@@ -8,6 +8,8 @@
 atlas routes examples/route_map --html .atlas/route-map.html
 atlas routes examples/route_map --format json
 ```
+
+以上命令扫描两个应用；它们各自的 `/health` 路由会分别保留源码位置。只查看订单服务时，可扫描 `examples/route_map/route_demo`。
 
 打开 `.atlas/route-map.html`，搜索 `商品`、`POST` 或 `get_product`。选择源码链接后，报告会定位并高亮处理函数所在行；离线报告中已经包含源码，无需额外启动 Atlas 服务。
 
@@ -19,9 +21,10 @@ atlas routes examples/route_map --format json
 python3 -m venv "${TMPDIR:-/tmp}/venv"
 "${TMPDIR:-/tmp}/venv/bin/pip" install -e . -r examples/route_map/requirements.txt
 "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_route_map.py
+"${TMPDIR:-/tmp}/venv/bin/python" examples/route_map/smoke.py
 ```
 
-冒烟脚本会实际运行 `atlas routes`、启动示例服务、对照 OpenAPI 的路径和请求方法，并在结束时停止服务。手动启动服务可使用：
+两个冒烟脚本分别核对书架服务和订单服务，实际运行 `atlas routes`、启动对应服务、对照 OpenAPI 的路径、请求方法和标签，并在结束时停止服务。书架服务冒烟还会验证整个目录的路由源码行；订单服务冒烟会验证离线 HTML 中的源码链接。手动启动书架服务可使用：
 
 ```sh
 "${TMPDIR:-/tmp}/venv/bin/python" -m uvicorn examples.route_map.main:app --host localhost --port 8104

@@ -17,6 +17,10 @@ EXPECTED = {
     ("GET", "/api/v1/catalog/products/search"),
     ("POST", "/api/v1/catalog/products/search"),
     ("GET", "/api/v1/management/status"),
+    ("GET", "/v1/api/catalog"),
+    ("GET", "/v1/api/shop/orders/{order_id}"),
+    ("POST", "/v1/api/shop/orders"),
+    ("PUT", "/v1/api/shop/orders"),
 }
 
 
@@ -43,6 +47,11 @@ def test_example_extracts_nested_prefixes_tags_methods_and_exact_source_lines() 
         if route["resolved"]
         for method in route["methods"]
     } == EXPECTED
+    assert {
+        route["source_path"]
+        for route in report["routes"]
+        if route["handler_name"] == "health"
+    } == {"main.py", "route_demo/main.py"}
     product = next(
         route for route in report["routes"] if route["handler_name"] == "get_product"
     )

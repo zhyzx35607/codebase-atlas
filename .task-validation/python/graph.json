@@ -1,0 +1,186 @@
+{
+  "name": "architecture_demo",
+  "nodes": [
+    {
+      "id": "atlas_shop",
+      "name": "atlas_shop",
+      "path": "atlas_shop/__init__.py",
+      "directory": "atlas_shop",
+      "language": "python",
+      "package": "atlas_shop",
+      "symbols": [],
+      "lineno": 1,
+      "source": "\"\"\"Small repository for Atlas architecture diagram examples.\"\"\"\n",
+      "incoming_count": 0,
+      "outgoing_count": 0,
+      "relationship_count": 0
+    },
+    {
+      "id": "atlas_shop.api",
+      "name": "atlas_shop.api",
+      "path": "atlas_shop/api.py",
+      "directory": "atlas_shop",
+      "language": "python",
+      "package": "atlas_shop",
+      "symbols": [
+        {
+          "id": "atlas_shop.api:checkout@4",
+          "name": "checkout",
+          "qualname": "checkout",
+          "kind": "function",
+          "module": "atlas_shop.api",
+          "path": "atlas_shop/api.py",
+          "lineno": 4,
+          "start_lineno": 4,
+          "end_lineno": 5,
+          "source": "def checkout(item_id: str, quantity: int) -> dict[str, object]:\n    return place_order(item_id, quantity)\n"
+        }
+      ],
+      "lineno": 1,
+      "source": "",
+      "incoming_count": 0,
+      "outgoing_count": 1,
+      "relationship_count": 1
+    },
+    {
+      "id": "atlas_shop.domain",
+      "name": "atlas_shop.domain",
+      "path": "atlas_shop/domain/__init__.py",
+      "directory": "atlas_shop/domain",
+      "language": "python",
+      "package": "atlas_shop.domain",
+      "symbols": [],
+      "lineno": 1,
+      "source": "\"\"\"Order domain operations.\"\"\"\n",
+      "incoming_count": 0,
+      "outgoing_count": 0,
+      "relationship_count": 0
+    },
+    {
+      "id": "atlas_shop.domain.orders",
+      "name": "atlas_shop.domain.orders",
+      "path": "atlas_shop/domain/orders.py",
+      "directory": "atlas_shop/domain",
+      "language": "python",
+      "package": "atlas_shop.domain",
+      "symbols": [
+        {
+          "id": "atlas_shop.domain.orders:place_order@4",
+          "name": "place_order",
+          "qualname": "place_order",
+          "kind": "function",
+          "module": "atlas_shop.domain.orders",
+          "path": "atlas_shop/domain/orders.py",
+          "lineno": 4,
+          "start_lineno": 4,
+          "end_lineno": 6,
+          "source": "def place_order(item_id: str, quantity: int) -> dict[str, object]:\n    item = find_item(item_id)\n    return {\"item\": item, \"quantity\": quantity, \"total\": item[\"price\"] * quantity}\n"
+        }
+      ],
+      "lineno": 1,
+      "source": "",
+      "incoming_count": 1,
+      "outgoing_count": 1,
+      "relationship_count": 2
+    },
+    {
+      "id": "atlas_shop.storage",
+      "name": "atlas_shop.storage",
+      "path": "atlas_shop/storage/__init__.py",
+      "directory": "atlas_shop/storage",
+      "language": "python",
+      "package": "atlas_shop.storage",
+      "symbols": [],
+      "lineno": 1,
+      "source": "\"\"\"Persistence adapters for the example shop.\"\"\"\n",
+      "incoming_count": 0,
+      "outgoing_count": 0,
+      "relationship_count": 0
+    },
+    {
+      "id": "atlas_shop.storage.catalog",
+      "name": "atlas_shop.storage.catalog",
+      "path": "atlas_shop/storage/catalog.py",
+      "directory": "atlas_shop/storage",
+      "language": "python",
+      "package": "atlas_shop.storage",
+      "symbols": [
+        {
+          "id": "atlas_shop.storage.catalog:ITEMS@1",
+          "name": "ITEMS",
+          "qualname": "ITEMS",
+          "kind": "config",
+          "module": "atlas_shop.storage.catalog",
+          "path": "atlas_shop/storage/catalog.py",
+          "lineno": 1,
+          "start_lineno": 1,
+          "end_lineno": 4,
+          "source": "ITEMS = {\n    \"book\": {\"name\": \"Field Guide\", \"price\": 18},\n    \"mug\": {\"name\": \"Atlas Mug\", \"price\": 12},\n}\n"
+        },
+        {
+          "id": "atlas_shop.storage.catalog:find_item@7",
+          "name": "find_item",
+          "qualname": "find_item",
+          "kind": "function",
+          "module": "atlas_shop.storage.catalog",
+          "path": "atlas_shop/storage/catalog.py",
+          "lineno": 7,
+          "start_lineno": 7,
+          "end_lineno": 8,
+          "source": "def find_item(item_id: str) -> dict[str, object]:\n    return ITEMS[item_id]\n"
+        }
+      ],
+      "lineno": 1,
+      "source": "",
+      "incoming_count": 1,
+      "outgoing_count": 0,
+      "relationship_count": 1
+    }
+  ],
+  "edges": [
+    {
+      "source": "atlas_shop.api",
+      "target": "atlas_shop.domain.orders",
+      "kinds": [
+        "call",
+        "import"
+      ],
+      "count": 2
+    },
+    {
+      "source": "atlas_shop.domain.orders",
+      "target": "atlas_shop.storage.catalog",
+      "kinds": [
+        "call",
+        "import"
+      ],
+      "count": 2
+    }
+  ],
+  "clusters": [
+    {
+      "id": "atlas_shop",
+      "name": "atlas_shop",
+      "nodes": [
+        "atlas_shop",
+        "atlas_shop.api"
+      ]
+    },
+    {
+      "id": "atlas_shop.domain",
+      "name": "atlas_shop.domain",
+      "nodes": [
+        "atlas_shop.domain",
+        "atlas_shop.domain.orders"
+      ]
+    },
+    {
+      "id": "atlas_shop.storage",
+      "name": "atlas_shop.storage",
+      "nodes": [
+        "atlas_shop.storage",
+        "atlas_shop.storage.catalog"
+      ]
+    }
+  ]
+}

@@ -749,11 +749,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(contents, end="")
             return 0
         if args.command == "graph":
-            from .architecture import build_graph
-            from .architecture.render import render_html
+            from atlas.module_graph import analyze as analyze_module_graph
+            from atlas.module_graph.render import (
+                render_html as render_module_graph_html,
+            )
 
             root = args.root.expanduser().resolve()
-            graph = build_graph(index_project(root))
+            graph = analyze_module_graph(root)
             json_output = (
                 args.json.expanduser()
                 if args.json is not None
@@ -776,7 +778,8 @@ def main(argv: list[str] | None = None) -> int:
                 encoding="utf-8",
             )
             html_output.write_text(
-                render_html(graph, source_root=source_root), encoding="utf-8"
+                render_module_graph_html(graph, source_root=source_root),
+                encoding="utf-8",
             )
             languages = sorted(
                 {str(node.get("language", "未知")) for node in graph["nodes"]}

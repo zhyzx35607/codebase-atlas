@@ -12,15 +12,16 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 
 ## 安装与快速开始
 
-需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库中安装依赖，为任意 Python 项目建立索引并启动本地浏览器：
+需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库中安装依赖，为 Python 项目建立索引并启动本地浏览器；也可直接为 Python 或 Rust 仓库生成模块依赖图：
 
 ```sh
 uv sync
 uv run atlas scan ./project --out .atlas
 uv run atlas serve .atlas
+uv run atlas graph --root ./project
 ```
 
-打开 `serve` 打印的本地地址，搜索函数或路由并选择结果即可查看源码。依赖和影响分析会显示直接导入者与已解析的调用者；无法静态确认的引用会单独标注。
+打开 `serve` 打印的本地地址，搜索函数或路由并选择结果即可查看源码。`graph` 会在项目的 `.atlas/` 目录生成 JSON 数据和可离线打开的 HTML 图谱。依赖和影响分析会显示直接导入者与已解析的调用者；无法静态确认的引用会单独标注。
 
 ## 查找 Python 函数的调用者
 

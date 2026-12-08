@@ -1,0 +1,114 @@
+{
+  "name": "rust",
+  "nodes": [
+    {
+      "id": "rust",
+      "name": "rust",
+      "path": "src/lib.rs",
+      "directory": "src",
+      "language": "rust",
+      "package": "(root)",
+      "symbols": [
+        {
+          "id": "rust:rust_total@3",
+          "name": "rust_total",
+          "qualname": "rust_total",
+          "kind": "function",
+          "module": "rust",
+          "path": "src/lib.rs",
+          "lineno": 3,
+          "start_lineno": 3,
+          "end_lineno": 6,
+          "source": "\npub fn rust_total(unit_price: i32, quantity: i32) -> i32 {\n    subtotal(unit_price * quantity)\n}",
+          "language": "rust"
+        },
+        {
+          "id": "rust:subtotal@7",
+          "name": "subtotal",
+          "qualname": "subtotal",
+          "kind": "function",
+          "module": "rust",
+          "path": "src/lib.rs",
+          "lineno": 7,
+          "start_lineno": 7,
+          "end_lineno": 10,
+          "source": "\nfn subtotal(value: i32) -> i32 {\n    value\n}",
+          "language": "rust"
+        },
+        {
+          "id": "rust:rust_total_after_discount@11",
+          "name": "rust_total_after_discount",
+          "qualname": "rust_total_after_discount",
+          "kind": "function",
+          "module": "rust",
+          "path": "src/lib.rs",
+          "lineno": 11,
+          "start_lineno": 11,
+          "end_lineno": 15,
+          "source": "\npub fn rust_total_after_discount(unit_price: i32, quantity: i32) -> i32 {\n    let total = unit_price * quantity;\n    apply_discount(total)\n}",
+          "language": "rust"
+        }
+      ],
+      "lineno": 1,
+      "source": "",
+      "incoming_count": 0,
+      "outgoing_count": 1,
+      "relationship_count": 1
+    },
+    {
+      "id": "rust.discount",
+      "name": "rust.discount",
+      "path": "src/discount.rs",
+      "directory": "src",
+      "language": "rust",
+      "package": "rust",
+      "symbols": [
+        {
+          "id": "rust.discount:apply_discount@1",
+          "name": "apply_discount",
+          "qualname": "apply_discount",
+          "kind": "function",
+          "module": "rust.discount",
+          "path": "src/discount.rs",
+          "lineno": 1,
+          "start_lineno": 1,
+          "end_lineno": 3,
+          "source": "pub fn apply_discount(total: i32) -> i32 {\n    total - (total / 10)\n}",
+          "language": "rust"
+        }
+      ],
+      "lineno": 1,
+      "source": "",
+      "incoming_count": 1,
+      "outgoing_count": 0,
+      "relationship_count": 1
+    }
+  ],
+  "edges": [
+    {
+      "source": "rust",
+      "target": "rust.discount",
+      "kinds": [
+        "call",
+        "import"
+      ],
+      "count": 2
+    }
+  ],
+  "clusters": [
+    {
+      "id": "(root)",
+      "name": "(root)",
+      "nodes": [
+        "rust"
+      ]
+    },
+    {
+      "id": "rust",
+      "name": "rust",
+      "nodes": [
+        "rust.discount"
+      ]
+    }
+  ]
+}

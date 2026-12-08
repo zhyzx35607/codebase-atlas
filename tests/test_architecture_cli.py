@@ -96,6 +96,7 @@ def test_graph_exports_real_fixtures(tmp_path, capsys, fixture, language):
                 "count": 2,
             }
         ]
+        assert {node["relationship_count"] for node in graph["nodes"]} == {1}
     rendered = html_output.read_text(encoding="utf-8")
     embedded = json.loads(
         rendered.split('<script id="diagram-data" type="application/json">', 1)[

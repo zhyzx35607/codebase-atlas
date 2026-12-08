@@ -68,14 +68,26 @@ uv run atlas diagram /tmp/atlas-architecture-demo --format mermaid --out /tmp/ar
 
 ## 生成可点击的模块依赖图
 
-`atlas graph` 会直接扫描 Python 或 Rust 仓库，输出模块依赖摘要、JSON 数据和可离线打开的 HTML 图谱。图中只包含能够静态解析的项目内导入和调用关系；无法确认的动态关系不会被猜测。节点显示模块路径、关系数量和源码位置。在 HTML 中可按目录或语言筛选；点击节点后，侧栏会显示带行号的源码，并提供打开本机源码文件的链接。浏览器能否在打开的文件中直接定位到 `#L` 行号，取决于该浏览器使用的文件查看器。默认文件写入仓库的 `.atlas/module-graph.json` 和 `.atlas/module-graph.html`，也可以指定其他路径：
+`atlas graph` 直接扫描 Python 和 Rust 仓库，在终端输出模块及依赖摘要，并生成 JSON 数据和可离线打开的 HTML 图谱。图中包含能够静态解析的项目内导入和调用关系。箭头从模块指向其依赖项，节点显示模块名、源码位置和关系数量。每个模块对只显示一条边，重复的导入或调用会合并到同一条边。节点关系数量按其入边和出边计数，目录、软件包或语言筛选后会按当前可见关系重新计算。
+
+指定仓库目录即可运行，默认文件写入该仓库的 `.atlas/module-graph.json` 和 `.atlas/module-graph.html`。也可用 `--json` 和 `--html` 指定输出文件。
 
 ```sh
-uv run atlas graph --root examples/architecture_demo --json .atlas/graphs/python-module-graph.json --html .atlas/graphs/python-module-graph.html
-uv run atlas graph --root examples/impact_report/sample_app/rust --json .atlas/graphs/rust-module-graph.json --html .atlas/graphs/rust-module-graph.html
+uv run atlas graph --root /path/to/repo
 ```
 
-HTML 文件包含图谱所需的数据和脚本，可直接在浏览器中打开，无需启动 `serve`。仓库中的 Python 商店示例和 Rust 示例分别位于 `examples/architecture_demo/` 与 `examples/impact_report/sample_app/rust/`。
+用仓库提供的 Python 商店示例和 Rust 示例生成图谱：
+
+```sh
+uv run atlas graph --root examples/architecture_demo --json /tmp/atlas-graphs/python.json --html /tmp/atlas-graphs/python.html
+uv run atlas graph --root examples/impact_report/sample_app/rust --json /tmp/atlas-graphs/rust.json --html /tmp/atlas-graphs/rust.html
+```
+
+两个命令分别报告 6 个模块、2 条边和 2 个模块、1 条边。HTML 文件包含图谱所需的数据、样式和脚本，可以直接在浏览器离线打开，无需启动 `serve`。页面支持按软件包、目录和语言筛选，摘要与节点关系数量都会反映当前可见的节点和边。
+
+打开 `/tmp/atlas-graphs/python.html`，将语言选为 `python`、目录选为 `atlas_shop/domain`，页面应显示 2 个模块和 0 条边，此时两个节点均显示 0 条关系。点击 `atlas_shop.domain.orders` 可在侧栏查看 `place_order` 在 `atlas_shop/domain/orders.py:4` 的源码。清除目录筛选后，该节点显示 2 条关系。打开 `/tmp/atlas-graphs/rust.html`，将语言选为 `rust`、目录选为 `src`，页面应显示 2 个模块和 1 条边。点击 `rust.discount` 可在侧栏查看 `src/discount.rs:1` 的 `apply_discount`。
+
+侧栏支持选择模块中的符号，也提供打开本机源码文件的链接。链接包含 `#L` 行号，浏览器能否直接定位到该行取决于所用的文件查看器。
 
 ## 浏览 Git 历史
 

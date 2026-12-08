@@ -25,7 +25,7 @@ def filter_graph(
 ) -> dict[str, Any]:
     """Keep selected packages, directories, and languages with visible edges only."""
     nodes = [
-        node
+        {**node}
         for node in graph["nodes"]
         if (
             not packages
@@ -45,14 +45,26 @@ def filter_graph(
         and (not languages or node["language"] in languages)
     ]
     visible = {node["id"] for node in nodes}
+    edges = [
+        edge
+        for edge in graph["edges"]
+        if edge["source"] in visible and edge["target"] in visible
+    ]
+    incoming_counts: dict[str, int] = defaultdict(int)
+    outgoing_counts: dict[str, int] = defaultdict(int)
+    for edge in edges:
+        outgoing_counts[edge["source"]] += 1
+        incoming_counts[edge["target"]] += 1
+    for node in nodes:
+        incoming = incoming_counts[node["id"]]
+        outgoing = outgoing_counts[node["id"]]
+        node["incoming_count"] = incoming
+        node["outgoing_count"] = outgoing
+        node["relationship_count"] = incoming + outgoing
     return {
         **graph,
         "nodes": nodes,
-        "edges": [
-            edge
-            for edge in graph["edges"]
-            if edge["source"] in visible and edge["target"] in visible
-        ],
+        "edges": edges,
         "clusters": _clusters(nodes),
     }
 
@@ -151,15 +163,4 @@ def build_graph(
         ],
         "clusters": _clusters(nodes),
     }
-    incoming_counts: dict[str, int] = defaultdict(int)
-    outgoing_counts: dict[str, int] = defaultdict(int)
-    for edge in graph["edges"]:
-        outgoing_counts[edge["source"]] += edge["count"]
-        incoming_counts[edge["target"]] += edge["count"]
-    for node in graph["nodes"]:
-        incoming = incoming_counts[node["id"]]
-        outgoing = outgoing_counts[node["id"]]
-        node["incoming_count"] = incoming
-        node["outgoing_count"] = outgoing
-        node["relationship_count"] = incoming + outgoing
     return filter_graph(graph, packages, directories=directories, languages=languages)

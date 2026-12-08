@@ -114,7 +114,8 @@ def render_svg(graph: dict) -> str:
             '<rect width="252" height="64" rx="8"/>'
             f'<text x="14" y="19">{esc(label)}</text>'
             f'<text class="node-meta" x="14" y="36">{esc(short_location)}</text>'
-            f'<text class="node-meta" x="14" y="53">{len(node.get("symbols", []))} 个符号'
+            f'<text class="node-meta node-stats" data-symbol-count="{len(node.get("symbols", []))}" x="14" y="53">'
+            f"{len(node.get('symbols', []))} 个符号"
             f" · {node.get('relationship_count', 0)} 条关系</text></g>"
         )
     if not graph["nodes"]:

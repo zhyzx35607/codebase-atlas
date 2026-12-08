@@ -1,5 +1,6 @@
 """Exercise diagrams using real indexed Python repositories."""
 
+from copy import deepcopy
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -119,3 +120,49 @@ def test_directory_and_language_filters_intersect() -> None:
     )
     assert filter_graph(graph, directories=["atlas_shop/do"])["nodes"] == []
     assert filter_graph(graph, languages=["rust"])["nodes"] == []
+
+
+def test_relationship_counts_use_visible_module_edges_and_preserve_legacy_graphs() -> (
+    None
+):
+    legacy_index = {
+        "root": "legacy",
+        "modules": [
+            {
+                "id": "legacy.api",
+                "name": "legacy.api",
+                "path": "pkg/api.py",
+                "imports": [{"resolved": True, "target": "legacy.worker"}],
+            },
+            {
+                "id": "legacy.worker",
+                "name": "legacy.worker",
+                "path": "pkg/worker.py",
+                "imports": [{"resolved": True, "target": "legacy.external"}],
+            },
+            {
+                "id": "legacy.external",
+                "name": "legacy.external",
+                "path": "outside.py",
+                "imports": [],
+            },
+        ],
+    }
+
+    graph = build_graph(legacy_index)
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    assert nodes["legacy.api"]["language"] == "python"
+    assert nodes["legacy.api"]["source"] == ""
+    assert nodes["legacy.api"]["outgoing_count"] == 1
+    assert nodes["legacy.worker"]["incoming_count"] == 1
+    assert nodes["legacy.worker"]["outgoing_count"] == 1
+    assert nodes["legacy.worker"]["relationship_count"] == 2
+
+    original = deepcopy(graph)
+    filtered = filter_graph(graph, directories=["pkg"])
+    filtered_nodes = {node["id"]: node for node in filtered["nodes"]}
+    assert len(filtered["edges"]) == 1
+    assert filtered_nodes["legacy.worker"]["incoming_count"] == 1
+    assert filtered_nodes["legacy.worker"]["outgoing_count"] == 0
+    assert filtered_nodes["legacy.worker"]["relationship_count"] == 1
+    assert graph == original

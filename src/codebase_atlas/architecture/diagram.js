@@ -12,6 +12,9 @@
   const directoryFilter = byId('directory-filter');
   const languageFilter = byId('language-filter');
   const filters = [packageFilter, directoryFilter, languageFilter];
+  const svgNodes = new Map(
+    [...svg.querySelectorAll('[data-node]')].map((element) => [element.dataset.node, element]),
+  );
   let selected = null;
   const matches = (item) =>
     (!packageFilter.value || item.package === packageFilter.value || item.package.startsWith(packageFilter.value + '.')) &&
@@ -135,7 +138,18 @@
   }
 
   function applyFilter() {
-    const ids = new Set(visibleNodes().map((node) => node.id));
+    const nodes = visibleNodes();
+    const ids = new Set(nodes.map((node) => node.id));
+    const edges = visibleEdges();
+    const relationshipCounts = new Map(nodes.map((node) => [node.id, 0]));
+    edges.forEach((edge) => {
+      relationshipCounts.set(edge.source, relationshipCounts.get(edge.source) + 1);
+      relationshipCounts.set(edge.target, relationshipCounts.get(edge.target) + 1);
+    });
+    nodes.forEach((node) => {
+      const stats = svgNodes.get(node.id).querySelector('.node-stats');
+      stats.textContent = `${stats.dataset.symbolCount} 个符号 · ${relationshipCounts.get(node.id)} 条关系`;
+    });
     svg.querySelectorAll('[data-node]').forEach((node) => node.classList.toggle('is-hidden', !ids.has(node.dataset.node)));
     svg.querySelectorAll('.diagram-edge').forEach((edge) => edge.classList.toggle('is-hidden', !ids.has(edge.dataset.source) || !ids.has(edge.dataset.target)));
     const boxes = [];
@@ -151,7 +165,7 @@
       svg.setAttribute('viewBox', '0 ' + top + ' 940 ' + (bottom - top));
       svg.setAttribute('height', String(bottom - top));
     }
-    byId('diagram-summary').textContent = ids.size + ' 个模块 · ' + visibleEdges().length + ' 条关系';
+    byId('diagram-summary').textContent = ids.size + ' 个模块 · ' + edges.length + ' 条关系';
     if (selected && !ids.has(selected)) {
       selected = null;
       byId('source-title').textContent = '选择一个模块';

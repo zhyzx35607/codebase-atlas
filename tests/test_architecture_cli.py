@@ -87,6 +87,15 @@ def test_graph_exports_real_fixtures(tmp_path, capsys, fixture, language):
     assert graph["nodes"]
     assert {node["language"] for node in graph["nodes"]} == {language}
     assert all((root / node["path"]).is_file() for node in graph["nodes"])
+    if language == "rust":
+        assert graph["edges"] == [
+            {
+                "source": "rust",
+                "target": "rust.discount",
+                "kinds": ["call", "import"],
+                "count": 2,
+            }
+        ]
     rendered = html_output.read_text(encoding="utf-8")
     embedded = json.loads(
         rendered.split('<script id="diagram-data" type="application/json">', 1)[

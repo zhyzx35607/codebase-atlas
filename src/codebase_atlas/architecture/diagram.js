@@ -58,7 +58,7 @@
     link.hidden = false;
     const code = byId('source-code');
     code.replaceChildren();
-    const source = item.source || '# No source excerpt is stored for this module.';
+    const source = item.source || '# 此模块没有已保存的源码片段。';
     String(source).replace(/\r\n/g, '\n').split('\n').forEach((line, number) => {
       const row = document.createElement('span');
       row.className = 'source-line';
@@ -107,12 +107,12 @@
     const dependencies = byId('dependencies');
     dependencies.replaceChildren();
     for (const [label, items] of [
-      ['Imported by', graph.edges.filter((edge) => edge.target === id).map((edge) => edge.source)],
-      ['Depends on', graph.edges.filter((edge) => edge.source === id).map((edge) => edge.target)],
+      ['被依赖', graph.edges.filter((edge) => edge.target === id).map((edge) => edge.source)],
+      ['依赖于', graph.edges.filter((edge) => edge.source === id).map((edge) => edge.target)],
     ]) {
       const row = document.createElement('p');
       row.append(label + ': ');
-      if (!items.length) row.append('none');
+      if (!items.length) row.append('无');
       items.forEach((item, index) => {
         const button = document.createElement('button');
         button.type = 'button';
@@ -151,16 +151,17 @@
       svg.setAttribute('viewBox', '0 ' + top + ' 940 ' + (bottom - top));
       svg.setAttribute('height', String(bottom - top));
     }
-    byId('diagram-summary').textContent = ids.size + ' modules · ' + visibleEdges().length + ' dependencies';
+    byId('diagram-summary').textContent = ids.size + ' 个模块 · ' + visibleEdges().length + ' 条关系';
     if (selected && !ids.has(selected)) {
       selected = null;
-      byId('source-title').textContent = 'Select a module';
-      byId('source-location').textContent = 'Choose a visible node to inspect its source.';
+      byId('source-title').textContent = '选择一个模块';
+      byId('source-location').textContent = '选择可见节点以查看源码。';
       byId('source-link').hidden = true;
       byId('source-link').removeAttribute('href');
       byId('source-code').replaceChildren();
       byId('symbol-list').replaceChildren();
       byId('dependencies').replaceChildren();
+      history.replaceState(null, '', location.pathname + location.search);
     }
     highlight();
   }
@@ -199,7 +200,7 @@
     visibleEdges().forEach((edge) => lines.push('  ' + ids.get(edge.source) + ' --> ' + ids.get(edge.target)));
     visible.forEach((node) => {
       const symbol = node.symbols?.[0] || node;
-      lines.push('  click ' + ids.get(node.id) + ' "' + sourceHref(node, symbol) + '" "Open source"');
+      lines.push('  click ' + ids.get(node.id) + ' "' + sourceHref(node, symbol) + '" "打开源码"');
     });
     download(lines.join('\n') + '\n', 'text/plain', 'architecture.mmd');
   });

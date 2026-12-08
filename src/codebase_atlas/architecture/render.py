@@ -53,7 +53,7 @@ def render_svg(graph: dict) -> str:
             f'<svg xmlns="http://www.w3.org/2000/svg" width="940" height="{height}" '
             f'viewBox="0 0 940 {height}" role="img" aria-labelledby="diagram-title">'
         ),
-        f'<title id="diagram-title">{esc(graph.get("name", "Repository"))} architecture</title>',
+        f'<title id="diagram-title">{esc(graph.get("name", "仓库"))} 模块依赖图</title>',
         (
             '<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" '
             'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
@@ -74,6 +74,7 @@ def render_svg(graph: dict) -> str:
             f'<rect class="cluster" x="28" y="{top}" width="884" height="{size}" rx="12"/>'
             f'<text class="cluster-label" x="48" y="{top + 26}">{esc(cluster["name"])}</text></g>'
         )
+    relationship_names = {"import": "导入", "call": "调用"}
     for edge in graph["edges"]:
         sx, sy = positions[edge["source"]]
         tx, ty = positions[edge["target"]]
@@ -96,7 +97,7 @@ def render_svg(graph: dict) -> str:
             f'<path class="diagram-edge" data-source="{esc(edge["source"], quote=True)}" '
             f'data-target="{esc(edge["target"], quote=True)}" d="{route}">'
             f"<title>{esc(edge['source'])} → {esc(edge['target'])} "
-            f"({esc(', '.join(edge['kinds']))})</title></path>"
+            f"（{esc(', '.join(relationship_names.get(kind, kind) for kind in edge['kinds']))}）</title></path>"
         )
     for node in graph["nodes"]:
         x, top = positions[node["id"]]
@@ -108,17 +109,17 @@ def render_svg(graph: dict) -> str:
         parts.append(
             f'<g class="diagram-node" data-node="{esc(node["id"], quote=True)}" '
             f'data-package="{esc(node["package"], quote=True)}" '
-            f'aria-label="Open source for {esc(name, quote=True)}" transform="translate({x},{top})">'
+            f'aria-label="打开 {esc(name, quote=True)} 的源码" transform="translate({x},{top})">'
             f"<title>{esc(name)} · {esc(path)}:{line}</title>"
             '<rect width="252" height="64" rx="8"/>'
             f'<text x="14" y="19">{esc(label)}</text>'
             f'<text class="node-meta" x="14" y="36">{esc(short_location)}</text>'
-            f'<text class="node-meta" x="14" y="53">{len(node.get("symbols", []))} symbols'
-            f" · {node.get('relationship_count', 0)} relationships</text></g>"
+            f'<text class="node-meta" x="14" y="53">{len(node.get("symbols", []))} 个符号'
+            f" · {node.get('relationship_count', 0)} 条关系</text></g>"
         )
     if not graph["nodes"]:
         parts.append(
-            '<text x="32" y="64" font-family="system-ui" fill="#64748b">No modules match this package filter.</text>'
+            '<text x="32" y="64" font-family="system-ui" fill="#64748b">没有符合筛选条件的模块。</text>'
         )
     return "\n".join([*parts, "</svg>"]) + "\n"
 
@@ -132,25 +133,25 @@ def render_html(graph: dict, source_root: str = ".") -> str:
         .replace(">", "\\u003e")
         .replace("&", "\\u0026")
     )
-    title = html.escape(graph.get("name", "Repository"))
+    title = html.escape(graph.get("name", "代码仓库"))
     css = (assets / "diagram.css").read_text(encoding="utf-8")
     script = (assets / "diagram.js").read_text(encoding="utf-8")
     return f"""<!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} · Atlas architecture</title><style>{css}</style></head>
-<body><header><a class="brand" href="#">ATLAS <span>/ architecture</span></a><span class="privacy">Offline · source included</span></header>
-<main><div class="heading"><div><p class="eyebrow">REPOSITORY BLUEPRINT</p><h1>{title}</h1>
-<p>Follow module dependencies, then open the source behind each node.</p></div><div class="exports">
-<button type="button" id="export-mermaid">Export Mermaid</button><button type="button" id="export-svg">Export SVG</button></div></div>
-<div class="toolbar"><label for="package-filter">Package <select id="package-filter"><option value="">All packages</option></select></label>
-<label for="directory-filter">Directory <select id="directory-filter"><option value="">All directories</option></select></label>
-<label for="language-filter">Language <select id="language-filter"><option value="">All languages</option></select></label>
-<span id="diagram-summary" aria-live="polite"></span><span class="legend"><i></i> Selected <i class="incoming"></i> Imported by <i class="outgoing"></i> Depends on</span></div>
-<div class="workspace"><section class="diagram-panel" aria-label="Architecture diagram"><div id="diagram">{render_svg(graph)}</div>
-<p class="diagram-hint">Arrows point from a module to its dependency. Click a node or press Enter to open source.</p></section>
-<aside id="source-panel" aria-label="Module source"><p class="eyebrow">SOURCE INSPECTOR</p><h2 id="source-title">Select a module</h2>
-<p id="source-location">Choose a node to inspect its symbols and dependencies.</p><a id="source-link" hidden target="_blank" rel="noopener">Open source file</a><div id="dependencies"></div><nav id="symbol-list" aria-label="Module symbols"></nav>
+<title>{title} · Atlas 模块依赖图</title><style>{css}</style></head>
+<body><header><a class="brand" href="#">ATLAS <span>/ 模块依赖图</span></a><span class="privacy">离线可用 · 已包含源码</span></header>
+<main><div class="heading"><div><p class="eyebrow">仓库结构</p><h1>{title}</h1>
+<p>查看模块依赖关系，点击节点浏览对应源码。</p></div><div class="exports">
+<button type="button" id="export-mermaid">导出 Mermaid</button><button type="button" id="export-svg">导出 SVG</button></div></div>
+<div class="toolbar"><label for="package-filter">软件包 <select id="package-filter"><option value="">全部软件包</option></select></label>
+<label for="directory-filter">目录 <select id="directory-filter"><option value="">全部目录</option></select></label>
+<label for="language-filter">语言 <select id="language-filter"><option value="">全部语言</option></select></label>
+<span id="diagram-summary" aria-live="polite"></span><span class="legend"><i></i> 已选中 <i class="incoming"></i> 被依赖 <i class="outgoing"></i> 依赖项</span></div>
+<div class="workspace"><section class="diagram-panel" aria-label="模块依赖图"><div id="diagram">{render_svg(graph)}</div>
+<p class="diagram-hint">箭头从当前模块指向它依赖的模块。点击节点或按 Enter 键查看源码。</p></section>
+<aside id="source-panel" aria-label="模块源码"><p class="eyebrow">源码查看器</p><h2 id="source-title">选择一个模块</h2>
+<p id="source-location">选择节点以查看源码、符号和依赖关系。</p><a id="source-link" hidden target="_blank" rel="noopener">打开源码文件</a><div id="dependencies"></div><nav id="symbol-list" aria-label="模块符号"></nav>
 <pre id="source-code" tabindex="0"></pre></aside></div></main>
 <script id="diagram-data" type="application/json">{data}</script><script>{script}</script></body></html>
 """

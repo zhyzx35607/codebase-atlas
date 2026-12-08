@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -45,6 +46,10 @@ from atlas.symbol_calls import (
 from atlas.symbol_calls import (
     render_text as render_symbol_calls_text,
 )
+from atlas.todo_map import scan_todos
+from atlas.todo_map.render import render_html as render_todo_map_html
+from atlas.todo_map.render import render_json as render_todo_map_json
+from atlas.todo_map.render import render_terminal as render_todo_map_terminal
 
 from . import __version__
 from .api_catalog import (
@@ -169,6 +174,28 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path(".atlas/env-map"),
         help="报告输出目录（默认：.atlas/env-map）",
+    )
+
+    todo_map_command = commands.add_parser(
+        "todo-map", help="扫描待办标记并生成可点击的源码清单"
+    )
+    todo_map_command.add_argument("project", type=Path, help="要扫描的项目目录")
+    todo_map_command.add_argument(
+        "--marker",
+        action="append",
+        metavar="标记",
+        help="追加自定义待办标记词，可重复指定；始终包含 TODO 和 FIXME",
+    )
+    todo_map_command.add_argument(
+        "--format",
+        choices=("table", "json", "html"),
+        default="table",
+        help="输出格式（默认：table）",
+    )
+    todo_map_command.add_argument(
+        "--html",
+        type=Path,
+        help="同时生成离线 HTML 清单（默认：项目目录/.atlas/todo-map.html）",
     )
 
     catalog_command = commands.add_parser(
@@ -624,6 +651,33 @@ def main(argv: list[str] | None = None) -> int:
             html_report, markdown_report = write_env_map_reports(report, args.output)
             print(f"\n已生成 {html_report}")
             print(f"已生成 {markdown_report}")
+            return 0
+        if args.command == "todo-map":
+            report = scan_todos(
+                args.project, markers=["TODO", "FIXME", *(args.marker or [])]
+            )
+            html_output = args.html
+            if args.format == "html" or html_output is not None:
+                html_output = html_output or args.project / ".atlas" / "todo-map.html"
+                html_output = html_output.expanduser()
+                html_output.parent.mkdir(parents=True, exist_ok=True)
+                html_output.write_text(render_todo_map_html(report), encoding="utf-8")
+
+            if args.format == "json":
+                print(render_todo_map_json(report), end="")
+            elif args.format == "html":
+                print(f"已生成离线待办清单：{html_output}")
+            else:
+                print(
+                    render_todo_map_terminal(
+                        report,
+                        source_root=args.project,
+                        hyperlinks=sys.stdout.isatty(),
+                    ),
+                    end="",
+                )
+                if html_output is not None:
+                    print(f"\n已生成离线待办清单：{html_output}")
             return 0
         if args.command == "api-catalog":
             catalog = build_api_catalog(args.root, args.base_url)

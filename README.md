@@ -139,6 +139,19 @@ uv run atlas env-map examples/env_map --output .atlas/env-map
 
 打开 `.atlas/env-map/index.html`，搜索变量名并点击源码位置可跳到对应文件行。同目录中的 `env-map.md` 适合在终端或代码评审中查看。示例覆盖 `os`、`getenv` 和 `environ` 的导入别名、多个源码字面量默认值、没有默认值的下标读取，以及动态拼接的租户变量名。
 
+## 汇总代码待办标记
+
+`todo-map` 会扫描源码文件中的 `TODO` 和 `FIXME`，按文件和标记类别列出路径、行号及附近文本。可用重复的 `--marker` 参数追加团队自定义标记；支持文件链接的交互终端可点击文件位置打开源码，离线 HTML 则内嵌源码并可直接定位到对应行。
+
+先查看默认标记，再把团队的 `UX`、`LATER` 标记加入扫描并生成 HTML：
+
+```sh
+uv run atlas todo-map examples/todo_map/sample_app
+uv run atlas todo-map examples/todo_map/sample_app --marker UX --marker LATER --html /tmp/todo-map.html
+```
+
+直接用浏览器打开 `/tmp/todo-map.html`，点击条目的文件与行号即可查看对应源码。原创示例和更多运行说明见[待办标记示例](examples/todo_map/README.md)。
+
 ## 浏览数据库模型
 
 `database-map` 会静态读取明确声明的 SQLAlchemy 和 Django 模型，不会导入应用代码或连接数据库。报告包含数据表、字段、主键、外键、可空属性和已识别的关系目标。动态或无法解析的目标会单独标记。`scan` 也会将模型图加入浏览器界面，方便搜索实体并跳转到源码定义。

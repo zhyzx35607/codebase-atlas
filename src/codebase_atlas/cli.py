@@ -13,6 +13,9 @@ from atlas.duplicate_blocks import render_html as render_duplicates_html
 from atlas.env_guide import analyze as analyze_env_guide
 from atlas.env_guide import render_terminal as render_env_guide_terminal
 from atlas.env_guide import write_reports as write_env_guide_reports
+from atlas.env_map import analyze as analyze_env_map
+from atlas.env_map import render_terminal as render_env_map_terminal
+from atlas.env_map import write_reports as write_env_map_reports
 from atlas.impact_explorer import analyze as analyze_impact
 from atlas.impact_explorer import render_json, render_markdown, render_text
 from atlas.impact_report import analyze as analyze_impact_report
@@ -138,6 +141,17 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path(".atlas/env-guide"),
         help="报告输出目录（默认：.atlas/env-guide）",
+    )
+
+    env_map_command = commands.add_parser(
+        "env-map", help="扫描 Python 环境变量读取位置并生成可搜索配置清单"
+    )
+    env_map_command.add_argument("project", type=Path, help="要扫描的 Python 项目目录")
+    env_map_command.add_argument(
+        "--output",
+        type=Path,
+        default=Path(".atlas/env-map"),
+        help="报告输出目录（默认：.atlas/env-map）",
     )
 
     catalog_command = commands.add_parser(
@@ -551,6 +565,13 @@ def main(argv: list[str] | None = None) -> int:
             example, guide = write_env_guide_reports(report, args.output)
             print(f"\n已生成 {example}")
             print(f"已生成 {guide}")
+            return 0
+        if args.command == "env-map":
+            report = analyze_env_map(args.project)
+            print(render_env_map_terminal(report), end="")
+            html_report, markdown_report = write_env_map_reports(report, args.output)
+            print(f"\n已生成 {html_report}")
+            print(f"已生成 {markdown_report}")
             return 0
         if args.command == "api-catalog":
             catalog = build_api_catalog(args.root, args.base_url)

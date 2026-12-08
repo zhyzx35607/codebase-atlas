@@ -99,6 +99,18 @@ python3 -m venv "${TMPDIR:-/tmp}/venv"
 "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_route_map.py
 ```
 
+## 清点 Python 环境变量
+
+`env-map` 会静态扫描 Python 源码中的 `os.getenv`、`os.environ.get` 和 `os.environ[...]` 读取，按变量名汇总读取方式、源码位置、默认表达式及可静态确认的字面量默认值。敏感默认值内容会隐藏。静态分析不会导入或执行目标项目，也不会读取 `.env` 文件或进程环境中的配置值。通过拼接等方式构造的变量名会单独列为待人工确认项。
+
+用附带的多文件示例生成终端清单、可搜索的离线 HTML 和 Markdown 清单：
+
+```sh
+uv run atlas env-map examples/env_map --output .atlas/env-map
+```
+
+打开 `.atlas/env-map/index.html`，搜索变量名并点击源码位置可跳到对应文件行。同目录中的 `env-map.md` 适合在终端或代码评审中查看。示例覆盖 `os`、`getenv` 和 `environ` 的导入别名、多个源码字面量默认值、没有默认值的下标读取，以及动态拼接的租户变量名。
+
 ## 浏览数据库模型
 
 `database-map` 会静态读取明确声明的 SQLAlchemy 和 Django 模型，不会导入应用代码或连接数据库。报告包含数据表、字段、主键、外键、可空属性和已识别的关系目标。动态或无法解析的目标会单独标记。`scan` 也会将模型图加入浏览器界面，方便搜索实体并跳转到源码定义。

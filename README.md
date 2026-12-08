@@ -71,25 +71,33 @@ uv run atlas history commit HEAD --repo examples/history_fixture/repository
 
 任一历史命令都可添加 `--json` 输出机器可读的数据。每个示例目录只需运行一次初始化脚本；如需重建历史，先删除生成的 `repository` 目录，再重新运行脚本。
 
-## 查看 HTTP 路由
+## 扫描 FastAPI 路由并生成接口地图
 
-`routes` 会在终端列出项目中静态发现的 HTTP 路由，添加 `--json` 可输出机器可读结果。列表包含 HTTP 方法、路径、处理函数的位置，以及可从字面量确认的路由器或蓝图前缀；动态路径表达式会标记为未解析。在浏览器中打开“路由”，搜索端点并选择处理函数即可查看源码，再沿其本地调用继续浏览。
+`atlas routes` 静态读取 Python 源码，不会导入应用模块或启动业务服务。它识别 FastAPI 的 `@app.get(...)`、`@router.post(...)`、`@router.api_route(...)` 等常见装饰器，并合并字面量 `APIRouter(prefix=...)` 与嵌套 `include_router(..., prefix=...)` 前缀。接口按方法、完整路径、处理函数、路由分组和可见标签列出。动态路径、动态前缀和无法解析的挂载会显示在“待确认项”中，不会猜测接口地址。
 
-示例使用 FastAPI 和 Flask，但 Atlas 不会将这两个框架加入自身依赖。将运行依赖安装到临时目录，并从仓库根目录启动 FastAPI：
+使用仓库附带的多文件 FastAPI 示例扫描并生成离线 HTML：
+
+```sh
+uv run atlas routes examples/route_map --html .atlas/route-map.html
+```
+
+终端会显示接口清单和待确认项。打开 `.atlas/route-map.html`，可按路径、方法、处理函数、标签和分组搜索；点击源码位置会展开源文件并定位到处理函数行。报告自包含，无需启动服务或联网。也可以输出完整 JSON 报告：
+
+```sh
+uv run atlas routes examples/route_map --format json
+uv run atlas routes examples/route_map --format markdown
+uv run atlas routes examples/route_map --path products --method GET --tag 商品
+```
+
+静态解析支持字符串字面量、同模块的字面量路径常量和字符串拼接，以及项目内可明确解析的路由器导入别名。首版针对 FastAPI；不解析任意 Python 表达式或动态路由工厂，也不扫描其他 Web 框架。
+
+若要将扫描结果与运行时 OpenAPI 对照，请在临时环境安装示例依赖并运行真实服务冒烟检查：
 
 ```sh
 python3 -m venv "${TMPDIR:-/tmp}/venv"
 "${TMPDIR:-/tmp}/venv/bin/pip" install fastapi uvicorn
-PYTHONPATH=examples "${TMPDIR:-/tmp}/venv/bin/uvicorn" api_catalog.main:app --host 127.0.0.1 --port 8103
+"${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_route_map.py
 ```
-
-在另一个终端发送请求、列出索引到的路由，并创建可供浏览器查看的索引：
-
-```sh
-uv run atlas api-catalog --root examples/api_catalog --base-url http://127.0.0.1:8103
-```
-
-报告默认写入 `examples/api_catalog/api-catalog.html`。可通过 `--html /tmp/api-catalog.html` 指定其他位置。
 
 ## 浏览数据库模型
 
@@ -138,20 +146,15 @@ uv run atlas serve .atlas
 
 请求由 `fastapi_example.main.get_item` 处理，它会调用 `fastapi_example.catalog.lookup_item`。在浏览器的“路由”视图中搜索 `/api/items/{item_id}` 并选择 `get_item`，即可查看其源码；选择本地调用列表中的 `lookup_item` 可打开辅助函数。
 
-如需试用 Flask，先停止 FastAPI，再启动 Flask 应用：
-
-`review` 会比较两个已提交的 Git 树，并根据调用方、导入方、公共入口和邻近测试文件为变更的 Python 符号评估审查风险。它直接读取两个版本，因此可在当前检出状态下比较分支、标签或提交 ID。已删除符号会使用基准版本中的调用方和源码位置。
-
-随后请求并浏览端点：
+Atlas 的浏览器索引也会识别示例中的 Flask 蓝图路由。可生成索引并启动本地浏览器：
 
 ```sh
 curl -i http://127.0.0.1:8102/api/items/42
-uv run atlas routes examples/flask_example
-uv run atlas scan examples/flask_example --out .atlas
-uv run atlas serve .atlas
+uv run atlas scan examples/flask_example --out /tmp/flask-atlas
+uv run atlas serve /tmp/flask-atlas
 ```
 
-Flask 请求由 `flask_example.app.get_item` 处理，并调用 `flask_example.catalog.lookup_item`；蓝图注册会添加 `/api` 前缀。
+Flask 请求由 `flask_example.app.get_item` 处理，并调用 `flask_example.catalog.lookup_item`；蓝图注册会添加 `/api` 前缀。交互式“路由”视图可从处理函数跳转至源码。
 
 ## 追踪符号影响
 

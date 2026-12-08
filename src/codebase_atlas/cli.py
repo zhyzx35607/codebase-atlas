@@ -15,6 +15,18 @@ from atlas.env_guide import render_terminal as render_env_guide_terminal
 from atlas.env_guide import write_reports as write_env_guide_reports
 from atlas.impact_explorer import analyze as analyze_impact
 from atlas.impact_explorer import render_json, render_markdown, render_text
+from atlas.impact_report import analyze as analyze_impact_report
+from atlas.impact_report import render_html as render_impact_html
+from atlas.impact_report import render_json as render_impact_json
+from atlas.impact_report import render_terminal as render_impact_terminal
+from atlas.route_map import scan_routes
+from atlas.route_map.render import render_html as render_route_map_html
+from atlas.route_map.render import (
+    render_markdown as render_route_map_markdown,
+)
+from atlas.route_map.render import (
+    render_terminal as render_route_map_terminal,
+)
 from atlas.symbol_calls import (
     analyze as analyze_symbol_calls,
 )
@@ -29,14 +41,17 @@ from atlas.symbol_calls import (
 )
 
 from . import __version__
-from .architecture import build_graph, filter_graph
-from .architecture.render import (
-    render_html as render_diagram_html,
+from .api_catalog import (
+    build_api_catalog,
 )
-from .architecture.render import (
-    render_mermaid,
-    render_svg,
+from .api_catalog import (
+    render_html as render_api_catalog_html,
 )
+from .api_catalog import (
+    render_terminal as render_api_catalog_terminal,
+)
+from .database_map_render import render_html as render_database_map_html
+from .database_map_render import render_mermaid as render_database_map_mermaid
 from .history import GitHistory
 from .indexer import index_project, scan
 from .review_risk import analyze
@@ -49,85 +64,67 @@ from .review_risk.render import (
 )
 
 
+class _ChineseArgumentParser(argparse.ArgumentParser):
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        kwargs["add_help"] = False
+        super().__init__(*args, **kwargs)
+        self.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+
+
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _ChineseArgumentParser(
         prog="codebase-atlas",
-        description="Browse a local codebase without uploading it.",
+        description="在本机扫描代码项目并浏览索引，不上传源码。",
     )
     parser.add_argument(
-        "--version", action="version", version=f"codebase-atlas {__version__}"
+        "--version",
+        action="version",
+        version=f"codebase-atlas {__version__}",
+        help="显示版本号并退出",
     )
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(
+        dest="command", required=True, parser_class=_ChineseArgumentParser
+    )
 
-    scan_command = commands.add_parser(
-        "scan", help="index a source project into a local Atlas directory"
-    )
-    scan_command.add_argument("project", type=Path, help="project directory to index")
+    scan_command = commands.add_parser("scan", help="为项目生成本地 Atlas 索引")
+    scan_command.add_argument("project", type=Path, help="要索引的项目目录")
     scan_command.add_argument(
         "--out",
         type=Path,
         default=Path(".atlas"),
-        help="output directory (default: .atlas)",
+        help="索引输出目录（默认：.atlas）",
     )
-
-    diagram_command = commands.add_parser("diagram", help="导出索引中的模块依赖图")
-    diagram_command.add_argument("atlas", type=Path, help="scan 生成的 Atlas 目录")
-    diagram_command.add_argument(
-        "--package", action="append", help="仅显示此包及其子包，可重复指定"
-    )
-    diagram_command.add_argument(
-        "--format",
-        choices=("html", "svg", "mermaid", "mmd"),
-        default="html",
-        help="导出格式（默认：html）",
-    )
-    diagram_command.add_argument("--out", type=Path, help="报告输出路径")
-
-    history_command = commands.add_parser("history", help="查看符号、文件和提交历史")
-    history_actions = history_command.add_subparsers(
-        dest="history_action", required=True
-    )
-    for action, help_text, positional in (
-        ("file", "查看文件提交记录", "path"),
-        ("symbol", "查看符号提交记录", "query"),
-        ("commit", "查看提交及其差异", "revision"),
-        ("blame", "查看源码行归属", "path"),
-    ):
-        item = history_actions.add_parser(action, help=help_text)
-        item.add_argument(positional, help=help_text)
-        item.add_argument("--repo", type=Path, required=True, help="Git 仓库目录")
-        item.add_argument("--json", action="store_true", help="输出 JSON")
-        if action == "symbol":
-            item.add_argument("--atlas", type=Path, help="可选的已生成 Atlas 索引目录")
-        if action in {"file", "symbol"}:
-            item.add_argument("--limit", type=int, default=20, help="提交记录数量")
-        if action == "blame":
-            item.add_argument("--line", type=int, required=True, help="起始行号")
-            item.add_argument("--end", type=int, help="结束行号")
 
     routes_command = commands.add_parser(
-        "routes", help="list statically discovered HTTP routes"
+        "routes", help="扫描 FastAPI 路由并生成可点击的接口地图"
     )
-    routes_command.add_argument(
-        "project", type=Path, help="project directory to inspect"
-    )
+    routes_command.add_argument("project", type=Path, help="要扫描的 Python 项目目录")
     routes_command.add_argument(
         "--format",
-        choices=("table", "json", "markdown"),
+        choices=("table", "json", "markdown", "html"),
         default="table",
-        help="output format (default: table)",
+        help="输出格式（默认：table）",
     )
     routes_format = routes_command.add_mutually_exclusive_group()
     routes_format.add_argument(
-        "--json", dest="format", action="store_const", const="json", help="print JSON"
+        "--json",
+        dest="legacy_json",
+        action="store_true",
+        help="按兼容格式输出路由列表 JSON",
     )
     routes_format.add_argument(
         "--markdown",
         dest="format",
         action="store_const",
         const="markdown",
-        help="print a Markdown table",
+        help="输出 Markdown 表格",
     )
+    routes_command.add_argument("--out", type=Path, help="HTML 报告输出路径")
+    routes_command.add_argument("--html", type=Path, help="同时生成离线 HTML 接口地图")
+    routes_command.add_argument("--path", help="仅显示路径包含此文本的接口")
+    routes_command.add_argument("--method", help="仅显示指定方法，例如 GET")
+    routes_command.add_argument("--tag", help="仅显示含有指定标签的接口")
+    routes_command.add_argument("--group", help="仅显示指定路由器分组的接口")
     routes_command.set_defaults(format="table")
 
     env_guide_command = commands.add_parser(
@@ -144,80 +141,68 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     catalog_command = commands.add_parser(
-        "api-catalog", help="generate a FastAPI endpoint catalog and curl examples"
+        "api-catalog", help="生成 FastAPI 接口清单和 curl 请求示例"
     )
     catalog_command.add_argument(
-        "--root", type=Path, required=True, help="FastAPI project root"
+        "--root", type=Path, required=True, help="FastAPI 项目目录"
     )
     catalog_command.add_argument(
-        "--base-url", required=True, help="service URL, such as http://127.0.0.1:8000"
+        "--base-url", required=True, help="服务地址，例如 http://127.0.0.1:8000"
     )
     catalog_command.add_argument(
-        "--html", type=Path, help="HTML report path (default: <root>/api-catalog.html)"
+        "--html", type=Path, help="HTML 报告路径（默认：项目目录/api-catalog.html）"
     )
 
     database_map_command = commands.add_parser(
-        "database-map", help="map statically declared database models and relationships"
+        "database-map", help="扫描静态声明的数据库模型和关系"
     )
-    database_map_command.add_argument(
-        "project", type=Path, help="project directory to inspect"
-    )
+    database_map_command.add_argument("project", type=Path, help="要扫描的项目目录")
     database_map_command.add_argument(
         "--format",
         choices=("json", "mermaid", "html"),
         default="json",
-        help="output format (default: json)",
+        help="输出格式（默认：json）",
     )
     database_map_command.add_argument(
-        "--out", type=Path, help="write the export to this file instead of stdout"
+        "--out", type=Path, help="将结果写入文件（默认输出到终端）"
     )
 
-    diagram_command = commands.add_parser(
-        "diagram", help="export a module dependency diagram from an Atlas index"
-    )
-    diagram_command.add_argument("atlas", type=Path, help="directory produced by scan")
+    diagram_command = commands.add_parser("diagram", help="从 Atlas 索引导出模块依赖图")
+    diagram_command.add_argument("atlas", type=Path, help="scan 命令生成的 Atlas 目录")
     diagram_command.add_argument(
-        "--package", action="append", help="include this package and its descendants"
+        "--package", action="append", help="包含此包及其子包，可重复指定"
     )
     diagram_command.add_argument(
         "--format",
         choices=("mermaid", "svg", "html"),
         default="html",
-        help="export format (default: html)",
+        help="导出格式（默认：html）",
     )
-    diagram_command.add_argument("--out", type=Path, help="write export to this file")
+    diagram_command.add_argument("--out", type=Path, help="将图表写入指定文件")
 
     history_command = commands.add_parser(
-        "history", help="inspect Git history for indexed source"
+        "history", help="查看文件、符号和提交的 Git 历史"
     )
     history_commands = history_command.add_subparsers(
         dest="history_command", required=True
     )
-    file_history = history_commands.add_parser(
-        "file", help="show commits affecting a file"
-    )
+    file_history = history_commands.add_parser("file", help="查看影响文件的提交")
     file_history.add_argument("path")
     file_history.add_argument("--repo", type=Path, required=True)
     file_history.add_argument("--start", type=int)
     file_history.add_argument("--end", type=int)
     file_history.add_argument("--limit", type=int, default=20)
     file_history.add_argument("--json", action="store_true")
-    symbol_history = history_commands.add_parser(
-        "symbol", help="show commits affecting a symbol"
-    )
+    symbol_history = history_commands.add_parser("symbol", help="查看影响符号的提交")
     symbol_history.add_argument("symbol")
     symbol_history.add_argument("--repo", type=Path, required=True)
     symbol_history.add_argument("--limit", type=int, default=20)
     symbol_history.add_argument("--json", action="store_true")
-    commit_history = history_commands.add_parser(
-        "commit", help="show a commit and its changed files"
-    )
+    commit_history = history_commands.add_parser("commit", help="查看提交及其变更文件")
     commit_history.add_argument("revision")
     commit_history.add_argument("--repo", type=Path, required=True)
     commit_history.add_argument("--json", action="store_true")
-    blame_history = history_commands.add_parser(
-        "blame", help="show line ownership for a file"
-    )
+    blame_history = history_commands.add_parser("blame", help="查看文件中源码行的归属")
     blame_history.add_argument("path")
     blame_history.add_argument("--repo", type=Path, required=True)
     blame_history.add_argument("--line", type=int, required=True)
@@ -225,89 +210,75 @@ def _parser() -> argparse.ArgumentParser:
     blame_history.add_argument("--json", action="store_true")
 
     review_command = commands.add_parser(
-        "review", help="rank changed symbols by downstream review risk"
+        "review", help="按下游影响评估变更符号的审查风险"
     )
     review_command.add_argument(
-        "--repo", type=Path, required=True, help="git repository to compare"
+        "--repo", type=Path, required=True, help="要比较的 Git 仓库目录"
     )
-    review_command.add_argument("--base", required=True, help="base git revision")
-    review_command.add_argument("--head", required=True, help="head git revision")
-    review_command.add_argument(
-        "--html", type=Path, help="write a clickable HTML risk report"
-    )
-    review_command.add_argument(
-        "--markdown", type=Path, help="write a Markdown reviewer checklist"
-    )
+    review_command.add_argument("--base", required=True, help="基准版本")
+    review_command.add_argument("--head", required=True, help="目标版本")
+    review_command.add_argument("--html", type=Path, help="生成可点击的 HTML 风险报告")
+    review_command.add_argument("--markdown", type=Path, help="生成 Markdown 审查清单")
 
     impact_command = commands.add_parser(
-        "impact", help="show callers, importers, tests, and routes affected by a symbol"
+        "impact", help="查看符号的调用者、导入者、相关测试和受影响路由"
     )
     impact_command.add_argument(
         "target",
-        help="symbol name (with --root), or project directory for the legacy --symbol form",
+        help="符号名称（配合 --root 使用），或旧格式中的项目目录",
     )
-    impact_command.add_argument(
-        "--root", type=Path, help="repository to index for the selected symbol"
-    )
+    impact_command.add_argument("--root", type=Path, help="包含目标符号的仓库目录")
     impact_command.add_argument(
         "--symbol",
-        help="symbol name, qualified name, ID, or route path (legacy project-first form)",
+        help="符号名、限定名、ID 或路由路径（旧格式项目优先命令）",
     )
     impact_command.add_argument(
         "--depth",
         type=int,
         default=1,
-        help="maximum dependency depth to traverse (default: 1)",
+        help="依赖追踪的最大深度（默认：1）",
     )
     impact_command.add_argument(
         "--direction",
         choices=("incoming", "outgoing", "both"),
         default="both",
-        help="traverse callers, callees, or both",
+        help="追踪调用者、被调用函数或两者",
     )
-    impact_command.add_argument(
-        "--package", help="limit related symbols to this package or module prefix"
-    )
-    impact_command.add_argument(
-        "--file-type", help="limit results by file extension, such as py"
-    )
+    impact_command.add_argument("--package", help="按包或模块前缀筛选关联符号")
+    impact_command.add_argument("--file-type", help="按文件扩展名筛选，例如 py")
     impact_command.add_argument(
         "--kind",
-        help="limit related symbols by kind: class, function, config, or route",
+        help="按类型筛选关联符号：class、function、config 或 route",
     )
     impact_command.add_argument(
         "--changed",
         choices=("changed", "unchanged"),
-        help="limit results by working-tree status against the indexed Git revision",
+        help="按工作区相对于索引 Git 版本的变化状态筛选",
     )
     impact_command.add_argument(
         "--scope",
         choices=("all", "production", "tests"),
         default="all",
-        help="show all affected code, production code, or tests (default: all)",
+        help="显示所有受影响代码、生产代码或测试（默认：all）",
     )
     impact_command.add_argument(
         "--format",
         choices=("terminal", "text", "markdown", "json", "html"),
-        help="report format (defaults to terminal for --root, Markdown for legacy use)",
+        help="报告格式（--root 默认输出终端，旧格式默认输出 Markdown）",
     )
     impact_format = impact_command.add_mutually_exclusive_group()
     impact_format.add_argument(
-        "--json", dest="format", action="store_const", const="json", help="print JSON"
+        "--json", dest="format", action="store_const", const="json", help="输出 JSON"
     )
     impact_format.add_argument(
         "--markdown",
         dest="format",
         action="store_const",
         const="markdown",
-        help="print Markdown",
+        help="输出 Markdown",
     )
-    impact_command.add_argument(
-        "--output", type=Path, help="write the selected report format to a file"
-    )
-    impact_command.add_argument(
-        "--html", type=Path, help="write a clickable HTML impact report"
-    )
+    impact_command.add_argument("--output", type=Path, help="将报告写入文件")
+    impact_command.add_argument("--html", type=Path, help="生成可点击的 HTML 影响报告")
 
     duplicates_command = commands.add_parser(
         "duplicates", help="查找 Python 项目中的重复代码片段"
@@ -354,17 +325,13 @@ def _parser() -> argparse.ArgumentParser:
         "--out", type=Path, help="报告保存路径；HTML 格式建议指定此参数"
     )
 
-    serve_command = commands.add_parser(
-        "serve", help="serve a generated Atlas directory in your browser"
+    serve_command = commands.add_parser("serve", help="在浏览器中查看生成的 Atlas 索引")
+    serve_command.add_argument("atlas", type=Path, help="由 scan 命令生成的目录")
+    serve_command.add_argument(
+        "--host", default="127.0.0.1", help="监听地址（默认：127.0.0.1）"
     )
     serve_command.add_argument(
-        "atlas", type=Path, help="directory produced by `codebase-atlas scan`"
-    )
-    serve_command.add_argument(
-        "--host", default="127.0.0.1", help="bind address (default: 127.0.0.1)"
-    )
-    serve_command.add_argument(
-        "--port", type=int, default=8000, help="port (default: 8000)"
+        "--port", type=int, default=8000, help="监听端口（默认：8000）"
     )
     return parser
 
@@ -486,181 +453,6 @@ def _serve(atlas: Path, host: str, port: int) -> None:
         server.server_close()
 
 
-def _route_path(route: dict[str, object]) -> str:
-    if route["resolved"]:
-        return str(route["path"])
-    expression = route["path_expression"] or "dynamic path expression"
-    return f"UNRESOLVED ({expression})"
-
-
-def _route_rows(routes: list[dict[str, object]]) -> list[list[str]]:
-    rows = []
-    for route in routes:
-        methods = ", ".join(str(method) for method in route["methods"])
-        prefix_chain = (
-            f"prefix chain {' + '.join(str(prefix) for prefix in route['prefixes'])}"
-            if route["prefixes"]
-            else "—"
-        )
-        rows.append(
-            [
-                methods,
-                _route_path(route),
-                str(route["framework"]),
-                str(route["handler_name"]),
-                f"{route['source_path']}:{route['lineno']}",
-                prefix_chain,
-            ]
-        )
-    return rows
-
-
-def _print_routes(routes: list[dict[str, object]]) -> None:
-    if not routes:
-        print("No statically discoverable FastAPI or Flask routes found.")
-        return
-    headers = ["Methods", "Path", "Framework", "Handler", "Source", "Prefixes"]
-    rows = _route_rows(routes)
-    widths = [
-        max(len(header), *(len(row[index]) for row in rows))
-        for index, header in enumerate(headers)
-    ]
-
-    def format_row(row: list[str]) -> str:
-        return " | ".join(value.ljust(widths[index]) for index, value in enumerate(row))
-
-    print(format_row(headers))
-    print("-+-".join("-" * width for width in widths))
-    for row in rows:
-        print(format_row(row))
-
-
-def _print_routes_markdown(routes: list[dict[str, object]]) -> None:
-    if not routes:
-        print("No statically discoverable FastAPI or Flask routes found.")
-        return
-    headers = ["Methods", "Path", "Framework", "Handler", "Source", "Prefixes"]
-    print("| " + " | ".join(headers) + " |")
-    print("| " + " | ".join("---" for _ in headers) + " |")
-    for row in _route_rows(routes):
-        cells = [value.replace("|", "\\|").replace("\n", " ") for value in row]
-        print("| " + " | ".join(cells) + " |")
-
-
-def _history_report(args: argparse.Namespace) -> dict[str, object]:
-    history = GitHistory(args.repo)
-    if args.history_action == "file":
-        return history.file_history(args.path, limit=args.limit)
-    if args.history_action == "commit":
-        return history.commit(args.revision)
-    if args.history_action == "blame":
-        return history.blame(args.path, args.line, args.end)
-
-    if args.atlas:
-        index = json.loads((args.atlas / "index.json").read_text(encoding="utf-8"))
-    else:
-        index = index_project(args.repo)
-    query = args.query
-    matches = [
-        symbol
-        for symbol in index["symbols"]
-        if query
-        in {
-            symbol["id"],
-            symbol["name"],
-            symbol["qualname"],
-            f"{symbol['module']}.{symbol['qualname']}",
-        }
-        or query.casefold()
-        in {
-            value.casefold()
-            for value in (
-                symbol["id"],
-                symbol["name"],
-                symbol["qualname"],
-                f"{symbol['module']}.{symbol['qualname']}",
-            )
-        }
-    ]
-    if not matches:
-        raise ValueError(f"未找到符号：{query}")
-    if len(matches) > 1:
-        choices = "、".join(
-            f"{symbol['qualname']}（{symbol['path']}:{symbol['lineno']}）"
-            for symbol in matches[:8]
-        )
-        raise ValueError(f"符号名 {query!r} 有歧义，请使用限定名：{choices}")
-    symbol = matches[0]
-    report = history.file_history(
-        symbol["path"],
-        start=symbol.get("start_lineno", symbol["lineno"]),
-        end=symbol["end_lineno"],
-        limit=args.limit,
-    )
-    report["symbol"] = {
-        "id": symbol["id"],
-        "name": symbol["name"],
-        "qualname": symbol["qualname"],
-        "module": symbol["module"],
-        "path": symbol["path"],
-        "lineno": symbol["lineno"],
-    }
-    return report
-
-
-def _print_history(report: dict[str, object]) -> None:
-    if not report.get("available"):
-        print(f"历史不可用：{report.get('reason', '未知原因')}")
-        return
-    symbol = report.get("symbol")
-    if isinstance(symbol, dict):
-        print(f"符号：{symbol['qualname']}（{symbol['path']}:{symbol['lineno']}）")
-    commit = report.get("commit")
-    if isinstance(commit, dict):
-        print(f"提交：{commit['subject']}（{commit['hash']}）")
-        for item in commit.get("files", []):
-            print(f"\n{item['path']} +{item['additions']} -{item['deletions']}")
-            if item.get("patch"):
-                print(item["patch"], end="")
-        return
-    commits = report.get("commits")
-    if isinstance(commits, list):
-        for item in commits:
-            paths = ", ".join(item.get("files", []))
-            print(f"{item['short_hash']} {item['subject']} — {paths}")
-        if not commits:
-            print("未找到提交记录。")
-        return
-    blame = report.get("blame")
-    if isinstance(blame, list):
-        for item in blame:
-            print(
-                f"{item['line']:>5} {item['short_hash']} {item['author']}  {item['text']}"
-            )
-
-
-def _write_diagram(args: argparse.Namespace) -> None:
-    directory = args.atlas.expanduser().resolve()
-    if not directory.is_dir():
-        raise ValueError(f"Atlas 目录不存在：{directory}")
-    index = json.loads((directory / "index.json").read_text(encoding="utf-8"))
-    graph = index.get("architecture") or build_graph(index)
-    graph = filter_graph(graph, args.package)
-    renders = {
-        "html": ("html", lambda: render_diagram_html(graph)),
-        "svg": ("svg", lambda: render_svg(graph)),
-        "mermaid": ("mmd", lambda: render_mermaid(graph)),
-        "mmd": ("mmd", lambda: render_mermaid(graph)),
-    }
-    extension, render = renders[args.format]
-    output = (
-        args.out.expanduser() if args.out else directory / f"architecture.{extension}"
-    )
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(render(), encoding="utf-8")
-    print(f"已写入图表：{output}")
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
@@ -671,24 +463,87 @@ def main(argv: list[str] | None = None) -> int:
                 f"Indexed {len(data['modules'])} modules and {len(data['symbols'])} symbols into {args.out}"
             )
             return 0
-        if args.command == "diagram":
-            _write_diagram(args)
-            return 0
-        if args.command == "history":
-            report = _history_report(args)
-            if args.json:
-                print(json.dumps(report, ensure_ascii=False, indent=2))
-            else:
-                _print_history(report)
-            return 0
         if args.command == "routes":
-            routes = index_project(args.project)["routes"]
-            if args.format == "json":
-                print(json.dumps(routes, indent=2))
+            report = scan_routes(args.project)
+            if not report["routes"] and not report["pending"]:
+                # Keep the existing Flask route list available without expanding the
+                # FastAPI route-map parser to another framework.
+                legacy_routes = index_project(args.project)["routes"]
+                if legacy_routes:
+                    report["routes"] = [
+                        {
+                            **route,
+                            "tags": [],
+                            "group": route["module"],
+                        }
+                        for route in legacy_routes
+                    ]
+                    report["pending"] = [
+                        {
+                            "kind": "动态路径",
+                            "reason": "路由路径无法静态解析，请人工确认。",
+                            "expression": route.get("path_expression"),
+                            "source_path": route["source_path"],
+                            "lineno": route["lineno"],
+                            "handler_name": route["handler_name"],
+                        }
+                        for route in legacy_routes
+                        if not route["resolved"]
+                    ]
+            routes = report["routes"]
+            if args.path:
+                routes = [
+                    route
+                    for route in routes
+                    if args.path.casefold() in str(route.get("path") or "").casefold()
+                ]
+            if args.method:
+                method = args.method.upper()
+                routes = [
+                    route for route in routes if method in route.get("methods", [])
+                ]
+            if args.tag:
+                routes = [
+                    route for route in routes if args.tag in route.get("tags", [])
+                ]
+            if args.group:
+                routes = [
+                    route
+                    for route in routes
+                    if args.group.casefold() in str(route.get("group", "")).casefold()
+                ]
+            report["routes"] = routes
+
+            html_output = args.html
+            if args.format == "html" or args.out:
+                html_output = args.out or html_output or args.project / "routes.html"
+            if html_output is not None:
+                output = html_output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(render_route_map_html(report), encoding="utf-8")
+
+            if args.legacy_json:
+                print(json.dumps(routes, ensure_ascii=False, indent=2))
+            elif args.format == "json":
+                print(
+                    json.dumps(
+                        {
+                            key: value
+                            for key, value in report.items()
+                            if key != "sources"
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                )
             elif args.format == "markdown":
-                _print_routes_markdown(routes)
+                print(render_route_map_markdown(report), end="")
+            elif args.format == "html":
+                print(f"已生成离线接口地图：{html_output}")
             else:
-                _print_routes(routes)
+                print(render_route_map_terminal(report), end="")
+                if html_output:
+                    print(f"\n已生成离线接口地图：{html_output}")
             return 0
         if args.command == "env-guide":
             report = analyze_env_guide(args.project)
@@ -959,10 +814,12 @@ def main(argv: list[str] | None = None) -> int:
 
 def endpoint_main(argv: list[str] | None = None) -> int:
     """Run the focused endpoint list and source inspection command."""
-    parser = argparse.ArgumentParser(
+    parser = _ChineseArgumentParser(
         prog="atlas-endpoints", description="查看项目中的 HTTP 路由和处理函数。"
     )
-    commands = parser.add_subparsers(dest="action", required=True)
+    commands = parser.add_subparsers(
+        dest="action", required=True, parser_class=_ChineseArgumentParser
+    )
     list_command = commands.add_parser("list", help="列出发现的 HTTP 路由")
     list_command.add_argument("project", type=Path, help="Python 项目目录")
     list_command.add_argument(

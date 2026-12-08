@@ -117,10 +117,10 @@ class RouteIndexTest(unittest.TestCase):
                 self.assertEqual(main(["routes", str(project)]), 0)
             self.assertIn("GET", terminal_output.getvalue())
             self.assertIn("/v1/health", terminal_output.getvalue())
-            self.assertIn("prefix chain /v1", terminal_output.getvalue())
+            self.assertIn("分组：app", terminal_output.getvalue())
             self.assertIn("app.py:", terminal_output.getvalue())
             self.assertIn(
-                "UNRESOLVED ('/v1' + make_health_path())", terminal_output.getvalue()
+                "待确认（'/v1' + make_health_path()）", terminal_output.getvalue()
             )
 
             json_output = io.StringIO()
@@ -136,11 +136,11 @@ class RouteIndexTest(unittest.TestCase):
                     main(["routes", str(project), "--format", "markdown"]), 0
                 )
             self.assertIn(
-                "| Methods | Path | Framework | Handler | Source |",
+                "| 方法 | 完整路径 | 处理函数 | 源码位置 | 分组 | 标签 |",
                 markdown_output.getvalue(),
             )
             self.assertIn(
-                "| GET | /v1/health | flask | health | app.py:5 |",
+                "| GET | /v1/health | health | app.py:5 | app | — |",
                 markdown_output.getvalue(),
             )
 

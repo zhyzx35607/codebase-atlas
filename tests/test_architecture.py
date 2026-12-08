@@ -100,3 +100,22 @@ def test_mermaid_export_preserves_clusters_and_dependency_direction() -> None:
     assert '<g class="diagram-node"' in svg
     assert '<a class="diagram-node"' not in svg
     assert render_mermaid(filter_graph(graph, ["missing"])).count("-->") == 0
+
+
+def test_directory_and_language_filters_intersect() -> None:
+    root = Path(__file__).parents[1] / "examples" / "architecture_demo"
+    graph = build_graph(index_project(root))
+    selected = filter_graph(
+        graph, directories=["atlas_shop/domain"], languages=["python"]
+    )
+    assert {node["path"] for node in selected["nodes"]} == {
+        "atlas_shop/domain/__init__.py",
+        "atlas_shop/domain/orders.py",
+    }
+    visible = {node["id"] for node in selected["nodes"]}
+    assert all(
+        edge["source"] in visible and edge["target"] in visible
+        for edge in selected["edges"]
+    )
+    assert filter_graph(graph, directories=["atlas_shop/do"])["nodes"] == []
+    assert filter_graph(graph, languages=["rust"])["nodes"] == []

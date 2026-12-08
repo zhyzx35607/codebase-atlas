@@ -30,8 +30,7 @@ def filter_graph(
         if (
             not packages
             or any(
-                node["package"] == package
-                or node["package"].startswith(package + ".")
+                node["package"] == package or node["package"].startswith(package + ".")
                 for package in packages
             )
         )
@@ -163,6 +162,4 @@ def build_graph(
         node["incoming_count"] = incoming
         node["outgoing_count"] = outgoing
         node["relationship_count"] = incoming + outgoing
-    return filter_graph(
-        graph, packages, directories=directories, languages=languages
-    )
+    return filter_graph(graph, packages, directories=directories, languages=languages)

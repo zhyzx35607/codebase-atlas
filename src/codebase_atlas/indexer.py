@@ -1495,9 +1495,12 @@ def scan(root: str | Path, out: str | Path) -> dict[str, Any]:
         ("svg", render_svg),
         ("mmd", render_mermaid),
     ):
-        (output / f"architecture.{extension}").write_text(
-            render(data["architecture"]), encoding="utf-8"
+        contents = (
+            render_html(data["architecture"], source_root=data["source_root"])
+            if extension == "html"
+            else render(data["architecture"])
         )
+        (output / f"architecture.{extension}").write_text(contents, encoding="utf-8")
     for extension, contents in (
         ("html", render_database_map_html(data["database_map"], data["source_root"])),
         ("mmd", render_database_map_mermaid(data["database_map"])),

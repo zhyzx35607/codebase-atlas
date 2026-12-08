@@ -1,28 +1,61 @@
 (() => {
   const graph = JSON.parse(document.getElementById('diagram-data').textContent);
   const byId = (id) => document.getElementById(id);
+  graph.nodes = graph.nodes.map((node) => ({
+    ...node,
+    directory: node.directory || node.path.replace(/\\/g, '/').split('/').slice(0, -1).join('/') || '.',
+    language: node.language || (node.path.endsWith('.rs') ? 'rust' : 'python'),
+  }));
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
   const svg = byId('diagram').querySelector('svg');
-  const filter = byId('package-filter');
+  const packageFilter = byId('package-filter');
+  const directoryFilter = byId('directory-filter');
+  const languageFilter = byId('language-filter');
+  const filters = [packageFilter, directoryFilter, languageFilter];
   let selected = null;
-  const matches = (item) => !filter.value || item.package === filter.value || item.package.startsWith(filter.value + '.');
+  const matches = (item) =>
+    (!packageFilter.value || item.package === packageFilter.value || item.package.startsWith(packageFilter.value + '.')) &&
+    (!directoryFilter.value || item.directory === directoryFilter.value || item.directory.startsWith(directoryFilter.value + '/')) &&
+    (!languageFilter.value || item.language === languageFilter.value);
   const visibleNodes = () => graph.nodes.filter(matches);
   const visibleEdges = () => {
     const ids = new Set(visibleNodes().map((node) => node.id));
     return graph.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
   };
 
-  for (const cluster of graph.clusters) {
-    const option = document.createElement('option');
-    option.value = cluster.id;
-    option.textContent = cluster.name;
-    filter.append(option);
+  const directories = new Set();
+  graph.nodes.forEach((node) => {
+    const parts = node.directory.split('/');
+    parts.forEach((_, index) => directories.add(parts.slice(0, index + 1).join('/')));
+  });
+  for (const [filter, values] of [
+    [packageFilter, graph.clusters.map((cluster) => cluster.id)],
+    [directoryFilter, [...directories].sort()],
+    [languageFilter, [...new Set(graph.nodes.map((node) => node.language))].sort()],
+  ]) {
+    for (const value of values) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = value;
+      filter.append(option);
+    }
+  }
+
+  function sourceHref(node, symbol) {
+    const item = symbol || node;
+    const root = String(graph.source_root || '.').replace(/\\/g, '/').replace(/\/+$/, '');
+    const path = (root + '/' + (item.path || node.path).replace(/\\/g, '/'))
+      .split('/').map(encodeURIComponent).join('/');
+    return path + '#L' + (item.lineno || 1);
   }
 
   function showSource(node, symbol) {
     const item = symbol || node;
     byId('source-title').textContent = symbol ? symbol.qualname || symbol.name : node.name;
     byId('source-location').textContent = (item.path || node.path) + ':' + (item.lineno || 1) + ' · ' + node.id;
+    const link = byId('source-link');
+    link.href = sourceHref(node, symbol);
+    link.hidden = false;
     const code = byId('source-code');
     code.replaceChildren();
     const source = item.source || '# No source excerpt is stored for this module.';
@@ -86,7 +119,7 @@
         button.textContent = item;
         button.addEventListener('click', () => {
           if (!matches(nodes.get(item))) {
-            filter.value = '';
+            filters.forEach((filter) => { filter.value = ''; });
             applyFilter();
           }
           selectNode(item);
@@ -123,6 +156,8 @@
       selected = null;
       byId('source-title').textContent = 'Select a module';
       byId('source-location').textContent = 'Choose a visible node to inspect its source.';
+      byId('source-link').hidden = true;
+      byId('source-link').removeAttribute('href');
       byId('source-code').replaceChildren();
       byId('symbol-list').replaceChildren();
       byId('dependencies').replaceChildren();
@@ -138,7 +173,7 @@
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectNode(node.dataset.node); }
     });
   });
-  filter.addEventListener('change', applyFilter);
+  filters.forEach((filter) => filter.addEventListener('change', applyFilter));
 
   function download(contents, type, filename) {
     const url = URL.createObjectURL(new Blob([contents], { type }));
@@ -164,8 +199,7 @@
     visibleEdges().forEach((edge) => lines.push('  ' + ids.get(edge.source) + ' --> ' + ids.get(edge.target)));
     visible.forEach((node) => {
       const symbol = node.symbols?.[0] || node;
-      const path = (symbol.path || node.path).split('/').map(encodeURIComponent).join('/');
-      lines.push('  click ' + ids.get(node.id) + ' "' + path + '#L' + (symbol.lineno || 1) + '" "Open source"');
+      lines.push('  click ' + ids.get(node.id) + ' "' + sourceHref(node, symbol) + '" "Open source"');
     });
     download(lines.join('\n') + '\n', 'text/plain', 'architecture.mmd');
   });
@@ -176,8 +210,12 @@
     copy.querySelectorAll('[data-node]').forEach((element) => {
       const node = nodes.get(element.dataset.node);
       const symbol = node.symbols?.[0] || node;
-      const path = (symbol.path || node.path).split('/').map(encodeURIComponent).join('/');
-      element.setAttribute('href', path + '#L' + (symbol.lineno || 1));
+      const link = document.createElementNS('http://www.w3.org/2000/svg', 'a');
+      link.setAttribute('href', sourceHref(node, symbol));
+      element.replaceWith(link);
+      element.removeAttribute('role');
+      element.removeAttribute('aria-pressed');
+      link.append(element);
     });
     download(new XMLSerializer().serializeToString(copy), 'image/svg+xml', 'architecture.svg');
   });

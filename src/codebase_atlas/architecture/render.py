@@ -103,14 +103,18 @@ def render_svg(graph: dict) -> str:
         name = node["name"]
         label = name if len(name) < 33 else name[:30] + "…"
         path, line = _source_location(node)
+        location = f"{path}:{line}"
+        short_location = location if len(location) < 36 else "…" + location[-33:]
         parts.append(
             f'<g class="diagram-node" data-node="{esc(node["id"], quote=True)}" '
             f'data-package="{esc(node["package"], quote=True)}" '
             f'aria-label="Open source for {esc(name, quote=True)}" transform="translate({x},{top})">'
             f"<title>{esc(name)} · {esc(path)}:{line}</title>"
             '<rect width="252" height="64" rx="8"/>'
-            f'<text x="14" y="26">{esc(label)}</text>'
-            f'<text class="node-meta" x="14" y="47">{len(node.get("symbols", []))} symbols</text></g>'
+            f'<text x="14" y="19">{esc(label)}</text>'
+            f'<text class="node-meta" x="14" y="36">{esc(short_location)}</text>'
+            f'<text class="node-meta" x="14" y="53">{len(node.get("symbols", []))} symbols'
+            f" · {node.get('relationship_count', 0)} relationships</text></g>"
         )
     if not graph["nodes"]:
         parts.append(
@@ -119,11 +123,11 @@ def render_svg(graph: dict) -> str:
     return "\n".join([*parts, "</svg>"]) + "\n"
 
 
-def render_html(graph: dict) -> str:
+def render_html(graph: dict, source_root: str = ".") -> str:
     """Create an offline diagram with embedded source and no network dependencies."""
     assets = Path(__file__).parent
     data = (
-        json.dumps(graph, ensure_ascii=True)
+        json.dumps({**graph, "source_root": source_root}, ensure_ascii=True)
         .replace("<", "\\u003c")
         .replace(">", "\\u003e")
         .replace("&", "\\u0026")
@@ -140,11 +144,13 @@ def render_html(graph: dict) -> str:
 <p>Follow module dependencies, then open the source behind each node.</p></div><div class="exports">
 <button type="button" id="export-mermaid">Export Mermaid</button><button type="button" id="export-svg">Export SVG</button></div></div>
 <div class="toolbar"><label for="package-filter">Package <select id="package-filter"><option value="">All packages</option></select></label>
+<label for="directory-filter">Directory <select id="directory-filter"><option value="">All directories</option></select></label>
+<label for="language-filter">Language <select id="language-filter"><option value="">All languages</option></select></label>
 <span id="diagram-summary" aria-live="polite"></span><span class="legend"><i></i> Selected <i class="incoming"></i> Imported by <i class="outgoing"></i> Depends on</span></div>
 <div class="workspace"><section class="diagram-panel" aria-label="Architecture diagram"><div id="diagram">{render_svg(graph)}</div>
 <p class="diagram-hint">Arrows point from a module to its dependency. Click a node or press Enter to open source.</p></section>
 <aside id="source-panel" aria-label="Module source"><p class="eyebrow">SOURCE INSPECTOR</p><h2 id="source-title">Select a module</h2>
-<p id="source-location">Choose a node to inspect its symbols and dependencies.</p><div id="dependencies"></div><nav id="symbol-list" aria-label="Module symbols"></nav>
+<p id="source-location">Choose a node to inspect its symbols and dependencies.</p><a id="source-link" hidden target="_blank" rel="noopener">Open source file</a><div id="dependencies"></div><nav id="symbol-list" aria-label="Module symbols"></nav>
 <pre id="source-code" tabindex="0"></pre></aside></div></main>
 <script id="diagram-data" type="application/json">{data}</script><script>{script}</script></body></html>
 """

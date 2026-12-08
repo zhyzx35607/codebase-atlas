@@ -74,7 +74,21 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
     def __init__(self, *args: object, **kwargs: object) -> None:
         kwargs["add_help"] = False
         super().__init__(*args, **kwargs)
+        self._positionals.title = "位置参数"
+        self._optionals.title = "选项"
         self.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+
+    def format_help(self) -> str:
+        return (
+            super()
+            .format_help()
+            .replace("usage: ", "用法：", 1)
+            .replace("位置参数:", "位置参数：")
+            .replace("选项:", "选项：")
+        )
+
+    def format_usage(self) -> str:
+        return super().format_usage().replace("usage: ", "用法：", 1)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -205,7 +219,9 @@ def _parser() -> argparse.ArgumentParser:
         "--json", type=Path, help="JSON 输出路径（默认：仓库/.atlas/module-graph.json）"
     )
     graph_command.add_argument(
-        "--html", type=Path, help="离线 HTML 输出路径（默认：仓库/.atlas/module-graph.html）"
+        "--html",
+        type=Path,
+        help="离线 HTML 输出路径（默认：仓库/.atlas/module-graph.html）",
     )
 
     history_command = commands.add_parser(
@@ -661,7 +677,15 @@ def main(argv: list[str] | None = None) -> int:
                 "svg": render_svg,
                 "html": render_html,
             }[args.format]
-            contents = render(graph)
+            if args.format == "html":
+                root = (atlas / index.get("source_root", "..")).resolve()
+                output_directory = (
+                    args.out.expanduser().resolve().parent if args.out else Path.cwd()
+                )
+                source_root = Path(os.path.relpath(root, output_directory)).as_posix()
+                contents = render_html(graph, source_root=source_root)
+            else:
+                contents = render(graph)
             if args.out:
                 output = args.out.expanduser()
                 output.parent.mkdir(parents=True, exist_ok=True)

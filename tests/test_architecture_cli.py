@@ -1,4 +1,7 @@
 import json
+from pathlib import Path
+
+import pytest
 
 from codebase_atlas.cli import main
 
@@ -23,6 +26,8 @@ def test_scan_and_diagram_exports_are_cli_ready(tmp_path):
         (atlas / f"architecture.{suffix}").is_file()
         for suffix in ("html", "svg", "mmd")
     )
+    scanned_html = (atlas / "architecture.html").read_text(encoding="utf-8")
+    assert '"source_root": "../shop"' in scanned_html
 
     for suffix, format_name in (("mmd", "mermaid"), ("svg", "svg"), ("html", "html")):
         output = tmp_path / f"filtered.{suffix}"
@@ -46,5 +51,68 @@ def test_scan_and_diagram_exports_are_cli_ready(tmp_path):
             assert "<script src=" not in rendered and 'href="https://' not in rendered
             assert "lookup" in rendered
             assert "def item():" in rendered
+            assert '"source_root": "shop"' in rendered
         else:
             assert "api" in rendered
+
+
+@pytest.mark.parametrize(
+    ("fixture", "language"),
+    [
+        ("architecture_demo", "python"),
+        ("impact_report/sample_app/rust", "rust"),
+    ],
+)
+def test_graph_exports_real_fixtures(tmp_path, capsys, fixture, language):
+    root = Path(__file__).parents[1] / "examples" / fixture
+    json_output = tmp_path / "graph.json"
+    html_output = tmp_path / "reports" / "graph.html"
+    assert (
+        main(
+            [
+                "graph",
+                "--root",
+                str(root),
+                "--json",
+                str(json_output),
+                "--html",
+                str(html_output),
+            ]
+        )
+        == 0
+    )
+    summary = capsys.readouterr().out
+    assert "模块依赖图：" in summary and "离线 HTML：" in summary
+    graph = json.loads(json_output.read_text(encoding="utf-8"))
+    assert graph["nodes"]
+    assert {node["language"] for node in graph["nodes"]} == {language}
+    assert all((root / node["path"]).is_file() for node in graph["nodes"])
+    rendered = html_output.read_text(encoding="utf-8")
+    embedded = json.loads(
+        rendered.split('<script id="diagram-data" type="application/json">', 1)[
+            1
+        ].split("</script>", 1)[0]
+    )
+    assert (html_output.parent / embedded.pop("source_root")).resolve() == root
+    assert embedded == graph
+    assert all(
+        f'id="{control}"' in rendered
+        for control in (
+            "package-filter",
+            "directory-filter",
+            "language-filter",
+            "source-link",
+        )
+    )
+    assert "<script src=" not in rendered and 'href="https://' not in rendered
+
+
+@pytest.mark.parametrize("arguments", [["--help"], ["graph", "--help"]])
+def test_cli_help_uses_simplified_chinese(arguments, capsys):
+    with pytest.raises(SystemExit) as result:
+        main(arguments)
+    assert result.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "用法：" in help_text and "选项：" in help_text
+    assert "显示此帮助信息并退出" in help_text
+    assert "usage:" not in help_text and "options:" not in help_text

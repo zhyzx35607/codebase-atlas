@@ -102,7 +102,7 @@ def _unresolved_reason(
         return "项目中存在多个同名目标，无法唯一确定"
     if target.startswith(("self.", "cls.")) or "." in target:
         return "方法派发或属性调用无法静态确定"
-    return "调用目标未解析，可能是外部函数或动态绑定"
+    return "动态调用或外部调用，无法静态解析"
 
 
 def analyze(
@@ -265,7 +265,7 @@ def render_text(report: dict[str, Any]) -> str:
     lines.extend(_edge_text(edge, "outgoing") for edge in report["callees"])
     if not report["callees"]:
         lines.append("  未发现可静态解析的被调用函数。")
-    lines.extend(["", "未解析调用（不会计入调用边）："])
+    lines.extend(["", "动态或未解析调用（不会计入调用边）："])
     for item in report["unresolved"]:
         lines.append(
             f"  {item['caller']['qualname']} → {item['target']}（{item['path']}:{item['line']}）：{item['reason']}"
@@ -353,7 +353,7 @@ def render_html(report: dict[str, Any], project_root: str | Path | None = None) 
         parts.append("</section>")
         sections.append("".join(parts))
 
-    unresolved = ["<section><h2>所选函数中的未解析调用</h2>"]
+    unresolved = ["<section><h2>所选函数中的动态或未解析调用</h2>"]
     if report["unresolved"]:
         unresolved.append(
             '<p class="notice">这些调用不构成已确认的项目内调用边；Atlas 不会按同名函数猜测目标。</p>'

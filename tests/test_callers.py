@@ -45,10 +45,15 @@ def test_callers_follows_alias_chain_and_links_call_sites() -> None:
     assert located["symbol"]["module"] == "sample_store.pricing"
 
     dynamic = analyze(PROJECT, symbol="sample_store.callbacks.invoke")
-    assert any(
-        item["target"] == "callback" and item["source"] == "callback(subtotal)"
+    callback = next(
+        item
         for item in dynamic["unresolved"]
+        if item["target"] == "callback" and item["source"] == "callback(subtotal)"
     )
+    assert "动态调用" in callback["reason"]
+    dynamic_document = render_html(dynamic, PROJECT)
+    assert "动态或未解析调用" in dynamic_document
+    assert "动态调用" in dynamic_document
 
 
 def test_local_bindings_do_not_resolve_as_imported_callers(tmp_path: Path) -> None:

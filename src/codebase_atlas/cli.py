@@ -433,7 +433,9 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     callers_command = commands.add_parser(
-        "callers", help="查找 Python 函数的调用者并展开上游调用链"
+        "callers",
+        help="查找 Python 函数的调用者并展开上游调用链",
+        description="按符号或文件位置查找 Python 函数的调用者，并生成可点击回到源码的离线 HTML 报告。",
     )
     callers_command.add_argument("project", type=Path, help="要检查的 Python 项目目录")
     callers_query = callers_command.add_mutually_exclusive_group(required=True)

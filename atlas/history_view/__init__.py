@@ -140,6 +140,7 @@ def _patches_for(
     commits: list[dict[str, Any]],
     git_path: str,
     path_by_commit: dict[str, str] | None = None,
+    line_patches: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     results = []
     tracked_path = git_path
@@ -153,15 +154,19 @@ def _patches_for(
                 if rename.get("to") == tracked_path:
                     previous_repo_path = str(rename["from"])
                     break
-            diff_result = (
-                history.file_patch(
+            if patch_path is None:
+                diff_result = {"available": False}
+            elif line_patches is not None:
+                diff_result = {
+                    "available": True,
+                    "patch": line_patches.get(entry["hash"], ""),
+                }
+            else:
+                diff_result = history.file_patch(
                     entry["hash"],
                     patch_path,
                     previous_repo_path=previous_repo_path,
                 )
-                if patch_path is not None
-                else {"available": False}
-            )
             if diff_result.get("available"):
                 patch = str(diff_result.get("patch", ""))
         for rename in entry.get("renames", []):
@@ -277,7 +282,16 @@ def analyze(
         return report
 
     path_by_commit = None
+    patches_by_commit = None
     if symbol is not None:
+        symbol_patch_result = history.line_patches(
+            relative_path,
+            int(symbol.get("start_lineno", line)),
+            int(symbol.get("end_lineno", line)),
+            limit=limit,
+        )
+        if symbol_patch_result.get("available"):
+            patches_by_commit = symbol_patch_result.get("patches", {})
         file_history = history.file_history(relative_path, limit=100)
         if file_history.get("available"):
             path_by_commit = {}
@@ -295,6 +309,7 @@ def analyze(
         result.get("commits", []),
         _git_path(history, relative_path),
         path_by_commit,
+        patches_by_commit,
     )
     return report
 
@@ -348,6 +363,11 @@ def render_html(report: dict[str, Any]) -> str:
     for commit in report.get("commits", []):
         patch = commit.get("patch", "")
         short_hash = commit.get("short_hash", "")
+        source_action = (
+            f'<a href="{_escape(source_uri)}">在文件中打开此位置 ↗</a>'
+            if source_uri
+            else '<a href="#current-source">查看源码预览 ↗</a>'
+        )
         commit_cards.append(
             '<article class="commit">'
             '<div class="meta">'
@@ -358,7 +378,7 @@ def render_html(report: dict[str, Any]) -> str:
             f"<h2>{_escape(commit.get('subject', ''))}</h2>"
             f'<p class="stats">目标文件差异：<b>+{commit.get("additions", 0)}</b>'
             f" <b>−{commit.get('deletions', 0)}</b></p>"
-            f'<p><a href="#current-source">跳到当前源码 ↗</a></p>'
+            f'<p><a href="#current-source">查看当前源码预览 ↗</a> · {source_action}</p>'
             "<details><summary>展开本次提交差异</summary>"
             f"<pre>{_escape(patch) if patch else '该提交没有可显示的文本差异。'}</pre>"
             "</details></article>"

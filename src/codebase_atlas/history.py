@@ -303,6 +303,44 @@ class GitHistory:
         except (HistoryError, ValueError) as error:
             return {"available": False, "reason": str(error), "patch": ""}
 
+    def line_patches(
+        self,
+        path: str,
+        start: int,
+        end: int,
+        *,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        """Return patches for a line range, keyed by the commits that changed it."""
+        try:
+            repo_path = self._path(path)
+            first = max(1, int(start))
+            last = max(first, int(end))
+            bounded_limit = min(max(int(limit), 1), 100)
+            output = self._run(
+                "log",
+                "--format=%H",
+                f"-L{first},{last}:{repo_path}",
+                f"-{bounded_limit}",
+                timeout=30,
+            )
+            markers = list(re.finditer(r"(?m)^([0-9a-f]{40,64})$", output))
+            patches = {}
+            for index, marker in enumerate(markers):
+                segment_end = (
+                    markers[index + 1].start()
+                    if index + 1 < len(markers)
+                    else len(output)
+                )
+                segment = output[marker.end() : segment_end]
+                diff_start = segment.find("diff --git ")
+                patches[marker.group(1)] = (
+                    segment[diff_start:].rstrip() + "\n" if diff_start >= 0 else ""
+                )
+            return {"available": True, "patches": patches}
+        except (HistoryError, ValueError) as error:
+            return {"available": False, "reason": str(error), "patches": {}}
+
     def blame(self, path: str, start: int, end: int | None = None) -> dict[str, Any]:
         if not self.available:
             return {

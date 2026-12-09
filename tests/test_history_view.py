@@ -232,8 +232,9 @@ class HistoryViewSmokeTest(unittest.TestCase):
         )
         self.assertIn("price * 2", changed_commit["patch"])
         self.assertIn("price * 3", changed_commit["patch"])
-        self.assertGreater(changed_commit["additions"], 0)
-        self.assertGreater(changed_commit["deletions"], 0)
+        self.assertNotIn("1.1", changed_commit["patch"])
+        self.assertEqual(changed_commit["additions"], 1)
+        self.assertEqual(changed_commit["deletions"], 1)
 
     def run_json_view(self, query: str, *, kind: str = "auto") -> dict[str, object]:
         output = io.StringIO()

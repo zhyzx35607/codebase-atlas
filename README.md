@@ -1,4 +1,4 @@
-# Codebase Atlas
+# Codebase Atlas：本地代码浏览与分析工具
 
 Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 Python 项目建立可点击的代码索引，也能扫描 Python 和 Rust 项目的模块依赖。你可以在浏览器中搜索模块、类和函数，查看源码与导入关系，并在修改代码前分析可能受影响的部分。
 
@@ -54,6 +54,22 @@ uv run atlas symbol-calls examples/symbol_calls/project --symbol sample_app.bill
 
 ```sh
 python examples/symbol_calls/smoke.py
+```
+
+## 审阅无调用者函数候选
+
+`dead-code-candidates` 会利用 Python 代码索引和静态调用关系，列出当前未发现可解析的项目内直接调用者的函数，并在报告中提供文件路径、行号和符号名称。HTML 清单可浏览并跳转到源码，CSV 文件可用于筛选和维护者规划清理工作。`__all__` 中声明的导出函数和已识别的路由处理函数会附带审阅标记；扫描范围目前限于 Python 函数。
+
+```sh
+uv run atlas dead-code-candidates examples/dead_code_candidates/project --html /tmp/dead-code-candidates.html --csv /tmp/dead-code-candidates.csv
+```
+
+“未发现调用者”只是静态扫描结果，不代表函数确定可以删除。动态调用、反射、插件机制、外部消费者和公开入口可能不会形成可解析的项目内调用边；请逐条查看源码并确认函数用途后再决定是否清理。
+
+仓库附带的原创示例覆盖有调用者的普通函数、历史遗留候选和 `__all__` 公开扩展入口。安装开发版本后运行冒烟脚本，会调用真实 CLI 并核对候选、源码行号、HTML 跳转及 CSV 导出：
+
+```sh
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run python examples/dead_code_candidates/smoke.py
 ```
 
 ## 浏览架构图

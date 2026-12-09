@@ -21,6 +21,9 @@ from atlas.change_impact import (
 from atlas.change_impact import (
     render_terminal as render_change_impact_terminal,
 )
+from atlas.dead_code_candidates import analyze as analyze_dead_code_candidates
+from atlas.dead_code_candidates import render_csv as render_dead_code_candidates_csv
+from atlas.dead_code_candidates import render_html as render_dead_code_candidates_html
 from atlas.duplicate_blocks import find_duplicates
 from atlas.duplicate_blocks import render_html as render_duplicates_html
 from atlas.env_guide import analyze as analyze_env_guide
@@ -205,6 +208,23 @@ def _parser() -> argparse.ArgumentParser:
         "--html",
         type=Path,
         help="同时生成离线 HTML 清单（默认：项目目录/.atlas/todo-map.html）",
+    )
+
+    dead_code_command = commands.add_parser(
+        "dead-code-candidates", help="列出未发现项目内调用者的 Python 函数候选"
+    )
+    dead_code_command.add_argument(
+        "project", type=Path, help="要扫描的 Python 项目目录"
+    )
+    dead_code_command.add_argument(
+        "--html",
+        type=Path,
+        help="HTML 审阅清单路径（默认：项目目录/.atlas/dead-code-candidates.html）",
+    )
+    dead_code_command.add_argument(
+        "--csv",
+        type=Path,
+        help="CSV 候选清单路径（默认：项目目录/.atlas/dead-code-candidates.csv）",
     )
 
     catalog_command = commands.add_parser(
@@ -716,6 +736,47 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 if html_output is not None:
                     print(f"\n已生成离线待办清单：{html_output}")
+            return 0
+        if args.command == "dead-code-candidates":
+            project = args.project.expanduser().resolve()
+            report = analyze_dead_code_candidates(project)
+            html_output = (
+                args.html.expanduser().resolve()
+                if args.html is not None
+                else project / ".atlas" / "dead-code-candidates.html"
+            )
+            csv_output = (
+                args.csv.expanduser().resolve()
+                if args.csv is not None
+                else project / ".atlas" / "dead-code-candidates.csv"
+            )
+            html_output.parent.mkdir(parents=True, exist_ok=True)
+            csv_output.parent.mkdir(parents=True, exist_ok=True)
+            csv_output.write_text(
+                render_dead_code_candidates_csv(report), encoding="utf-8"
+            )
+            csv_link = Path(os.path.relpath(csv_output, html_output.parent))
+            html_output.write_text(
+                render_dead_code_candidates_html(report, csv_link), encoding="utf-8"
+            )
+
+            print(
+                f"扫描 {report['functions_scanned']} 个 Python 函数，"
+                f"发现 {report['candidate_count']} 个未发现调用者的候选："
+            )
+            for candidate in report["candidates"]:
+                flags = (
+                    f"（{'；'.join(candidate['review_flags'])}）"
+                    if candidate["review_flags"]
+                    else ""
+                )
+                print(
+                    f"  {candidate['path']}:{candidate['line']} "
+                    f"{candidate['qualname']}{flags}"
+                )
+            print(report["note"])
+            print(f"已生成 HTML 审阅清单：{html_output}")
+            print(f"已生成 CSV 候选清单：{csv_output}")
             return 0
         if args.command == "api-catalog":
             catalog = build_api_catalog(args.root, args.base_url)

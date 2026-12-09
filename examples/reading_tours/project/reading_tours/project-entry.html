@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>project-entry · 源码阅读路线</title>
+  <style>
+    :root { color-scheme: light; --ink: #18312d; --muted: #60736e; --line: #dce6e2; --accent: #087e68; --paper: #fff; --canvas: #f2f6f4; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--canvas); font: 16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    header { padding: 30px max(24px, calc((100vw - 1180px) / 2)); background: #153c35; color: #fff; }
+    header p { margin: 4px 0 0; color: #c4d9d3; }
+    h1 { margin: 0; font-size: clamp(24px, 4vw, 34px); line-height: 1.25; }
+    .layout { display: grid; grid-template-columns: minmax(210px, 280px) minmax(0, 1fr); gap: 28px; max-width: 1180px; margin: 28px auto; padding: 0 24px; align-items: start; }
+    nav { position: sticky; top: 20px; display: grid; gap: 5px; padding: 16px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+    nav strong { margin: 0 8px 6px; }
+    nav a { display: flex; gap: 10px; padding: 8px; color: var(--ink); text-decoration: none; border-radius: 7px; }
+    nav a:hover { background: #eaf3ef; color: var(--accent); }
+    nav a span { color: var(--accent); font-variant-numeric: tabular-nums; }
+    main { min-width: 0; }
+    .step { margin-bottom: 20px; padding: 24px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; scroll-margin-top: 18px; }
+    .step-heading { display: flex; align-items: baseline; gap: 12px; }
+    .step-heading h2 { margin: 0; font-size: 22px; line-height: 1.35; }
+    .step-number { flex: none; color: var(--accent); font-size: 13px; font-weight: 700; }
+    .explanation { margin: 12px 0; white-space: pre-wrap; }
+    .location { margin: 12px 0 8px; color: var(--muted); font-size: 14px; }
+    .location code { color: var(--ink); }
+    pre { overflow: auto; margin: 0; padding: 17px; background: #12231f; color: #e1f0ea; border-radius: 8px; font: 13px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 4; }
+    .line-number { display: inline-block; width: 4.4em; margin-right: 12px; color: #86a49a; text-align: right; user-select: none; }
+    .stale { padding: 16px 18px; color: #713b04; background: #fff3d7; border: 1px solid #eacb82; border-radius: 8px; }
+    .stale p { margin: 5px 0 0; }
+    .empty { padding: 22px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+    footer { max-width: 1180px; margin: 0 auto; padding: 4px 24px 32px; color: var(--muted); font-size: 13px; }
+    @media (max-width: 760px) { .layout { grid-template-columns: 1fr; gap: 14px; margin-top: 14px; } nav { position: static; } .step { padding: 18px; } }
+  </style>
+</head>
+<body>
+  <header><h1>project-entry</h1><p>按步骤认识项目入口、核心概念与关键代码。</p></header>
+  <div class="layout">
+    <nav aria-label="步骤导航"><strong>阅读顺序</strong><a href="#step-1"><span>01</span> Library</a><a href="#step-2"><span>02</span> load_library</a><a href="#step-3"><span>03</span> reading_app.py:21-25</a></nav>
+    <main><article id="step-1" class="step"><div class="step-heading"><span class="step-number">第 1 步</span><h2>Library</h2></div><p class="explanation">先看核心类：它保存书名，并负责按关键词筛选。</p><p class="location">源码位置：<code>reading_app.py:4-11</code></p><pre><code><span class="line-number">   4</span> class Library:
+<span class="line-number">   5</span>     &quot;&quot;&quot;保存书名，并提供简单的检索入口。&quot;&quot;&quot;
+<span class="line-number">   6</span> 
+<span class="line-number">   7</span>     def __init__(self, books: list[str]) -&gt; None:
+<span class="line-number">   8</span>         self.books = books
+<span class="line-number">   9</span> 
+<span class="line-number">  10</span>     def find(self, keyword: str) -&gt; list[str]:
+<span class="line-number">  11</span>         return [book for book in self.books if keyword.lower() in book.lower()]</code></pre></article><article id="step-2" class="step"><div class="step-heading"><span class="step-number">第 2 步</span><h2>load_library</h2></div><p class="explanation">再看数据入口：它读取文本文件并构造 Library。</p><p class="location">源码位置：<code>reading_app.py:14-18</code></p><pre><code><span class="line-number">  14</span> def load_library(path: str) -&gt; Library:
+<span class="line-number">  15</span>     &quot;&quot;&quot;读取文本文件中的书名，并构造可查询的图书馆。&quot;&quot;&quot;
+<span class="line-number">  16</span>     with open(path, encoding=&quot;utf-8&quot;) as source:
+<span class="line-number">  17</span>         books = [line.strip() for line in source if line.strip()]
+<span class="line-number">  18</span>     return Library(books)</code></pre></article><article id="step-3" class="step"><div class="step-heading"><span class="step-number">第 3 步</span><h2>reading_app.py:21-25</h2></div><p class="explanation">最后从程序入口跟踪调用顺序，观察前两步如何串起来。</p><p class="location">源码位置：<code>reading_app.py:21-25</code></p><pre><code><span class="line-number">  21</span> def main() -&gt; None:
+<span class="line-number">  22</span>     &quot;&quot;&quot;组装数据与查询，展示程序从入口到核心逻辑的调用顺序。&quot;&quot;&quot;
+<span class="line-number">  23</span>     library = load_library(&quot;books.txt&quot;)
+<span class="line-number">  24</span>     for title in library.find(&quot;python&quot;):
+<span class="line-number">  25</span>         print(title)</code></pre></article></main>
+  </div>
+  <footer>此页面包含导出时的源码摘录，可离线阅读。若步骤位置失效，请维护路线文件后重新导出。</footer>
+</body>
+</html>

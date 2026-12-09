@@ -41,6 +41,19 @@ from atlas.impact_report import analyze as analyze_impact_report
 from atlas.impact_report import render_html as render_impact_html
 from atlas.impact_report import render_json as render_impact_json
 from atlas.impact_report import render_terminal as render_impact_terminal
+from atlas.reading_tours import (
+    add_range_step,
+    add_symbol_step,
+    create_tour,
+    list_tours,
+    load_tour,
+    move_step,
+    remove_step,
+    update_step,
+)
+from atlas.reading_tours import (
+    export_html as export_tour_html,
+)
 from atlas.route_map import scan_routes
 from atlas.route_map.render import render_html as render_route_map_html
 from atlas.route_map.render import (
@@ -133,6 +146,68 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path(".atlas"),
         help="索引输出目录（默认：.atlas）",
+    )
+
+    tour_command = commands.add_parser("tour", help="编排并导出源码阅读路线")
+    tour_commands = tour_command.add_subparsers(
+        dest="tour_command", required=True, parser_class=_ChineseArgumentParser
+    )
+    tour_create = tour_commands.add_parser("create", help="创建一条源码阅读路线")
+    tour_create.add_argument("project", type=Path, help="项目目录")
+    tour_create.add_argument("name", help="路线名称")
+    tour_create.add_argument(
+        "--out", type=Path, help="路线 JSON 路径（默认：项目/reading_tours/名称.json）"
+    )
+
+    tour_add = tour_commands.add_parser("add", help="向路线添加函数、类或文件行范围")
+    tour_add.add_argument("project", type=Path, help="项目目录")
+    tour_add.add_argument("tour", help="路线名称或 JSON 文件路径")
+    add_target = tour_add.add_mutually_exclusive_group(required=True)
+    add_target.add_argument("--symbol", help="已索引的函数、类或符号名称")
+    add_target.add_argument(
+        "--file", help="项目内源码文件路径；需同时提供 --start 和 --end"
+    )
+    tour_add.add_argument(
+        "--start", type=int, help="文件行范围起始行（从 1 开始，含该行）"
+    )
+    tour_add.add_argument(
+        "--end", type=int, help="文件行范围结束行（从 1 开始，含该行）"
+    )
+    tour_add.add_argument("--path-filter", help="符号重名时按源码路径缩小匹配范围")
+    tour_add.add_argument("--title", help="步骤标题（默认使用符号名或源码位置）")
+    tour_add.add_argument(
+        "-e", "--explanation", required=True, help="这一步的简体中文讲解"
+    )
+
+    tour_list = tour_commands.add_parser("list", help="列出路线，或查看某条路线的步骤")
+    tour_list.add_argument("project", type=Path, help="项目目录")
+    tour_list.add_argument("tour", nargs="?", help="路线名称或 JSON 文件路径")
+
+    tour_move = tour_commands.add_parser("move", help="调整路线步骤顺序")
+    tour_move.add_argument("project", type=Path, help="项目目录")
+    tour_move.add_argument("tour", help="路线名称或 JSON 文件路径")
+    tour_move.add_argument("step", type=int, help="要移动的步骤序号（从 1 开始）")
+    tour_move.add_argument(
+        "--to", type=int, required=True, help="移动到第几步（从 1 开始）"
+    )
+
+    tour_edit = tour_commands.add_parser("edit", help="修改路线步骤的讲解或标题")
+    tour_edit.add_argument("project", type=Path, help="项目目录")
+    tour_edit.add_argument("tour", help="路线名称或 JSON 文件路径")
+    tour_edit.add_argument("step", type=int, help="要修改的步骤序号（从 1 开始）")
+    tour_edit.add_argument("-e", "--explanation", help="新的简体中文讲解")
+    tour_edit.add_argument("--title", help="新的步骤标题")
+
+    tour_remove = tour_commands.add_parser("remove", help="从路线中移除步骤")
+    tour_remove.add_argument("project", type=Path, help="项目目录")
+    tour_remove.add_argument("tour", help="路线名称或 JSON 文件路径")
+    tour_remove.add_argument("step", type=int, help="要移除的步骤序号（从 1 开始）")
+
+    tour_export = tour_commands.add_parser("export", help="导出独立离线 HTML 阅读页")
+    tour_export.add_argument("project", type=Path, help="项目目录")
+    tour_export.add_argument("tour", help="路线名称或 JSON 文件路径")
+    tour_export.add_argument(
+        "--out", type=Path, help="HTML 输出路径（默认：路线同名 .html）"
     )
 
     routes_command = commands.add_parser(
@@ -638,6 +713,48 @@ def _serve(atlas: Path, host: str, port: int) -> None:
         server.server_close()
 
 
+def _resolve_tour_path(project: Path, reference: str) -> Path:
+    """Resolve a route name in reading_tours or a project-relative JSON path."""
+    root = project.expanduser().resolve()
+    for item in list_tours(root):
+        path = Path(item["path"]).expanduser().resolve()
+        if reference == item["name"] or reference == path.stem:
+            return path
+
+    candidate = Path(reference).expanduser()
+    if candidate.is_absolute():
+        return candidate.resolve()
+    if candidate.suffix.lower() == ".json" or candidate.parent != Path("."):
+        return (root / candidate).resolve()
+    return (root / "reading_tours" / f"{reference}.json").resolve()
+
+
+def _tour_step_id(tour: dict[str, object], number: int) -> str:
+    steps = tour.get("steps")
+    if not isinstance(steps, list) or number < 1 or number > len(steps):
+        count = len(steps) if isinstance(steps, list) else 0
+        raise ValueError(f"步骤序号应在 1 到 {count} 之间")
+    step = steps[number - 1]
+    if not isinstance(step, dict) or not isinstance(step.get("id"), str):
+        raise TypeError(f"第 {number} 步缺少有效的步骤编号")
+    return step["id"]
+
+
+def _print_tour_steps(tour: dict[str, object]) -> None:
+    steps = tour.get("steps", [])
+    print(f"路线：{tour.get('name', '未命名')}（{len(steps)} 步）")
+    for number, step in enumerate(steps, start=1):
+        source = step.get("source", {})
+        path = source.get("path", "未知文件")
+        start = source.get("start_line", "?")
+        end = source.get("end_line", start)
+        location = f"{path}:{start}" if start == end else f"{path}:{start}-{end}"
+        print(
+            f"{number}. [{step.get('id', '未知编号')}] {step.get('title', '未命名步骤')} — {location}"
+        )
+        print(f"   {step.get('explanation', '')}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
@@ -648,6 +765,100 @@ def main(argv: list[str] | None = None) -> int:
                 f"Indexed {len(data['modules'])} modules and {len(data['symbols'])} symbols into {args.out}"
             )
             return 0
+        if args.command == "tour":
+            project = args.project.expanduser().resolve()
+            if args.tour_command == "create":
+                tour_path = create_tour(project, args.name, args.out)
+                print(f"已创建路线“{args.name}”：{tour_path}")
+                return 0
+
+            if args.tour_command == "list":
+                if args.tour:
+                    tour_path = _resolve_tour_path(project, args.tour)
+                    _print_tour_steps(load_tour(tour_path))
+                else:
+                    tours = list_tours(project)
+                    if not tours:
+                        print("尚无源码阅读路线；请运行 atlas tour create 创建。")
+                    for item in tours:
+                        route_path = Path(item["path"])
+                        try:
+                            display_path = route_path.relative_to(project).as_posix()
+                        except ValueError:
+                            display_path = str(route_path)
+                        print(
+                            f"{item['name']}（{item['step_count']} 步）  {display_path}"
+                        )
+                return 0
+
+            tour_path = _resolve_tour_path(project, args.tour)
+            if args.tour_command == "add":
+                if args.symbol:
+                    if args.start is not None or args.end is not None:
+                        raise ValueError("添加符号步骤时不能同时指定 --start 或 --end")
+                    step = add_symbol_step(
+                        project,
+                        tour_path,
+                        args.symbol,
+                        args.explanation,
+                        path_filter=args.path_filter,
+                        title=args.title,
+                    )
+                else:
+                    if args.start is None or args.end is None:
+                        raise ValueError(
+                            "添加文件范围步骤时必须同时提供 --start 和 --end"
+                        )
+                    if args.path_filter:
+                        raise ValueError("--path-filter 仅适用于 --symbol")
+                    step = add_range_step(
+                        project,
+                        tour_path,
+                        args.file,
+                        args.start,
+                        args.end,
+                        args.explanation,
+                        title=args.title,
+                    )
+                tour = load_tour(tour_path)
+                position = next(
+                    number
+                    for number, item in enumerate(tour["steps"], start=1)
+                    if item["id"] == step["id"]
+                )
+                print(
+                    f"已添加第 {position} 步 [{step['id']}] {step['title']}："
+                    f"{step['source']['path']}:{step['source']['start_line']}-"
+                    f"{step['source']['end_line']}"
+                )
+                return 0
+
+            if args.tour_command in {"move", "edit", "remove"}:
+                tour = load_tour(tour_path)
+                step_id = _tour_step_id(tour, args.step)
+                if args.tour_command == "move":
+                    step = move_step(tour_path, step_id, args.to)
+                    print(f"已将步骤 [{step_id}] 调整到第 {args.to} 步")
+                elif args.tour_command == "edit":
+                    step = update_step(
+                        tour_path,
+                        step_id,
+                        explanation=args.explanation,
+                        title=args.title,
+                    )
+                    print(f"已更新第 {args.step} 步 [{step_id}] {step['title']}")
+                else:
+                    step = remove_step(tour_path, step_id)
+                    print(f"已移除第 {args.step} 步 [{step_id}] {step['title']}")
+                return 0
+
+            if args.tour_command == "export":
+                output = args.out or tour_path.with_suffix(".html")
+                if not output.is_absolute():
+                    output = project / output
+                output = export_tour_html(project, tour_path, output)
+                print(f"已导出离线源码阅读页：{output}")
+                return 0
         if args.command == "routes":
             report = scan_routes(args.project)
             if not report["routes"] and not report["pending"]:
@@ -1196,7 +1407,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "serve":
             _serve(args.atlas, args.host, args.port)
             return 0
-    except (OSError, ValueError) as error:
+    except (OSError, TypeError, ValueError) as error:
         parser.error(str(error))
     return 2
 

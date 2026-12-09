@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "name": "project-entry",
+  "project": "project",
+  "steps": [
+    {
+      "id": "step-1",
+      "title": "Library",
+      "explanation": "先看核心类：它保存书名，并负责按关键词筛选。",
+      "source": {
+        "type": "symbol",
+        "path": "reading_app.py",
+        "start_line": 4,
+        "end_line": 11,
+        "symbol_id": "reading_app:Library@4",
+        "symbol_query": "Library",
+        "sha256": "c0920c8bf721de36fc8564cb307c449914f3d4ac288e7f2904814b684d465c94"
+      }
+    },
+    {
+      "id": "step-2",
+      "title": "load_library",
+      "explanation": "再看数据入口：它读取文本文件并构造 Library。",
+      "source": {
+        "type": "symbol",
+        "path": "reading_app.py",
+        "start_line": 14,
+        "end_line": 18,
+        "symbol_id": "reading_app:load_library@14",
+        "symbol_query": "load_library",
+        "sha256": "c1f9f04cd4bd4d1207f764a5ea113293b2e5887e5f1e0bcba981e3e4e1e4fdb5"
+      }
+    },
+    {
+      "id": "step-3",
+      "title": "reading_app.py:21-25",
+      "explanation": "最后从程序入口跟踪调用顺序，观察前两步如何串起来。",
+      "source": {
+        "type": "range",
+        "path": "reading_app.py",
+        "start_line": 21,
+        "end_line": 25,
+        "symbol_id": null,
+        "symbol_query": null,
+        "sha256": "bfb5d692fef64f137db88956987c7f7bbf60cf59864bc6fb96a1b89117b74ac8"
+      }
+    }
+  ]
+}

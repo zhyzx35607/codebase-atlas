@@ -65,12 +65,16 @@ def main() -> None:
         assert "startup_label" not in by_symbol, "模块顶层调用的函数不能成为候选"
         assert "legacy_cache_key" in by_symbol, "应列出已知无调用者函数"
         assert "plugin_hook" in by_symbol, "公开入口也应列出供审阅"
+        assert "handle_event" in by_symbol, "公开类方法也应列出供审阅"
         assert "__all__ 公开导出" in by_symbol["plugin_hook"]["review_flags"]
+        assert "__all__ 公开导出" in by_symbol["handle_event"]["review_flags"]
         assert by_symbol["plugin_hook"]["status"] == "未发现调用者"
+        assert by_symbol["handle_event"]["status"] == "未发现调用者"
 
         for name, path, fragment in (
             ("legacy_cache_key", "sample_service/orphan.py", "def legacy_cache_key("),
             ("plugin_hook", "sample_service/public_api.py", "def plugin_hook("),
+            ("handle_event", "sample_service/public_api.py", "def handle_event("),
         ):
             row = by_symbol[name]
             line = source_line(path, fragment)
@@ -90,6 +94,11 @@ def main() -> None:
                 "plugin_hook",
                 "sample_service/public_api.py",
                 "def plugin_hook(",
+            ),
+            (
+                "handle_event",
+                "sample_service/public_api.py",
+                "def handle_event(",
             ),
         ):
             line = source_line(path, fragment)
@@ -112,6 +121,7 @@ def main() -> None:
             assert "打开原始文件" in document, "源码上下文应提供原文件链接"
         assert "legacy_cache_key" in document
         assert "plugin_hook" in document
+        assert "handle_event" in document
         assert "未发现调用者" in document
 
     print("无调用者候选冒烟检查通过：已核对调用关系过滤、源码行号和 HTML/CSV 导出。")

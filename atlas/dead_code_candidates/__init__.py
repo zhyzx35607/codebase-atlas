@@ -22,6 +22,12 @@ def analyze(project: str | Path) -> dict[str, Any]:
         for symbol in data["symbols"]
         if symbol.get("kind") == "function" and symbol.get("path", "").endswith(".py")
     }
+    all_symbols = {symbol["id"]: symbol for symbol in data["symbols"]}
+    class_scopes = {
+        (symbol.get("module"), symbol.get("qualname"))
+        for symbol in all_symbols.values()
+        if symbol.get("kind") == "class"
+    }
     called = {
         reference["to"]
         for reference in data["references"]
@@ -31,25 +37,48 @@ def analyze(project: str | Path) -> dict[str, Any]:
     }
 
     exported: set[str] = set()
+    exported_classes: set[tuple[str, str]] = set()
     for module in data["modules"]:
         exports = module.get("exports")
         if not exports:
             continue
         module_symbols = [
             symbol
-            for symbol in symbols.values()
+            for symbol in all_symbols.values()
             if symbol.get("module") == module["id"]
         ]
         for name in exports:
-            exported.update(
-                symbol["id"]
+            exported_classes.update(
+                (symbol["module"], symbol["qualname"])
                 for symbol in module_symbols
-                if symbol.get("qualname") == name
+                if symbol.get("kind") == "class" and symbol.get("qualname") == name
             )
+            for symbol in module_symbols:
+                if symbol.get("kind") == "function" and symbol.get("qualname") == name:
+                    exported.add(symbol["id"])
             for imported in module.get("imports", []):
                 local_name = imported.get("alias") or imported.get("name")
-                if local_name == name and imported.get("symbol") in symbols:
-                    exported.add(imported["symbol"])
+                imported_symbol = all_symbols.get(imported.get("symbol"))
+                if local_name == name and imported_symbol:
+                    if imported_symbol.get("kind") == "function":
+                        exported.add(imported_symbol["id"])
+                    elif imported_symbol.get("kind") == "class":
+                        exported_classes.add(
+                            (imported_symbol["module"], imported_symbol["qualname"])
+                        )
+
+    for symbol in symbols.values():
+        parent_qualname = symbol["qualname"].rpartition(".")[0]
+        parent_class = (symbol["module"], parent_qualname)
+        if parent_class in class_scopes and any(
+            symbol["module"] == class_module
+            and (
+                parent_qualname == class_qualname
+                or parent_qualname.startswith(f"{class_qualname}.")
+            )
+            for class_module, class_qualname in exported_classes
+        ):
+            exported.add(symbol["id"])
 
     routed: dict[str, list[dict[str, Any]]] = {}
     for route in data["routes"]:

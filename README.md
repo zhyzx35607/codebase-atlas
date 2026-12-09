@@ -61,11 +61,13 @@ python examples/symbol_calls/smoke.py
 
 ## 审阅无调用者函数候选
 
-`dead-code-candidates` 会利用 Python 代码索引和静态调用关系，列出当前未发现可解析的项目内直接调用者的函数，并在报告中提供文件路径、行号和符号名称。HTML 清单可浏览并跳转到源码，CSV 文件可用于筛选和维护者规划清理工作。`__all__` 中声明的导出函数和已识别的路由处理函数会附带审阅标记；扫描范围目前限于 Python 函数。
+`dead-code-candidates` 会利用 Python 代码索引和静态调用关系，列出当前未发现可解析的项目内直接调用者的函数，并在报告中提供文件路径、行号和符号名称。HTML 清单可浏览并跳转到源码，CSV 文件可用于筛选和维护者规划清理工作。`__all__` 中声明的导出函数、导出类及其方法和已识别的路由处理函数会附带审阅标记；扫描范围目前限于 Python 函数。
 
 ```sh
 uv run atlas dead-code-candidates examples/dead_code_candidates/project --html /tmp/dead-code-candidates.html --csv /tmp/dead-code-candidates.csv
 ```
+
+省略 `--html` 或 `--csv` 时，对应文件会写入项目目录下的 `.atlas/dead-code-candidates.html` 或 `.atlas/dead-code-candidates.csv`。CSV 包含符号名、相对路径、定义行号、扫描状态、审阅标记和限定名。
 
 “未发现调用者”只是静态扫描结果，不代表函数确定可以删除。动态调用、反射、插件机制、外部消费者和公开入口可能不会形成可解析的项目内调用边；请逐条查看源码并确认函数用途后再决定是否清理。
 

@@ -9,6 +9,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
 - 使用 `graph` 为 Python 或 Rust 仓库生成可离线打开的模块依赖图，按目录或语言筛选节点并跳转到源码。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
+- 使用 `history view` 按文件或 Python 符号浏览 Git 提交时间线，并生成可离线打开的演进报告。
 
 ## 安装与快速开始
 
@@ -134,6 +135,21 @@ uv run atlas history commit HEAD --repo examples/history_fixture/repository
 ```
 
 任一历史命令都可添加 `--json` 输出机器可读的数据。每个示例目录只需运行一次初始化脚本；如需重建历史，先删除生成的 `repository` 目录，再重新运行脚本。
+
+## 查看文件与符号的演进时间线
+
+`atlas history view` 可按仓库相对文件路径或 Python 函数、类名查询 Git 提交。终端会列出提交时间、作者、提交摘要和源码位置；离线 HTML 报告可展开每次提交的差异摘要，并从变更跳转到当前源码。命令默认直接扫描源码；也可用 `--atlas` 指定已有索引目录。
+
+仓库附带的示例会创建一个包含三次中文提交的真实 Git 项目，分别查询文件和函数并生成 HTML 报告：
+
+```sh
+sh examples/history_view/setup_git.sh
+uv run atlas scan examples/history_view/repository --out examples/history_view/repository/.atlas
+uv run atlas history view src/catalog.py --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas --html examples/history_view/repository/.atlas/catalog-history.html
+uv run atlas history view price_for --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas --html examples/history_view/repository/.atlas/price-for-history.html
+```
+
+打开生成的 HTML 文件可浏览提交时间线、展开单次提交的差异摘要，并点击源码位置查看当前文件。初始化脚本支持传入自定义仓库目录；若要重新生成默认示例，请先删除 `examples/history_view/repository`。
 
 ## 扫描 FastAPI 路由并生成接口地图
 

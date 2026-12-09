@@ -103,7 +103,10 @@ class GitHistory:
             )
         return commits
 
-    def _commit_files(self, revision: str) -> list[dict[str, str]]:
+    def _commit_files(
+        self, revision: str, *, detect_renames: bool = False
+    ) -> list[dict[str, str]]:
+        rename_option = "--find-renames" if detect_renames else "--no-renames"
         output = self._run(
             "diff-tree",
             "--root",
@@ -111,17 +114,28 @@ class GitHistory:
             "--name-status",
             "-r",
             "-z",
-            "--no-renames",
+            rename_option,
             revision,
         )
         fields = output.split("\x00")
         files = []
         index = 0
-        while index + 1 < len(fields):
-            status, path = fields[index : index + 2]
-            if status and path:
-                files.append({"path": path, "status": status})
-            index += 2
+        while index < len(fields):
+            status = fields[index]
+            index += 1
+            if not status:
+                continue
+            if status.startswith(("R", "C")):
+                if index + 1 >= len(fields):
+                    break
+                previous_path, path = fields[index : index + 2]
+                index += 2
+                files.append(
+                    {"path": path, "status": status, "previous_path": previous_path}
+                )
+            elif index < len(fields) and fields[index]:
+                files.append({"path": fields[index], "status": status})
+                index += 1
         return files
 
     def file_history(
@@ -160,8 +174,14 @@ class GitHistory:
                 )
             commits = self._records(output)
             for commit in commits:
+                changes = self._commit_files(commit["hash"], detect_renames=True)
                 commit["files"] = [
-                    item["path"] for item in self._commit_files(commit["hash"])
+                    item["path"] for item in changes
+                ]
+                commit["renames"] = [
+                    {"from": item["previous_path"], "to": item["path"]}
+                    for item in changes
+                    if "previous_path" in item
                 ]
             return {"available": True, "path": path, "commits": commits}
         except (HistoryError, ValueError) as error:
@@ -171,6 +191,45 @@ class GitHistory:
                 "path": path,
                 "commits": [],
             }
+
+    def head_line_range(self, path: str, start: int, end: int) -> tuple[int, int]:
+        """Map working-tree line numbers to HEAD, accounting for local edits."""
+        repo_path = self._path(path)
+        diff = self._run(
+            "diff",
+            "--unified=0",
+            "--no-ext-diff",
+            "HEAD",
+            "--",
+            f":(literal){repo_path}",
+        )
+        hunks = []
+        for line in diff.splitlines():
+            match = re.match(
+                r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line
+            )
+            if match:
+                old_start, old_count, new_start, new_count = match.groups()
+                hunks.append(
+                    (
+                        int(old_start),
+                        int(old_count) if old_count is not None else 1,
+                        int(new_start),
+                        int(new_count) if new_count is not None else 1,
+                    )
+                )
+
+        def map_line(line: int) -> int:
+            offset = 0
+            for old_start, old_count, new_start, new_count in hunks:
+                if line < new_start:
+                    break
+                if new_count and line < new_start + new_count:
+                    return max(1, old_start + min(line - new_start, old_count - 1))
+                offset += old_count - new_count
+            return max(1, line + offset)
+
+        return map_line(start), map_line(end)
 
     def commit(self, revision: str) -> dict[str, Any]:
         try:
@@ -211,6 +270,28 @@ class GitHistory:
             return {"available": True, "commit": commit}
         except (HistoryError, ValueError) as error:
             return {"available": False, "reason": str(error)}
+
+    def file_patch(self, revision: str, path: str) -> dict[str, Any]:
+        """Return one file's patch from a commit without reading other files."""
+        try:
+            full_hash = self._run(
+                "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"
+            ).strip()
+            repo_path = self._path(path)
+            patch = self._run(
+                "show",
+                "--format=",
+                "--no-ext-diff",
+                "--no-renames",
+                "--unified=3",
+                full_hash,
+                "--",
+                f":(literal){repo_path}",
+                timeout=30,
+            )
+            return {"available": True, "patch": patch}
+        except (HistoryError, ValueError) as error:
+            return {"available": False, "reason": str(error), "patch": ""}
 
     def blame(self, path: str, start: int, end: int | None = None) -> dict[str, Any]:
         if not self.available:

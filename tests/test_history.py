@@ -125,6 +125,25 @@ class HistoryCommandTest(unittest.TestCase):
         self.assertFalse(result["available"])
         self.assertTrue(result["reason"])
 
+    def test_commit_details_keep_both_sides_of_a_rename(self) -> None:
+        git(self.repository, "mv", "engine.py", "pricing.py")
+        git(self.repository, "commit", "-qm", "重命名引擎模块")
+
+        result = self.run_json(
+            "history", "commit", "HEAD", "--repo", str(self.repository)
+        )
+
+        self.assertTrue(result["available"])
+        files = result["commit"]["files"]
+        self.assertEqual({item["path"] for item in files}, {"engine.py", "pricing.py"})
+        self.assertEqual({item["status"] for item in files}, {"A", "D"})
+        patches = {item["path"]: item["patch"] for item in files}
+        self.assertIn("-def calculate_total(price):", patches["engine.py"])
+        self.assertIn("+def calculate_total(price):", patches["pricing.py"])
+        summaries = {item["path"]: item for item in files}
+        self.assertGreater(summaries["engine.py"]["deletions"], 0)
+        self.assertGreater(summaries["pricing.py"]["additions"], 0)
+
     def test_served_explorer_exposes_history_blame_and_commit_diffs(self) -> None:
         atlas = Path(self.temporary_directory.name) / "atlas"
         scan(self.repository, atlas)

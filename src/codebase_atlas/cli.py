@@ -32,6 +32,9 @@ from atlas.env_guide import write_reports as write_env_guide_reports
 from atlas.env_map import analyze as analyze_env_map
 from atlas.env_map import render_terminal as render_env_map_terminal
 from atlas.env_map import write_reports as write_env_map_reports
+from atlas.history_view import analyze as analyze_history_view
+from atlas.history_view import render_html as render_history_view_html
+from atlas.history_view import render_text as render_history_view_text
 from atlas.impact_explorer import analyze as analyze_impact
 from atlas.impact_explorer import render_json, render_markdown, render_text
 from atlas.impact_report import analyze as analyze_impact_report
@@ -308,6 +311,25 @@ def _parser() -> argparse.ArgumentParser:
     blame_history.add_argument("--line", type=int, required=True)
     blame_history.add_argument("--end-line", type=int)
     blame_history.add_argument("--json", action="store_true")
+    view_history = history_commands.add_parser(
+        "view", help="按文件或函数、类查看提交时间线并生成离线报告"
+    )
+    view_history.add_argument("query", metavar="文件或符号", help="仓库相对文件路径或符号名")
+    view_history.add_argument("--repo", type=Path, required=True, help="Git 仓库目录")
+    view_history.add_argument(
+        "--atlas", type=Path, help="已生成的 Atlas 索引目录（默认：直接索引仓库）"
+    )
+    view_history.add_argument(
+        "--kind",
+        choices=("auto", "file", "symbol"),
+        default="auto",
+        help="查询类型（默认：自动识别）",
+    )
+    view_history.add_argument("--limit", type=int, default=20, help="最多显示的提交数")
+    view_history.add_argument(
+        "--format", choices=("text", "json"), default="text", help="终端输出格式"
+    )
+    view_history.add_argument("--html", type=Path, help="离线 HTML 报告输出路径")
 
     review_command = commands.add_parser(
         "review", help="按下游影响评估变更符号的审查风险"
@@ -891,6 +913,29 @@ def main(argv: list[str] | None = None) -> int:
             print(f"离线 HTML：{html_output.resolve()}")
             return 0
         if args.command == "history":
+            if args.history_command == "view":
+                report = analyze_history_view(
+                    args.repo,
+                    args.query,
+                    kind=args.kind,
+                    limit=args.limit,
+                    atlas_dir=args.atlas,
+                )
+                if args.format == "json":
+                    print(json.dumps(report, indent=2, ensure_ascii=False))
+                else:
+                    print(render_history_view_text(report), end="")
+                if args.html is not None:
+                    output = args.html.expanduser()
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    output.write_text(
+                        render_history_view_html(report), encoding="utf-8"
+                    )
+                    print(
+                        f"已生成离线 HTML 演进报告：{output.resolve()}",
+                        file=sys.stderr if args.format == "json" else sys.stdout,
+                    )
+                return 0
             history = GitHistory(args.repo)
             if args.history_command == "file":
                 result = history.file_history(

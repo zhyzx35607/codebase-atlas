@@ -26,8 +26,7 @@ def _sample_repository(path: Path) -> Path:
     _git(path, "config", "user.name", "Atlas Fixture")
     _git(path, "config", "user.email", "fixture-at-invalid")
     (source / "pricing.py").write_text(
-        "def calculate_discount(amount):\n"
-        "    return amount * 0.1\n",
+        "def calculate_discount(amount):\n    return amount * 0.1\n",
         encoding="utf-8",
     )
     (source / "checkout.py").write_text(
@@ -47,6 +46,7 @@ def _run_change_impact(*arguments: str) -> str:
     result = subprocess.run(
         [sys.executable, "-m", "atlas", "change-impact", *arguments],
         cwd=_REPOSITORY,
+        check=False,
         capture_output=True,
         text=True,
     )
@@ -110,10 +110,17 @@ def test_commit_change_impact_lists_functions_callers_and_html_sources(
     )
 
     _assert_impact_summary(terminal)
+    assert "调用者：checkout.build_invoice（src/checkout.py:4）" in terminal
+    assert "pricing（src/pricing.py）" in terminal
+    assert "checkout（src/checkout.py）" in terminal
     assert html_path.is_file()
     html = html_path.read_text(encoding="utf-8")
     _assert_impact_summary(html)
     assert "改动" in html or "影响" in html
+    assert "checkout.build_invoice" in html
+    assert "src/checkout.py:4" in html
+    assert "<code>pricing</code>（src/pricing.py）" in html
+    assert "<code>checkout</code>（src/checkout.py）" in html
     links = _Links()
     links.feed(html)
     assert "#caller-source-1-1" in links.hrefs
@@ -125,8 +132,7 @@ def test_commit_change_impact_lists_functions_callers_and_html_sources(
 def test_working_tree_change_impact_honors_file_filter(tmp_path: Path) -> None:
     repository = _sample_repository(tmp_path / "shop")
     (repository / "src" / "pricing.py").write_text(
-        "def calculate_discount(amount):\n"
-        "    return amount * 0.25\n",
+        "def calculate_discount(amount):\n    return amount * 0.25\n",
         encoding="utf-8",
     )
     (repository / "notes.txt").write_text("unrelated local edit\n", encoding="utf-8")
@@ -159,11 +165,12 @@ def test_working_tree_change_impact_honors_file_filter(tmp_path: Path) -> None:
     assert "notes.txt" not in html_path.read_text(encoding="utf-8")
 
 
-def test_working_tree_change_impact_includes_untracked_functions(tmp_path: Path) -> None:
+def test_working_tree_change_impact_includes_untracked_functions(
+    tmp_path: Path,
+) -> None:
     repository = _sample_repository(tmp_path / "shop")
     (repository / "src" / "inventory.py").write_text(
-        "def available(amount):\n"
-        "    return amount > 0\n",
+        "def available(amount):\n    return amount > 0\n",
         encoding="utf-8",
     )
     (repository / "src" / "checkout.py").write_text(

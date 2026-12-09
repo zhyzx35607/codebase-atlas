@@ -14,7 +14,6 @@ from typing import Any
 from codebase_atlas import indexer
 from codebase_atlas.review_risk import (
     _changed_paths,
-    _index_snapshot,
     _line_changes,
     _resolve_revision,
     _specific_symbols,
@@ -24,7 +23,9 @@ from codebase_atlas.review_risk import (
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
-def _git(repo: Path, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
+def _git(
+    repo: Path, *arguments: str, check: bool = True
+) -> subprocess.CompletedProcess[bytes]:
     result = subprocess.run(
         ["git", "-C", str(repo), *arguments], capture_output=True, check=False
     )
@@ -56,7 +57,9 @@ def _working_line_changes(
     if status == "?":
         source = repo.joinpath(*PurePosixPath(path).parts)
         try:
-            count = len(source.read_text(encoding="utf-8", errors="replace").splitlines())
+            count = len(
+                source.read_text(encoding="utf-8", errors="replace").splitlines()
+            )
         except OSError:
             count = 0
         ranges = [(1, count)] if count else []
@@ -145,7 +148,9 @@ def _index_revision(repo: Path, revision: str, parent: Path) -> dict[str, Any]:
     return indexer.index_project(source)
 
 
-def _index_maps(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+def _index_maps(
+    data: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     return (
         {_symbol_key(symbol): symbol for symbol in data["symbols"]},
         {module["path"]: module for module in data["modules"]},
@@ -183,7 +188,9 @@ def _callers(symbol: dict[str, Any], data: dict[str, Any]) -> list[dict[str, Any
             "source": reference.get("call_source", reference.get("source", "")),
             "confidence": reference.get("confidence", "heuristic"),
         }
-    return sorted(found.values(), key=lambda item: (item["path"], item["line"], item["qualname"]))
+    return sorted(
+        found.values(), key=lambda item: (item["path"], item["line"], item["qualname"])
+    )
 
 
 def _normalize_file(repo: Path, value: str | Path) -> str:
@@ -250,8 +257,8 @@ def analyze(
     for item in changed:
         path, status = item["path"], item["status"]
         if working_tree:
-            added_ranges, removed_ranges, added_count, removed_count = _working_line_changes(
-                project, base_revision, path, status
+            added_ranges, removed_ranges, added_count, removed_count = (
+                _working_line_changes(project, base_revision, path, status)
             )
         else:
             assert head_revision is not None
@@ -287,13 +294,25 @@ def analyze(
             key = _symbol_key(symbol)
             change = "modified" if key in base_symbols else "added"
             impacts[key] = symbol, change, head_data
-            if not any(entry["qualname"] == symbol["qualname"] for entry in file_symbols):
+            if not any(
+                entry["qualname"] == symbol["qualname"] for entry in file_symbols
+            ):
                 file_symbols.append(_file_symbol(symbol, change))
 
-        if not file_symbols and (current_module or old_module) and (added_ranges or removed_ranges):
+        if (
+            not file_symbols
+            and (current_module or old_module)
+            and (added_ranges or removed_ranges)
+        ):
             module = current_module or old_module
             data = head_data if current_module else base_data
-            change = "modified" if current_module and old_module else "added" if current_module else "deleted"
+            change = (
+                "modified"
+                if current_module and old_module
+                else "added"
+                if current_module
+                else "deleted"
+            )
             line = added_ranges[0][0] if added_ranges else 1
             synthetic = {
                 "id": f"{module['id']}:<module>",
@@ -316,7 +335,10 @@ def analyze(
                 "status": status,
                 "added": added_count,
                 "deleted": removed_count,
-                "symbols": sorted(file_symbols, key=lambda symbol: (symbol["line"], symbol["qualname"])),
+                "symbols": sorted(
+                    file_symbols,
+                    key=lambda symbol: (symbol["line"], symbol["qualname"]),
+                ),
             }
         )
 
@@ -331,18 +353,36 @@ def analyze(
         impact_records.append({"symbol": node, "callers": callers})
         changed_module = module_records.setdefault(
             symbol["module"],
-            {"name": symbol["module"], "path": symbol["path"], "changed": 0, "callers": 0, "caller_modules": set()},
+            {
+                "name": symbol["module"],
+                "path": symbol["path"],
+                "changed": 0,
+                "callers": 0,
+                "caller_modules": set(),
+            },
         )
         changed_module["changed"] += 1
         changed_module["callers"] += len(callers)
         for caller in callers:
             record = module_records.setdefault(
                 caller["module"],
-                {"name": caller["module"], "path": caller["path"], "changed": 0, "callers": 0, "caller_modules": set()},
+                {
+                    "name": caller["module"],
+                    "path": caller["path"],
+                    "changed": 0,
+                    "callers": 0,
+                    "caller_modules": set(),
+                },
             )
             record["caller_modules"].add(symbol["module"])
 
-    impact_records.sort(key=lambda entry: (entry["symbol"]["path"], entry["symbol"]["line"], entry["symbol"]["qualname"]))
+    impact_records.sort(
+        key=lambda entry: (
+            entry["symbol"]["path"],
+            entry["symbol"]["line"],
+            entry["symbol"]["qualname"],
+        )
+    )
     modules = []
     for record in module_records.values():
         modules.append({**record, "caller_modules": sorted(record["caller_modules"])})
@@ -358,24 +398,34 @@ def analyze(
 
 
 def render_terminal(report: dict[str, Any]) -> str:
-    lines = [f"Git 改动影响分析：{Path(report['repo']).name}（{report['base']} → {report['head']}）"]
+    lines = [
+        f"Git 改动影响分析：{Path(report['repo']).name}（{report['base']} → {report['head']}）"
+    ]
     if not report["files"]:
         return lines[0] + "\n没有发现差异文件。\n"
     lines.extend(["", f"差异文件（{len(report['files'])}）"])
     for file in report["files"]:
-        lines.append(f"  {file['status']} {file['path']}（+{file['added']}/-{file['deleted']} 行）")
+        lines.append(
+            f"  {file['status']} {file['path']}（+{file['added']}/-{file['deleted']} 行）"
+        )
         for symbol in file["symbols"]:
-            lines.append(f"    {symbol['change']} {symbol['kind']}：{symbol['qualname']}（{symbol['path']}:{symbol['line']}）")
+            lines.append(
+                f"    {symbol['change']} {symbol['kind']}：{symbol['qualname']}（{symbol['path']}:{symbol['line']}）"
+            )
 
     lines.extend(["", "受影响函数与直接调用者"])
     if not report["impacts"]:
         lines.append("  未在差异行中发现可定位的函数或模块符号。")
     for impact in report["impacts"]:
         symbol = impact["symbol"]
-        lines.append(f"  {symbol['change']} {symbol['qualname']}（{symbol['path']}:{symbol['line']}）")
+        lines.append(
+            f"  {symbol['change']} {symbol['qualname']}（{symbol['path']}:{symbol['line']}）"
+        )
         if impact["callers"]:
             for caller in impact["callers"]:
-                lines.append(f"    调用者：{caller['module']}.{caller['qualname']}（{caller['path']}:{caller['line']}）")
+                lines.append(
+                    f"    调用者：{caller['module']}.{caller['qualname']}（{caller['path']}:{caller['line']}）"
+                )
         else:
             lines.append("    未发现直接调用者。")
 
@@ -385,7 +435,9 @@ def render_terminal(report: dict[str, Any]) -> str:
     for module in report["modules"]:
         caller_modules = "、".join(module["caller_modules"])
         suffix = f"；调用者模块：{caller_modules}" if caller_modules else ""
-        lines.append(f"  {module['name']}（{module['path']}）：改动符号 {module['changed']} 个，直接调用者 {module['callers']} 个{suffix}")
+        lines.append(
+            f"  {module['name']}（{module['path']}）：改动符号 {module['changed']} 个，直接调用者 {module['callers']} 个{suffix}"
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -413,8 +465,8 @@ def render_html(report: dict[str, Any]) -> str:
         if impact_href:
             path_label = f'<a href="{impact_href}">{path_label}</a>'
         parts.append(
-            f'<li>{path_label} '
-            f'{esc(file["status"])}（+{file["added"]}/-{file["deleted"]} 行）</li>'
+            f"<li>{path_label} "
+            f"{esc(file['status'])}（+{file['added']}/-{file['deleted']} 行）</li>"
         )
     parts.append("</ul></section><section><h2>受影响函数与直接调用者</h2>")
     if not report["impacts"]:
@@ -441,15 +493,15 @@ def render_html(report: dict[str, Any]) -> str:
             parts.append("<ul>")
             for caller_index, caller in enumerate(impact["callers"], 1):
                 source_id = f"caller-source-{index}-{caller_index}"
-                location = f'{esc(caller["path"])}:{esc(caller["line"])}'
+                location = f"{esc(caller['path'])}:{esc(caller['line'])}"
                 caller_location = (
                     f'<a href="#{source_id}">{location}</a>'
                     if caller["source"]
                     else location
                 )
                 parts.append(
-                    f'<li>{esc(caller["module"])}.{esc(caller["qualname"])} '
-                    f'（{caller_location}）'
+                    f"<li>{esc(caller['module'])}.{esc(caller['qualname'])} "
+                    f"（{caller_location}）"
                 )
                 if caller["source"]:
                     parts.append(
@@ -463,8 +515,8 @@ def render_html(report: dict[str, Any]) -> str:
         caller_modules = "、".join(module["caller_modules"]) or "无"
         parts.append(
             f'<li class="module"><code>{esc(module["name"])}</code>（{esc(module["path"])}）：'
-            f'改动符号 {module["changed"]} 个，直接调用者 {module["callers"]} 个；'
-            f'调用者模块：{esc(caller_modules)}</li>'
+            f"改动符号 {module['changed']} 个，直接调用者 {module['callers']} 个；"
+            f"调用者模块：{esc(caller_modules)}</li>"
         )
     parts.extend(["</ul></section></body></html>", ""])
     return "\n".join(parts)

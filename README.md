@@ -256,6 +256,7 @@ uv run atlas serve .atlas
 试用示例商店：创建本地示例分支，并查看 Atlas 将分析的差异：
 
 ```sh
+# 首次使用全新工作区时初始化示例仓库
 sh examples/sample-project/setup_git.sh
 git -C examples/sample-project diff --stat main feature
 uv run atlas review --repo examples/sample-project --base main --head feature --html /tmp/review.html
@@ -268,12 +269,14 @@ uv run atlas review --repo examples/sample-project --base main --head feature --
 `change-impact` 根据 Git 差异定位变更涉及的函数，列出这些函数的直接调用者和相关模块，并在终端摘要与离线 HTML 报告中显示源码路径和行号。可以比较任意两个提交、分支或标签，也可以分析当前工作区中尚未提交的改动：
 
 ```sh
+# 首次使用全新工作区时初始化示例仓库，已初始化则跳过
+sh examples/sample-project/setup_git.sh
 uv run atlas change-impact --repo examples/sample-project --base main --head feature --html /tmp/change-impact.html
-uv run atlas change-impact --repo . --working-tree --html /tmp/worktree-impact.html
-uv run atlas change-impact --repo . --working-tree --file src/service.py --file src/api.py
+uv run atlas change-impact --repo /path/to/repo --working-tree --html /tmp/worktree-impact.html
+uv run atlas change-impact --repo /path/to/repo --working-tree --file src/service.py --file src/api.py
 ```
 
-第一条命令分析 `main` 到 `feature` 的已提交差异，第二条命令分析工作区改动。可重复指定 `--file 相对路径`，只分析列出的差异文件，如第三条命令所示。终端会打印变更文件、受影响函数、直接调用者及模块摘要；打开生成的 HTML 报告可点击源码位置查看对应代码。该命令适合在提交前快速核对改动范围。
+第一条命令初始化附带的小型 Git 示例并分析 `main` 到 `feature` 的已提交差异。工作区模式会比较 `HEAD` 与当前工作区，包含已修改、已暂存和未跟踪的源码文件。可重复指定 `--file 相对路径`，只分析列出的差异文件。终端摘要和 HTML 报告会列出变更文件、受影响符号、直接调用者的模块与源码行号，以及相关模块摘要。
 
 ## 开发
 

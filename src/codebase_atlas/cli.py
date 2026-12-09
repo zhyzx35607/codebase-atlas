@@ -307,16 +307,24 @@ def _parser() -> argparse.ArgumentParser:
         "--repo", type=Path, required=True, help="Git 仓库目录"
     )
     change_source = change_impact_command.add_mutually_exclusive_group(required=True)
-    change_source.add_argument("--working-tree", action="store_true", help="比较 HEAD 与当前工作区")
+    change_source.add_argument(
+        "--working-tree", action="store_true", help="比较 HEAD 与当前工作区"
+    )
     change_source.add_argument("--base", help="基准提交、分支或标签；需同时指定 --head")
     change_impact_command.add_argument(
         "--head", help="目标提交、分支或标签（与 --base 配合使用）"
     )
     change_impact_command.add_argument(
-        "--file", action="append", default=[], metavar="路径", help="只分析指定的差异文件，可重复指定"
+        "--file",
+        action="append",
+        default=[],
+        metavar="路径",
+        help="只分析指定的差异文件，可重复指定",
     )
     change_impact_command.add_argument(
-        "--html", type=Path, help="生成离线 HTML 报告（默认：仓库/.atlas/change-impact.html）"
+        "--html",
+        type=Path,
+        help="生成离线 HTML 报告（默认：仓库/.atlas/change-impact.html）",
     )
 
     impact_command = commands.add_parser(

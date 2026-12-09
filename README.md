@@ -114,7 +114,7 @@ uv run atlas diagram /tmp/atlas-architecture-demo --format mermaid --out /tmp/ar
 
 ## 生成可点击的模块依赖图
 
-`atlas dependency-map` 为 Python 或 Rust 项目生成独立 HTML 图表。它复用 Atlas 的代码索引，展示静态可解析的项目内导入和调用关系；外部依赖及无法静态确认的关系不会加入图中。
+`atlas dependency-map` 为 Python 或 Rust 项目生成独立 HTML 图表，并复用 Atlas 的代码索引。图中展示项目内可静态解析的导入和调用关系，排除外部依赖及无法确认的关系。节点会显示模块的关系数量，可帮助发现连接较多的区域。
 
 从仓库根目录运行示例命令：
 
@@ -122,7 +122,7 @@ uv run atlas diagram /tmp/atlas-architecture-demo --format mermaid --out /tmp/ar
 uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependency-map.html
 ```
 
-省略 `--html` 时，文件默认写入项目的 `.atlas/dependency-map.html`。打开 HTML 后，可按软件包、目录或语言筛选，选择模块节点以高亮其上下游关系并查看源码摘要和符号；源码链接会带上对应文件及行号。图表可直接离线打开，无需启动 `serve`。示例项目见 [`examples/dependency_map/`](examples/dependency_map/README.md)。
+省略 `--html` 时，文件默认写入项目的 `.atlas/dependency-map.html`。打开 HTML 后，可按软件包、目录或语言筛选；点击模块节点可高亮它依赖的模块和依赖它的模块，并查看源码、符号和关系。源码链接包含文件路径与行号。图表可离线打开，无需启动 `serve`。示例项目见 [`examples/dependency_map/`](examples/dependency_map/README.md)。
 
 需要 JSON 数据时，可使用 `atlas graph` 扫描并同时导出 JSON 和 HTML。图中箭头从模块指向其依赖项，节点显示模块名、源码位置和关系数量；同一模块对的多次导入或调用会合并到一条边。
 

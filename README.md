@@ -8,7 +8,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
-- 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
+- 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险，并用 `change-impact` 查看 Git 改动符号及其调用者。
 - 使用 `history view` 按文件、Python 类或函数浏览 Git 提交时间线，并生成可离线打开的演进报告。
 
 ## 安装与快速开始
@@ -18,7 +18,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 ```sh
 export TMPDIR="$PWD/.tmp"
 export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
-uv sync
+uv sync --dev
 uv run atlas scan ./project --out .atlas
 uv run atlas serve .atlas
 uv run atlas graph --root ./project
@@ -342,14 +342,17 @@ uv run atlas review --repo examples/sample-project --base main --head feature --
 `change-impact` 根据 Git 差异定位变更涉及的函数，列出这些函数的直接调用者和相关模块，并在终端摘要与离线 HTML 报告中显示源码路径和行号。可以比较任意两个提交、分支或标签，也可以分析当前工作区中尚未提交的改动：
 
 ```sh
-# 首次使用全新工作区时初始化示例仓库，已初始化则跳过
-sh examples/sample-project/setup_git.sh
-uv run atlas change-impact --repo examples/sample-project --base main --head feature --html /tmp/change-impact.html
-uv run atlas change-impact --repo /path/to/repo --working-tree --html /tmp/worktree-impact.html
+mkdir -p .tmp
+export TMPDIR="$PWD/.tmp"
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
+uv sync --dev
+sh examples/change_impact/setup_git.sh
+uv run atlas change-impact --repo examples/change_impact/repository --base main --head feature --html .tmp/change-impact.html
+uv run atlas change-impact --repo /path/to/repo --working-tree --html .tmp/worktree-impact.html
 uv run atlas change-impact --repo /path/to/repo --working-tree --file src/service.py --file src/api.py
 ```
 
-第一条命令初始化附带的小型 Git 示例并分析 `main` 到 `feature` 的已提交差异。工作区模式会比较 `HEAD` 与当前工作区，包含已修改、已暂存和未跟踪的源码文件。可重复指定 `--file 相对路径`，只分析列出的差异文件。终端摘要和 HTML 报告会列出变更文件、受影响符号、直接调用者的模块与源码行号，以及相关模块摘要。
+示例命令初始化附带的小型 Git 项目，比较 `main` 到 `feature` 的提交差异。报告应列出变更函数 `shop.pricing.calculate_discount`、直接调用者 `shop.checkout.build_invoice`，以及两个模块摘要。HTML 中点击源码位置会跳到报告内对应的源码摘录，并显示仓库相对路径和准确行号。工作区模式会比较 `HEAD` 与当前工作区，包含已修改、已暂存和未跟踪的源码文件。可重复指定 `--file 相对路径`，只分析列出的差异文件。完整示例与端到端冒烟命令见[Git 改动影响示例](examples/change_impact/README.md)。
 
 ## 开发
 

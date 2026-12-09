@@ -130,9 +130,7 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory() as directory:
         report_path = Path(directory) / "dynamic-callers.html"
-        run_callers(
-            "--symbol", "sample_store.callbacks.invoke", html=report_path
-        )
+        run_callers("--symbol", "sample_store.callbacks.invoke", html=report_path)
         dynamic_document = report_path.read_text(encoding="utf-8")
     assert "动态或未解析调用" in dynamic_document
     assert "动态调用" in dynamic_document

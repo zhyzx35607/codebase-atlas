@@ -175,9 +175,7 @@ class GitHistory:
             commits = self._records(output)
             for commit in commits:
                 changes = self._commit_files(commit["hash"], detect_renames=True)
-                commit["files"] = [
-                    item["path"] for item in changes
-                ]
+                commit["files"] = [item["path"] for item in changes]
                 commit["renames"] = [
                     {"from": item["previous_path"], "to": item["path"]}
                     for item in changes
@@ -205,9 +203,7 @@ class GitHistory:
         )
         hunks = []
         for line in diff.splitlines():
-            match = re.match(
-                r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line
-            )
+            match = re.match(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line)
             if match:
                 old_start, old_count, new_start, new_count = match.groups()
                 hunks.append(

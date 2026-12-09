@@ -314,7 +314,9 @@ def _parser() -> argparse.ArgumentParser:
     view_history = history_commands.add_parser(
         "view", help="按文件或函数、类查看提交时间线并生成离线报告"
     )
-    view_history.add_argument("query", metavar="文件或符号", help="仓库相对文件路径或符号名")
+    view_history.add_argument(
+        "query", metavar="文件或符号", help="仓库相对文件路径或符号名"
+    )
     view_history.add_argument("--repo", type=Path, required=True, help="Git 仓库目录")
     view_history.add_argument(
         "--atlas", type=Path, help="已生成的 Atlas 索引目录（默认：直接索引仓库）"

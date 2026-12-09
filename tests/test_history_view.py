@@ -201,7 +201,13 @@ class HistoryViewSmokeTest(unittest.TestCase):
             "pricing.py",
             date="2024-03-01T09:00:00+00:00",
         )
-        git(self.repository, "commit", "-qm", "重命名价格模块", date="2024-03-01T09:00:00+00:00")
+        git(
+            self.repository,
+            "commit",
+            "-qm",
+            "重命名价格模块",
+            date="2024-03-01T09:00:00+00:00",
+        )
 
         report = Path(self.temporary_directory.name) / "renamed-history.html"
         terminal = self.run_view("pricing.py", report)

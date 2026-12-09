@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -45,7 +46,9 @@ def test_review_cli_links_changed_symbols_to_call_sites(tmp_path):
     markdown = tmp_path / "checklist.md"
     run = subprocess.run(
         [
-            "codebase-atlas",
+            sys.executable,
+            "-m",
+            "atlas",
             "review",
             "--repo",
             repo,

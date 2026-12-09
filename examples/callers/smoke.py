@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,17 +11,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = Path(__file__).resolve().parent / "project"
 TARGET = "sample_store.pricing.calculate_discount"
-CLI = (
-    os.environ.get("ATLAS_EXECUTABLE")
-    or shutil.which("atlas")
-    or str(Path(sys.executable).absolute().parent / "atlas")
-)
+CLI = os.environ.get("ATLAS_EXECUTABLE")
+CLI_COMMAND = [CLI] if CLI else [sys.executable, "-m", "atlas"]
 
 
 def run_callers(*selection: str, html: Path | None = None, depth: int = 3) -> str:
-    if not Path(CLI).is_file():
-        raise SystemExit("未找到已安装的 atlas；请先运行 `uv pip install -e .`。")
-    command = [CLI, "callers", str(PROJECT), *selection, "--depth", str(depth)]
+    if CLI and not Path(CLI).is_file():
+        raise SystemExit(f"ATLAS_EXECUTABLE 指定的文件不存在：{CLI}")
+    command = [*CLI_COMMAND, "callers", str(PROJECT), *selection, "--depth", str(depth)]
     if html is not None:
         command.extend(["--html", str(html)])
     result = subprocess.run(
@@ -136,7 +132,7 @@ def main() -> None:
     assert "动态调用" in dynamic_document
 
     help_result = subprocess.run(
-        [CLI, "callers", "--help"],
+        [*CLI_COMMAND, "callers", "--help"],
         cwd=ROOT,
         check=True,
         capture_output=True,

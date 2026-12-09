@@ -175,9 +175,7 @@ class GitHistory:
             commits = self._records(output)
             for commit in commits:
                 changes = self._commit_files(commit["hash"], detect_renames=True)
-                commit["files"] = [
-                    item["path"] for item in changes
-                ]
+                commit["files"] = [item["path"] for item in changes]
                 commit["renames"] = [
                     {"from": item["previous_path"], "to": item["path"]}
                     for item in changes
@@ -205,9 +203,7 @@ class GitHistory:
         )
         hunks = []
         for line in diff.splitlines():
-            match = re.match(
-                r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line
-            )
+            match = re.match(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", line)
             if match:
                 old_start, old_count, new_start, new_count = match.groups()
                 hunks.append(
@@ -271,22 +267,36 @@ class GitHistory:
         except (HistoryError, ValueError) as error:
             return {"available": False, "reason": str(error)}
 
-    def file_patch(self, revision: str, path: str) -> dict[str, Any]:
-        """Return one file's patch from a commit without reading other files."""
+    def file_patch(
+        self,
+        revision: str,
+        path: str,
+        *,
+        previous_repo_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Return one file's patch, including both paths when it was renamed."""
         try:
             full_hash = self._run(
                 "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"
             ).strip()
             repo_path = self._path(path)
+            pathspecs = [f":(literal){repo_path}"]
+            if previous_repo_path is not None:
+                previous_path = PurePosixPath(previous_repo_path.replace("\\", "/"))
+                if previous_path.is_absolute() or any(
+                    part in {"", ".", ".."} for part in previous_path.parts
+                ):
+                    raise HistoryError("Use a repository-relative previous file path.")
+                pathspecs.append(f":(literal){previous_path.as_posix()}")
             patch = self._run(
                 "show",
                 "--format=",
                 "--no-ext-diff",
-                "--no-renames",
+                "--find-renames",
                 "--unified=3",
                 full_hash,
                 "--",
-                f":(literal){repo_path}",
+                *pathspecs,
                 timeout=30,
             )
             return {"available": True, "patch": patch}

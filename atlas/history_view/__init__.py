@@ -68,8 +68,7 @@ def _source_preview(
     first = max(1, line - 3)
     last = min(len(lines), max(line + 7, first + 11))
     return first, [
-        {"line": number, "text": lines[number - 1]}
-        for number in range(first, last + 1)
+        {"line": number, "text": lines[number - 1]} for number in range(first, last + 1)
     ]
 
 
@@ -140,15 +139,26 @@ def _patches_for(
     history: GitHistory,
     commits: list[dict[str, Any]],
     git_path: str,
+    path_by_commit: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     results = []
     tracked_path = git_path
     for entry in commits:
+        tracked_path = (path_by_commit or {}).get(entry["hash"], tracked_path)
         patch = ""
         if tracked_path in entry.get("files", []):
             patch_path = _project_path(history, tracked_path)
+            previous_repo_path = None
+            for rename in entry.get("renames", []):
+                if rename.get("to") == tracked_path:
+                    previous_repo_path = str(rename["from"])
+                    break
             diff_result = (
-                history.file_patch(entry["hash"], patch_path)
+                history.file_patch(
+                    entry["hash"],
+                    patch_path,
+                    previous_repo_path=previous_repo_path,
+                )
                 if patch_path is not None
                 else {"available": False}
             )
@@ -266,11 +276,25 @@ def analyze(
         report["reason"] = result.get("reason")
         return report
 
+    path_by_commit = None
+    if symbol is not None:
+        file_history = history.file_history(relative_path, limit=100)
+        if file_history.get("available"):
+            path_by_commit = {}
+            tracked_path = _git_path(history, relative_path)
+            for entry in file_history.get("commits", []):
+                path_by_commit[entry["hash"]] = tracked_path
+                for rename in entry.get("renames", []):
+                    if rename.get("to") == tracked_path:
+                        tracked_path = str(rename["from"])
+                        break
+
     report["available"] = True
     report["commits"] = _patches_for(
         history,
         result.get("commits", []),
         _git_path(history, relative_path),
+        path_by_commit,
     )
     return report
 
@@ -325,16 +349,16 @@ def render_html(report: dict[str, Any]) -> str:
         patch = commit.get("patch", "")
         short_hash = commit.get("short_hash", "")
         commit_cards.append(
-            "<article class=\"commit\">"
-            "<div class=\"meta\">"
+            '<article class="commit">'
+            '<div class="meta">'
             f"<time>{_escape(commit.get('date', ''))}</time>"
             f"<span>{_escape(commit.get('author', '未知作者'))}</span>"
-            f"<code title=\"{_escape(commit.get('hash', ''))}\">{_escape(short_hash)}</code>"
+            f'<code title="{_escape(commit.get("hash", ""))}">{_escape(short_hash)}</code>'
             "</div>"
             f"<h2>{_escape(commit.get('subject', ''))}</h2>"
-            f"<p class=\"stats\">目标文件差异：<b>+{commit.get('additions', 0)}</b>"
+            f'<p class="stats">目标文件差异：<b>+{commit.get("additions", 0)}</b>'
             f" <b>−{commit.get('deletions', 0)}</b></p>"
-            f"<p><a href=\"#current-source\">跳到当前源码 ↗</a></p>"
+            f'<p><a href="#current-source">跳到当前源码 ↗</a></p>'
             "<details><summary>展开本次提交差异</summary>"
             f"<pre>{_escape(patch) if patch else '该提交没有可显示的文本差异。'}</pre>"
             "</details></article>"
@@ -344,14 +368,20 @@ def render_html(report: dict[str, Any]) -> str:
     preview_rows = []
     source_uri_base = source_uri.rsplit("#L", 1)[0] if source_uri else None
     for item in location.get("preview", []):
-        class_name = "source-line current" if item["line"] == location.get("line") else "source-line"
+        class_name = (
+            "source-line current"
+            if item["line"] == location.get("line")
+            else "source-line"
+        )
         line_uri = (
-            f'{source_uri_base}#L{item["line"]}' if source_uri_base else f'#L{item["line"]}'
+            f"{source_uri_base}#L{item['line']}"
+            if source_uri_base
+            else f"#L{item['line']}"
         )
         preview_rows.append(
             f'<div class="{class_name}" id="L{item["line"]}">'
             f'<a href="{_escape(line_uri)}">{item["line"]}</a>'
-            f'<code>{_escape(item["text"])}</code></div>'
+            f"<code>{_escape(item['text'])}</code></div>"
         )
     preview_html = "\n".join(preview_rows) or '<p class="muted">当前源码不可用。</p>'
     symbol_kind = symbol.get("kind")
@@ -360,7 +390,9 @@ def render_html(report: dict[str, Any]) -> str:
     if not report.get("available"):
         status = f'<p class="error">{_escape(report.get("reason") or "无法读取 Git 历史。")}</p>'
     else:
-        status = f'<p class="summary">共找到 {len(report.get("commits", []))} 次相关提交</p>'
+        status = (
+            f'<p class="summary">共找到 {len(report.get("commits", []))} 次相关提交</p>'
+        )
 
     return f"""<!doctype html>
 <html lang="zh-CN">
@@ -402,11 +434,11 @@ pre {{ max-height: 28rem; overflow: auto; padding: 14px; border-radius: 8px; bac
 <body>
 <header><p class="eyebrow">{_escape(symbol_label)}Git 演进时间线</p>
 <h1>{_escape(subject)}</h1>
-<p>源码位置：{_escape(location.get('path', ''))}:{_escape(location.get('line', ''))}</p>
+<p>源码位置：{_escape(location.get("path", ""))}:{_escape(location.get("line", ""))}</p>
 {source_link}{status}</header>
 <main class="columns"><section aria-label="提交时间线">{commits_html}</section>
 <aside class="source" id="current-source"><h2>当前源码</h2>
-<span class="source-path">{_escape(location.get('path', ''))}:{_escape(location.get('line', ''))}</span>
+<span class="source-path">{_escape(location.get("path", ""))}:{_escape(location.get("line", ""))}</span>
 {source_link}<div class="source-code">{preview_html}</div></aside></main>
 </body>
 </html>

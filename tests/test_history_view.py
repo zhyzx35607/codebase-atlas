@@ -201,7 +201,13 @@ class HistoryViewSmokeTest(unittest.TestCase):
             "pricing.py",
             date="2024-03-01T09:00:00+00:00",
         )
-        git(self.repository, "commit", "-qm", "重命名价格模块", date="2024-03-01T09:00:00+00:00")
+        git(
+            self.repository,
+            "commit",
+            "-qm",
+            "重命名价格模块",
+            date="2024-03-01T09:00:00+00:00",
+        )
 
         report = Path(self.temporary_directory.name) / "renamed-history.html"
         terminal = self.run_view("pricing.py", report)
@@ -211,6 +217,44 @@ class HistoryViewSmokeTest(unittest.TestCase):
         html = report.read_text(encoding="utf-8")
         self.assertIn("price * 2", html)
         self.assertIn("price * 3", html)
+
+        file_result = self.run_json_view("pricing.py")
+        rename_commit = file_result["commits"][0]
+        self.assertEqual(rename_commit["subject"], "重命名价格模块")
+        self.assertEqual(rename_commit["additions"], 0)
+        self.assertEqual(rename_commit["deletions"], 0)
+
+        symbol_result = self.run_json_view("calculate_total", kind="symbol")
+        changed_commit = next(
+            commit
+            for commit in symbol_result["commits"]
+            if commit["hash"] == self.changed_commit
+        )
+        self.assertIn("price * 2", changed_commit["patch"])
+        self.assertIn("price * 3", changed_commit["patch"])
+        self.assertGreater(changed_commit["additions"], 0)
+        self.assertGreater(changed_commit["deletions"], 0)
+
+    def run_json_view(self, query: str, *, kind: str = "auto") -> dict[str, object]:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(
+                main(
+                    [
+                        "history",
+                        "view",
+                        query,
+                        "--repo",
+                        str(self.repository),
+                        "--kind",
+                        kind,
+                        "--format",
+                        "json",
+                    ]
+                ),
+                0,
+            )
+        return json.loads(output.getvalue())
 
 
 if __name__ == "__main__":

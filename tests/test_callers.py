@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from atlas.callers import analyze, render_html, render_text
+from codebase_atlas.cli import main
 
 PROJECT = Path(__file__).resolve().parents[1] / "examples" / "callers" / "project"
 
@@ -155,3 +156,38 @@ def test_nested_scope_bindings_do_not_resolve_as_module_callers(tmp_path: Path) 
         item["target"] == "selected" and item["source"] == "selected(1)"
         for item in rebound["unresolved"]
     )
+
+
+def test_callers_cli_prints_call_sites_and_writes_offline_html(
+    tmp_path: Path, capsys
+) -> None:
+    output = tmp_path / "callers.html"
+
+    status = main(
+        [
+            "callers",
+            str(PROJECT),
+            "--symbol",
+            "sample_store.pricing.calculate_discount",
+            "--depth",
+            "2",
+            "--html",
+            str(output),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert status == 0
+    assert "sample_store/checkout.py" in captured.out
+    assert "discount_for_order(subtotal, rate)" in captured.out
+    assert "submit_order" in captured.out
+    assert "checkout_route" not in captured.out
+    assert "已写入离线 HTML 报告" in captured.out
+    document = output.read_text(encoding="utf-8")
+    edge = analyze(
+        PROJECT,
+        symbol="sample_store.pricing.calculate_discount",
+        depth=1,
+    )["callers"][0]
+    assert f"{edge['path']}:{edge['line']}" in document
+    assert edge["source"] in document

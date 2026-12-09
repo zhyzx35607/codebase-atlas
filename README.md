@@ -8,13 +8,14 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
 - 使用 `graph` 为 Python 或 Rust 仓库生成可离线打开的模块依赖图，按目录或语言筛选节点并跳转到源码。
-- 使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
+- 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
 
 ## 安装与快速开始
 
 需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库中安装依赖，为 Python 项目建立索引并启动本地浏览器；也可直接为 Python 或 Rust 仓库生成模块依赖图：
 
 ```sh
+export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
 uv sync
 uv run atlas scan ./project --out .atlas
 uv run atlas serve .atlas
@@ -25,19 +26,19 @@ uv run atlas graph --root ./project
 
 ## 查找 Python 函数的调用者
 
-`atlas callers` 从指定函数向上追踪直接调用者和有限层数的上游调用者。目标可通过模块限定符号指定，也可用文件和行号选择定义。`--depth` 是从目标开始的最大调用边数。终端会列出每个静态调用点的文件、行号和代码片段；无法确认目标的动态调用会单独标注，不会冒充精确结果。
+`atlas callers` 从指定函数向上追踪直接调用者和有限层数的上游调用者。它能识别同模块调用、可静态解析的项目模块导入以及导入别名调用；同名但不相关的函数不会仅凭名称混入结果。目标可通过模块限定符号指定，也可用文件和行号选择定义。`--depth` 是从目标开始的最大调用边数。终端会列出每个静态调用点的文件、行号和代码片段；所选函数内部无法确认目标的动态调用会作为未解析项单独标注，不会加入调用链。
 
 查询示例商店的订单折扣函数，并查看三层调用链：
 
 ```sh
-uv run atlas callers examples/callers/project --symbol sample_store.pricing.calculate_discount --depth 3
-uv run atlas callers examples/callers/project --file sample_store/pricing.py --line 4 --depth 3 --html /tmp/callers.html
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run atlas callers examples/callers/project --symbol sample_store.pricing.calculate_discount --depth 3
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run atlas callers examples/callers/project --file sample_store/pricing.py --line 4 --depth 3 --html /tmp/callers.html
 ```
 
-打开 `/tmp/callers.html` 后，点击调用位置可在报告侧栏查看对应的调用语句和精确文件行号，并可从侧栏链接打开本机源码文件。示例含跨文件导入别名、同名函数和动态回调；安装后的 CLI 冒烟脚本位于 `examples/callers/smoke.py`：
+打开 `/tmp/callers.html` 后，点击调用位置可在报告侧栏查看对应的调用语句和精确文件行号，并可从侧栏链接打开本机源码文件。示例含跨文件导入别名、同名函数和动态回调；查询 `sample_store.callbacks.invoke` 可看到未解析的回调调用。安装后的 CLI 冒烟脚本位于 `examples/callers/smoke.py`：
 
 ```sh
-uv run python examples/callers/smoke.py
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run python examples/callers/smoke.py
 ```
 
 ## 查看直接调用关系

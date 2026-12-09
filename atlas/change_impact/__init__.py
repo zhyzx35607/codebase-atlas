@@ -19,6 +19,9 @@ from codebase_atlas.review_risk import (
     _specific_symbols,
     _symbol_key,
 )
+from codebase_atlas.review_risk import (
+    _index_snapshot as _index_snapshot,
+)
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 

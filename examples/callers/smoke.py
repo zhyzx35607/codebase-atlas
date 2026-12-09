@@ -90,6 +90,10 @@ def main() -> None:
     )
     assert "reporting.py" not in depth_three, "同名报表函数不能混入定价函数的调用链"
 
+    # 动态回调应留在未解析项中，不能伪装成已确认的调用关系。
+    dynamic = run_callers("--symbol", "sample_store.callbacks.invoke")
+    assert "未解析" in dynamic and "callback(subtotal)" in dynamic
+
     # 深度按距目标的调用边数计算：第 2 层不应出现第 3 层入口。
     depth_two = run_callers("--symbol", TARGET, depth=2)
     assert "build_invoice" in depth_two and "submit_order" in depth_two
@@ -125,7 +129,7 @@ def main() -> None:
     assert "reporting.py" not in document, "HTML 调用链混入同名报表函数"
 
     print(
-        "调用者冒烟检查通过：CLI 查询、深度限制、同名隔离和 HTML 源码链接均符合预期。"
+        "调用者冒烟检查通过：CLI 查询、深度限制、同名隔离、动态调用标注和 HTML 源码链接均符合预期。"
     )
 
 

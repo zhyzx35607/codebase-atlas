@@ -283,6 +283,16 @@ def _parser() -> argparse.ArgumentParser:
         help="离线 HTML 输出路径（默认：仓库/.atlas/module-graph.html）",
     )
 
+    dependency_map_command = commands.add_parser(
+        "dependency-map", help="扫描项目并生成可点击的模块依赖图"
+    )
+    dependency_map_command.add_argument("project", type=Path, help="要扫描的项目目录")
+    dependency_map_command.add_argument(
+        "--html",
+        type=Path,
+        help="离线 HTML 输出路径（默认：项目目录/.atlas/dependency-map.html）",
+    )
+
     history_command = commands.add_parser(
         "history", help="查看文件、符号和提交的 Git 历史"
     )
@@ -913,6 +923,25 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"JSON：{json_output.resolve()}")
             print(f"离线 HTML：{html_output.resolve()}")
+            return 0
+        if args.command == "dependency-map":
+            from atlas.dependency_map import analyze as analyze_dependency_map
+            from atlas.dependency_map import render_html as render_dependency_map_html
+
+            root = args.project.expanduser().resolve()
+            graph = analyze_dependency_map(root)
+            html_output = (
+                args.html.expanduser().resolve()
+                if args.html is not None
+                else root / ".atlas" / "dependency-map.html"
+            )
+            source_root = Path(os.path.relpath(root, html_output.parent)).as_posix()
+            html_output.parent.mkdir(parents=True, exist_ok=True)
+            html_output.write_text(
+                render_dependency_map_html(graph, source_root=source_root),
+                encoding="utf-8",
+            )
+            print(f"已生成可点击的模块依赖图：{html_output}")
             return 0
         if args.command == "history":
             if args.history_command == "view":

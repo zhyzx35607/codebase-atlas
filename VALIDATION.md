@@ -10,6 +10,13 @@ Checked 2026-12-09 for Round 2 real-repository history-view E2E.
 - `python3 scripts/smoke_env_guide.py` passed its environment-value isolation check, and `PYTHONPATH=src python3 -m pytest -q tests/test_api_catalog.py::test_sensitive_defaults_are_redacted_from_catalog_outputs` passed (1 test), confirming sensitive defaults and credential-bearing URL parts are redacted from generated output.
 - `gitleaks protect --staged --redact` passed with no leaks found.
 
+Checked 2026-12-09 on origin/main for Git history view (before Round 2).
+
+- `PYTHONPATH=.:src pytest -q` passed (59 tests). `ruff check .` and `ruff format --check .` passed.
+- Followed `examples/history_view/README.md`: `setup_git.sh` created the three-commit Chinese fixture, the scan indexed 2 modules and 3 symbols, and file (`src/catalog.py`) and function (`price_for`) history queries each returned all three commits.
+- Read both generated offline HTML reports and verified the three commit subjects, `src/catalog.py` source location, `price_for` symbol, and expandable diff sections. Removed the generated fixture repository after checking it.
+- `PYTHONPATH=.:src python3 scripts/smoke_env_guide.py` passed its environment-value isolation check. `gitleaks detect --source . --redact` scanned 2 commits and found no leaks.
+
 Checked 2026-12-09 for Git change-impact analysis.
 
 - Reproduce the end-to-end Git scenario with `uv run --frozen pytest -q tests/test_change_impact.py`. It creates a temporary real Git repository, commits `pricing.calculate_discount` and its `checkout.build_invoice` caller, changes the discount from 10% to 20%, then invokes `python -m atlas change-impact --repo <repo> --base <base> --head <head> --html <report>`. The test asserts the changed function at `src/pricing.py:1`, direct caller at `src/checkout.py:4`, `pricing` and `checkout` module summaries, and the HTML caller-source anchor and source positions. Result: 3 passed.

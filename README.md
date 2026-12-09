@@ -7,7 +7,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 ## 功能亮点
 
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
-- 使用 `graph` 为 Python 或 Rust 仓库生成可离线打开的模块依赖图，按目录或语言筛选节点并跳转到源码。
+- 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
 - 使用 `history view` 按文件或 Python 符号浏览 Git 提交时间线，并生成可离线打开的演进报告。
 
@@ -21,6 +21,7 @@ uv sync
 uv run atlas scan ./project --out .atlas
 uv run atlas serve .atlas
 uv run atlas graph --root ./project
+uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependency-map.html
 ```
 
 打开 `serve` 打印的本地地址，搜索函数或路由并选择结果即可查看源码。`graph` 会在项目的 `.atlas/` 目录生成 JSON 数据和可离线打开的 HTML 图谱。依赖和影响分析会显示直接导入者与已解析的调用者；无法静态确认的引用会单独标注。
@@ -93,13 +94,23 @@ uv run atlas diagram /tmp/atlas-architecture-demo --format mermaid --out /tmp/ar
 
 ## 生成可点击的模块依赖图
 
-`atlas graph` 直接扫描 Python 和 Rust 仓库，在终端输出模块及依赖摘要，并生成 JSON 数据和可离线打开的 HTML 图谱。图中包含能够静态解析的项目内导入和调用关系。箭头从模块指向其依赖项，节点显示模块名、源码位置和关系数量。每个模块对只显示一条边，重复的导入或调用会合并到同一条边。节点关系数量按其入边和出边计数，目录、软件包或语言筛选后会按当前可见关系重新计算。
+`atlas dependency-map` 为 Python 或 Rust 项目生成独立 HTML 图表。它复用 Atlas 的代码索引，展示静态可解析的项目内导入和调用关系；外部依赖及无法静态确认的关系不会加入图中。
 
-指定仓库目录即可运行，默认文件写入该仓库的 `.atlas/module-graph.json` 和 `.atlas/module-graph.html`。也可用 `--json` 和 `--html` 指定输出文件。
+从仓库根目录运行示例命令：
+
+```sh
+uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependency-map.html
+```
+
+省略 `--html` 时，文件默认写入项目的 `.atlas/dependency-map.html`。打开 HTML 后，可按软件包、目录或语言筛选，选择模块节点以高亮其上下游关系并查看源码摘要和符号；源码链接会带上对应文件及行号。图表可直接离线打开，无需启动 `serve`。示例项目见 [`examples/dependency_map/`](examples/dependency_map/README.md)。
+
+需要 JSON 数据时，可使用 `atlas graph` 扫描并同时导出 JSON 和 HTML。图中箭头从模块指向其依赖项，节点显示模块名、源码位置和关系数量；同一模块对的多次导入或调用会合并到一条边。
 
 ```sh
 uv run atlas graph --root /path/to/repo
 ```
+
+`graph` 默认生成项目 `.atlas/` 下的 `module-graph.json` 和 `module-graph.html`，也可用 `--json` 与 `--html` 指定输出路径。关系数量按当前可见的入边和出边计算；目录、软件包或语言筛选后会随筛选结果更新。
 
 用仓库提供的 Python 商店示例和 Rust 示例生成图谱：
 

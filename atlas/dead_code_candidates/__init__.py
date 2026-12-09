@@ -5,8 +5,8 @@ from __future__ import annotations
 import csv
 import html
 import io
-from pathlib import Path
 import tokenize
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 

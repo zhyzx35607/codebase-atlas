@@ -7,6 +7,12 @@ Checked 2026-12-09 for Git change-impact analysis.
 - `uv run --frozen pytest -q` passed (53 tests). `uv run --frozen ruff check .`, `uv run --frozen ruff format --check .`, and `uv build` passed.
 - `uv run --frozen python scripts/smoke_env_guide.py` passed its environment-value isolation check. Gitleaks scan of the staged changes found no leaks.
 
+Checked 2026-12-09 for the dead-code candidates review.
+
+- `ruff check .` passed and `ruff format --check .` confirmed all 176 Python files are formatted.
+- The editable CLI installation in `/tmp/atlas-dc-round2-venv` passed `examples/dead_code_candidates/smoke.py`. The CSV/HTML checks excluded `normalize_name` and `startup_label`, listed `legacy_cache_key` and the `plugin_hook` public entry with the `__all__ 公开导出` flag, and verified both source paths, definition lines, and HTML source anchors.
+- `python3 scripts/smoke_env_guide.py` passed its environment-value isolation check. Gitleaks scan of the staged changes found no leaks.
+
 Checked 2026-12-08 for the callers feature.
 
 - `uv run pytest -q` passed (44 tests); Ruff lint and format checks passed, and `uv build` produced the source archive and wheel. `uv run python examples/callers/smoke.py` passed against the installed `.venv/bin/atlas` CLI; the runnable sample app printed `900`.

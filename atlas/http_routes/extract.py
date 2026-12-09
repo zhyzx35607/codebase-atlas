@@ -268,7 +268,10 @@ def extract_routes(
             parent_object = resolve_object(module_id, node.func.value)
             if not parent_object:
                 continue
-            framework = route_objects[parent_object]["framework"]
+            route_object = route_objects.get(parent_object)
+            if route_object is None:
+                continue
+            framework = route_object["framework"]
             if framework == "fastapi" and method == "include_router":
                 child_expression = (
                     node.args[0] if node.args else _keyword(node, "router")

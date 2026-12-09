@@ -10,6 +10,21 @@ from codebase_atlas.indexer import index_project, scan
 
 
 class RouteIndexTest(unittest.TestCase):
+    def test_ignores_calls_on_imported_non_route_objects(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            project = Path(temporary_directory) / "sample"
+            project.mkdir()
+            (project / "helpers.py").write_text(
+                "class Helper:\n    def run(self):\n        return None\n",
+                encoding="utf-8",
+            )
+            (project / "app.py").write_text(
+                "from helpers import Helper\nHelper.run()\n",
+                encoding="utf-8",
+            )
+
+            self.assertEqual(index_project(project)["routes"], [])
+
     def test_indexes_prefixes_methods_handlers_and_dynamic_paths(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             project = Path(temporary_directory) / "sample"

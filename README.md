@@ -263,6 +263,18 @@ uv run atlas review --repo examples/sample-project --base main --head feature --
 
 打开 `/tmp/review.html`，在“变更文件”中选择 `checkout`，再沿 `sample_shop.api.place_order` 跳转到调用它的代码行。Atlas 还会列出附近测试 `tests/test_checkout.py`。附近测试是根据文件命名或调用关系找到的审查线索。命令也会在终端打印审查清单；添加 `--markdown /tmp/review.md` 可将清单保存为 Markdown 文件，便于附在拉取请求中。
 
+## 查看 Git 改动影响
+
+`change-impact` 根据 Git 差异定位变更涉及的函数，列出这些函数的直接调用者和相关模块，并在终端摘要与离线 HTML 报告中显示源码路径和行号。可以比较任意两个提交、分支或标签，也可以分析当前工作区中尚未提交的改动：
+
+```sh
+uv run atlas change-impact --repo examples/sample-project --base main --head feature --html /tmp/change-impact.html
+uv run atlas change-impact --repo . --working-tree --html /tmp/worktree-impact.html
+uv run atlas change-impact --repo . --working-tree --file src/service.py --file src/api.py
+```
+
+第一条命令分析 `main` 到 `feature` 的已提交差异，第二条命令分析工作区改动。可重复指定 `--file 相对路径`，只分析列出的差异文件，如第三条命令所示。终端会打印变更文件、受影响函数、直接调用者及模块摘要；打开生成的 HTML 报告可点击源码位置查看对应代码。该命令适合在提交前快速核对改动范围。
+
 ## 开发
 
 ```sh

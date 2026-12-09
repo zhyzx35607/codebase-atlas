@@ -12,6 +12,15 @@ from urllib.parse import parse_qs, urlsplit
 from atlas.callers import analyze as analyze_callers
 from atlas.callers import render_html as render_callers_html
 from atlas.callers import render_text as render_callers_text
+from atlas.change_impact import (
+    analyze as analyze_change_impact,
+)
+from atlas.change_impact import (
+    render_html as render_change_impact_html,
+)
+from atlas.change_impact import (
+    render_terminal as render_change_impact_terminal,
+)
 from atlas.duplicate_blocks import find_duplicates
 from atlas.duplicate_blocks import render_html as render_duplicates_html
 from atlas.env_guide import analyze as analyze_env_guide
@@ -290,6 +299,25 @@ def _parser() -> argparse.ArgumentParser:
     review_command.add_argument("--head", required=True, help="目标版本")
     review_command.add_argument("--html", type=Path, help="生成可点击的 HTML 风险报告")
     review_command.add_argument("--markdown", type=Path, help="生成 Markdown 审查清单")
+
+    change_impact_command = commands.add_parser(
+        "change-impact", help="分析 Git 改动涉及的函数、直接调用者和模块"
+    )
+    change_impact_command.add_argument(
+        "--repo", type=Path, required=True, help="Git 仓库目录"
+    )
+    change_source = change_impact_command.add_mutually_exclusive_group(required=True)
+    change_source.add_argument("--working-tree", action="store_true", help="比较 HEAD 与当前工作区")
+    change_source.add_argument("--base", help="基准提交、分支或标签；需同时指定 --head")
+    change_impact_command.add_argument(
+        "--head", help="目标提交、分支或标签（与 --base 配合使用）"
+    )
+    change_impact_command.add_argument(
+        "--file", action="append", default=[], metavar="路径", help="只分析指定的差异文件，可重复指定"
+    )
+    change_impact_command.add_argument(
+        "--html", type=Path, help="生成离线 HTML 报告（默认：仓库/.atlas/change-impact.html）"
+    )
 
     impact_command = commands.add_parser(
         "impact", help="查看符号的调用者、导入者、相关测试和受影响路由"
@@ -858,6 +886,25 @@ def main(argv: list[str] | None = None) -> int:
                     output.parent.mkdir(parents=True, exist_ok=True)
                     output.write_text(render(report), encoding="utf-8")
                     print(f"Wrote {output}")
+            return 0
+        if args.command == "change-impact":
+            if args.working_tree and args.head is not None:
+                parser.error("--working-tree 不能与 --head 同时使用")
+            if not args.working_tree and args.head is None:
+                parser.error("使用 --base 时必须同时指定 --head")
+            report = analyze_change_impact(
+                args.repo,
+                base=args.base,
+                head=args.head,
+                working_tree=args.working_tree,
+                files=args.file,
+            )
+            print(render_change_impact_terminal(report), end="")
+            output = args.html or args.repo / ".atlas" / "change-impact.html"
+            output = output.expanduser()
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(render_change_impact_html(report), encoding="utf-8")
+            print(f"已生成离线 HTML 报告：{output}")
             return 0
         if args.command == "impact":
             legacy_invocation = args.symbol is not None

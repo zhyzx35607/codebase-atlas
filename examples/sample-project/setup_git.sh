@@ -32,7 +32,7 @@ def test_order_and_quote_totals():
     assert quote_order("book") == 12
 PY
 git add sample_shop tests
-git -c user.name=Fixture -c user.email=fixture@localhost commit --quiet -m "Add sample checkout"
+git -c user.name=Fixture -c user.email=fixture@localhost commit --quiet -m "新增示例订单结账"
 
 git switch --quiet --create feature
 cat > sample_shop/api.py <<'PY'
@@ -52,4 +52,4 @@ def quote_order(item_id):
     return checkout(item_id, 1)["total"]
 PY
 git add sample_shop/api.py
-git -c user.name=Fixture -c user.email=fixture@localhost commit --quiet -m "Apply a sample checkout coupon"
+git -c user.name=Fixture -c user.email=fixture@localhost commit --quiet -m "应用示例结账优惠"

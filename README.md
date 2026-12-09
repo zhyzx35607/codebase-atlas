@@ -9,14 +9,15 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
-- 使用 `history view` 按文件或 Python 符号浏览 Git 提交时间线，并生成可离线打开的演进报告。
+- 使用 `history view` 按文件、Python 类或函数浏览 Git 提交时间线，并生成可离线打开的演进报告。
 
 ## 安装与快速开始
 
 需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库中安装依赖，为 Python 项目建立索引并启动本地浏览器；也可直接为 Python 或 Rust 仓库生成模块依赖图：
 
 ```sh
-export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
+export TMPDIR="$PWD/.tmp"
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
 uv sync
 uv run atlas scan ./project --out .atlas
 uv run atlas serve .atlas
@@ -149,18 +150,27 @@ uv run atlas history commit HEAD --repo examples/history_fixture/repository
 
 ## 查看文件与符号的演进时间线
 
-`atlas history view` 可按仓库相对文件路径或 Python 函数、类名查询 Git 提交。终端会列出提交时间、作者、提交摘要和源码位置；离线 HTML 报告可展开每次提交的差异摘要，并从变更跳转到当前源码。命令默认直接扫描源码；也可用 `--atlas` 指定已有索引目录。
+`atlas history view` 可按仓库相对文件路径或 Python 类、函数名查询 Git 提交。终端会列出提交时间、作者、提交摘要、差异行数和源码位置；离线 HTML 报告可展开每次提交的差异，并从提交跳到报告中的当前源码预览或打开本机源码文件。命令默认直接扫描源码；也可用 `--atlas` 指定已有索引目录。文件路径会自动识别；同名符号有歧义时可传完整限定名，或用 `--kind file|symbol` 指定查询类型。`--format json` 可输出机器可读结果。
 
-仓库附带的示例会创建一个包含三次中文提交的真实 Git 项目，分别查询文件和函数并生成 HTML 报告：
+仓库附带的示例会创建一个包含三次中文提交的真实 Git 项目，分别查询文件、函数和类并生成 HTML 报告：
 
 ```sh
+export TMPDIR="$PWD/.tmp"
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
 sh examples/history_view/setup_git.sh
 uv run atlas scan examples/history_view/repository --out examples/history_view/repository/.atlas
 uv run atlas history view src/catalog.py --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas --html examples/history_view/repository/.atlas/catalog-history.html
 uv run atlas history view price_for --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas --html examples/history_view/repository/.atlas/price-for-history.html
+uv run atlas history view Catalog --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas --html examples/history_view/repository/.atlas/catalog-class-history.html
 ```
 
-打开生成的 HTML 文件可浏览提交时间线、展开单次提交的差异摘要，并点击源码位置查看当前文件。初始化脚本支持传入自定义仓库目录；若要重新生成默认示例，请先删除 `examples/history_view/repository`。
+打开生成的 HTML 文件可浏览提交时间线、展开单次提交的差异摘要，并跳到当前源码预览或点击链接打开源码文件。端到端脚本会创建临时 Git 仓库、建立索引并通过真实 CLI 分别查询文件、函数和类：
+
+```sh
+TMPDIR="$PWD/.tmp" UV_PROJECT_ENVIRONMENT="$PWD/.tmp/venv" uv run python examples/history_view/smoke.py
+```
+
+初始化脚本也支持传入自定义仓库目录；若要重新生成默认示例，请先删除 `examples/history_view/repository`。
 
 ## 扫描 FastAPI 路由并生成接口地图
 

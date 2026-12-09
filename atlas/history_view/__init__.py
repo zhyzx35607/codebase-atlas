@@ -29,12 +29,19 @@ def _repository_path(project: Path, query: str) -> str:
     candidate = Path(query).expanduser()
     if candidate.is_absolute():
         try:
-            return candidate.resolve().relative_to(project).as_posix()
+            relative = candidate.resolve().relative_to(project)
         except ValueError as error:
             raise ValueError("文件必须位于指定仓库目录中。") from error
+        if not relative.parts:
+            raise ValueError("请提供仓库内的文件路径，而不是仓库目录。")
+        return relative.as_posix()
 
     path = PurePosixPath(query.replace("\\", "/"))
-    if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+    if (
+        not path.parts
+        or path.is_absolute()
+        or any(part in {"", ".", ".."} for part in path.parts)
+    ):
         raise ValueError("请提供仓库内的相对文件路径。")
     return path.as_posix()
 
@@ -126,6 +133,13 @@ def _load_index(project: Path, atlas_dir: str | Path | None) -> dict[str, Any]:
         data = json.loads(index_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise ValueError(f"无法读取索引文件 {index_path}：{error}") from error
+    if not isinstance(data, dict):
+        raise TypeError(f"索引文件格式无效（需要 JSON 对象）：{index_path}")
+    symbols = data.get("symbols", [])
+    if not isinstance(symbols, list) or any(
+        not isinstance(symbol, dict) for symbol in symbols
+    ):
+        raise TypeError(f"索引文件中的 symbols 格式无效：{index_path}")
 
     source_root = data.get("source_root")
     if source_root:
@@ -254,7 +268,7 @@ def analyze(
                 end=end,
                 limit=limit,
             )
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, TypeError, ValueError, KeyError) as error:
         report["reason"] = str(error)
         return report
 

@@ -9,6 +9,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from atlas.api_diff import compare as compare_api_versions
+from atlas.api_diff import render_markdown as render_api_diff_markdown
 from atlas.architecture_report import generate as generate_architecture_report
 from atlas.callers import analyze as analyze_callers
 from atlas.callers import render_html as render_callers_html
@@ -464,6 +466,24 @@ def _parser() -> argparse.ArgumentParser:
     review_command.add_argument("--head", required=True, help="目标版本")
     review_command.add_argument("--html", type=Path, help="生成可点击的 HTML 风险报告")
     review_command.add_argument("--markdown", type=Path, help="生成 Markdown 审查清单")
+
+    api_diff_command = commands.add_parser(
+        "api-diff", help="比较两个 Git 版本的公开函数、类及签名变化"
+    )
+    api_diff_command.add_argument("base", metavar="基准版本", help="基准提交、分支或标签")
+    api_diff_command.add_argument("head", metavar="目标版本", help="目标提交、分支或标签")
+    api_diff_command.add_argument(
+        "--repo", type=Path, required=True, help="本地 Git 仓库目录"
+    )
+    api_diff_command.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="报告格式（默认：markdown）",
+    )
+    api_diff_command.add_argument(
+        "--output", type=Path, help="报告保存路径（默认：输出到终端）"
+    )
 
     change_impact_command = commands.add_parser(
         "change-impact", help="分析 Git 改动涉及的函数、直接调用者和模块"
@@ -1309,6 +1329,21 @@ def main(argv: list[str] | None = None) -> int:
                     output.parent.mkdir(parents=True, exist_ok=True)
                     output.write_text(render(report), encoding="utf-8")
                     print(f"Wrote {output}")
+            return 0
+        if args.command == "api-diff":
+            report = compare_api_versions(args.repo, args.base, args.head)
+            content = (
+                render_api_diff_markdown(report)
+                if args.format == "markdown"
+                else json.dumps(report, ensure_ascii=False, indent=2)
+            )
+            if args.output is None:
+                print(content, end="" if content.endswith("\n") else "\n")
+            else:
+                output = args.output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(content, encoding="utf-8")
+                print(f"已生成公开接口差异报告：{output}")
             return 0
         if args.command == "change-impact":
             if args.working_tree and args.head is not None:

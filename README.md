@@ -11,6 +11,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险，并用 `change-impact` 查看 Git 改动符号及其调用者。
 - 使用 `history view` 按文件、Python 类或函数浏览 Git 提交时间线，并生成可离线打开的演进报告。
+- 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
 
 ## 安装与快速开始
 
@@ -179,6 +180,23 @@ uv run atlas history commit HEAD --repo examples/history_fixture/repository
 ```
 
 任一历史命令都可添加 `--json` 输出机器可读的数据。每个示例目录只需运行一次初始化脚本；如需重建历史，先删除生成的 `repository` 目录，再重新运行脚本。
+
+## 比较两个版本的公开接口
+
+`atlas api-diff` 会比较指定 Git 仓库中两个提交、分支或标签的公开函数和类，列出新增、删除及签名变化，并为每项标出文件位置和对应版本的源码链接。可使用 `--format json` 输出机器可读结果。
+
+```sh
+uv run atlas api-diff BASE HEAD --repo /path/to/repository
+```
+
+仓库附带一个包含新增、删除和签名修改的原创 Git 示例。初始化示例后运行真实 CLI，并核对接口变化报告：
+
+```sh
+sh examples/api_diff/setup_git.sh
+uv run atlas api-diff v1 v3 --repo examples/api_diff/repository
+```
+
+该比较应报告 13 项变化，包含新增、删除和签名变化。示例及预期变更清单见 [`examples/api_diff/`](examples/api_diff/README.md)。
 
 ## 查看文件与符号的演进时间线
 

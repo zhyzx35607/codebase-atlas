@@ -15,6 +15,8 @@ from atlas.architecture_report import generate as generate_architecture_report
 from atlas.callers import analyze as analyze_callers
 from atlas.callers import render_html as render_callers_html
 from atlas.callers import render_text as render_callers_text
+from atlas.change_hotspots import analyze as analyze_change_hotspots
+from atlas.change_hotspots import render_html as render_change_hotspots_html
 from atlas.change_impact import (
     analyze as analyze_change_impact,
 )
@@ -423,6 +425,24 @@ def _parser() -> argparse.ArgumentParser:
         "--html",
         type=Path,
         help="离线 HTML 输出路径（默认：项目目录/.atlas/architecture-report.html）",
+    )
+
+    hotspots_command = commands.add_parser(
+        "hotspots", help="按 Git 提交范围统计文件与模块变更热点"
+    )
+    hotspots_command.add_argument(
+        "--repo", type=Path, default=Path("."), help="Git 仓库目录（默认：当前目录）"
+    )
+    hotspots_command.add_argument(
+        "--range",
+        dest="revision_range",
+        required=True,
+        help="Git 提交范围，例如 HEAD~20..HEAD",
+    )
+    hotspots_command.add_argument(
+        "--html",
+        type=Path,
+        help="HTML 报告输出路径（默认：仓库/.atlas/change-hotspots.html）",
     )
 
     module_reference_command = commands.add_parser(
@@ -1329,6 +1349,31 @@ def main(argv: list[str] | None = None) -> int:
                 f"{len(report['key_files'])} 个关键文件"
             )
             print(f"离线 HTML：{html_output}")
+            return 0
+        if args.command == "hotspots":
+            root = args.repo.expanduser().resolve()
+            html_output = (
+                args.html.expanduser().resolve()
+                if args.html is not None
+                else root / ".atlas" / "change-hotspots.html"
+            )
+            report = analyze_change_hotspots(root, args.revision_range)
+            repository_root = Path(
+                report.get("git_root", report.get("project", root))
+            ).resolve()
+            source_root = Path(
+                os.path.relpath(repository_root, html_output.parent)
+            ).as_posix()
+            if not source_root.endswith("/"):
+                source_root += "/"
+            html_output.parent.mkdir(parents=True, exist_ok=True)
+            html_output.write_text(
+                render_change_hotspots_html(report, source_root=source_root),
+                encoding="utf-8",
+            )
+            print(
+                f"已分析提交范围 {args.revision_range}，生成变更热点报告：{html_output}"
+            )
             return 0
         if args.command == "module-reference":
             root = args.project.expanduser().resolve()

@@ -13,6 +13,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险，并用 `change-impact` 查看 Git 改动符号及其调用者。
 - 使用 `history view` 按文件、Python 类或函数浏览 Git 提交时间线，并生成可离线打开的演进报告。
+- 使用 `hotspots` 按 Git 提交范围统计文件变更次数和目录模块热点，并生成可排序、可跳转源码的离线报告。
 - 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
 - 使用 `module-reference` 为指定 Python 模块生成中文接口速查页，集中查看公开类、函数、参数和可跳转的源码位置。
 
@@ -224,6 +225,18 @@ uv run atlas history commit HEAD --repo examples/history_fixture/repository
 ```
 
 任一历史命令都可添加 `--json` 输出机器可读的数据。每个示例目录只需运行一次初始化脚本；如需重建历史，先删除生成的 `repository` 目录，再重新运行脚本。
+
+## 查找近期变更热点
+
+`atlas hotspots` 按指定的 Git 提交范围统计每个文件的变更次数，并将文件按仓库内的父目录汇总为模块热点。报告默认按变更次数从高到低排列；在 HTML 页面中也可按次数排序。点击仓库相对路径可打开报告内对应的源码位置，帮助维护者从热点清单直接定位近期改动集中的区域。
+
+在当前仓库分析最近 20 个提交并生成报告：
+
+```sh
+uv run atlas hotspots --repo . --range HEAD~20..HEAD --html .atlas/change-hotspots.html
+```
+
+`--repo` 指定本地 Git 仓库，省略时使用当前目录；`--range` 必填，接受 Git 修订范围，例如 `main..feature` 或 `HEAD~20..HEAD`；`--html` 指定报告文件，省略时写入仓库的 `.atlas/change-hotspots.html`。执行完成后，用浏览器打开生成的 HTML，查看文件和模块统计并点击路径定位源码。
 
 ## 比较两个版本的公开接口
 

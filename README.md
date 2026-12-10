@@ -12,6 +12,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险，并用 `change-impact` 查看 Git 改动符号及其调用者。
 - 使用 `history view` 按文件、Python 类或函数浏览 Git 提交时间线，并生成可离线打开的演进报告。
 - 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
+- 使用 `module-reference` 为指定 Python 模块生成中文接口速查页，集中查看公开类、函数、参数和可跳转的源码位置。
 
 ## 安装与快速开始
 
@@ -197,6 +198,18 @@ uv run atlas api-diff v1 v3 --repo examples/api_diff/repository
 ```
 
 该比较应报告 13 项变化，包含新增、删除和签名变化。示例及预期变更清单见 [`examples/api_diff/`](examples/api_diff/README.md)。
+
+## 生成模块接口速查页
+
+`atlas module-reference` 会分析指定 Python 模块的公开类和函数，展示签名、参数及源码位置，并生成可离线浏览的中文 HTML。点击符号位置可跳回对应源码行，便于快速了解模块入口和调用方式。
+
+为示例商店的 `mini_shop.catalog` 模块生成速查页：
+
+```sh
+uv run atlas module-reference examples/mini_shop mini_shop.catalog --html /tmp/mini-shop-catalog.html
+```
+
+打开 `/tmp/mini-shop-catalog.html` 可查看 `Product`、`get_product` 等公开接口及其参数，并点击源码位置查看定义。该命令会直接读取项目源码，不要求预先生成浏览器索引；省略 `--html` 时，页面默认写入项目下的 `.atlas/module-reference/` 目录。
 
 ## 查看文件与符号的演进时间线
 

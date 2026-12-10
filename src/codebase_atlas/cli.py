@@ -47,6 +47,7 @@ from atlas.impact_report import analyze as analyze_impact_report
 from atlas.impact_report import render_html as render_impact_html
 from atlas.impact_report import render_json as render_impact_json
 from atlas.impact_report import render_terminal as render_impact_terminal
+from atlas.module_reference import generate_module_reference
 from atlas.reading_tours import (
     add_range_step,
     add_symbol_step,
@@ -386,6 +387,19 @@ def _parser() -> argparse.ArgumentParser:
         help="离线 HTML 输出路径（默认：项目目录/.atlas/architecture-report.html）",
     )
 
+    module_reference_command = commands.add_parser(
+        "module-reference", help="为指定模块生成中文接口速查页"
+    )
+    module_reference_command.add_argument("project", type=Path, help="项目目录")
+    module_reference_command.add_argument(
+        "module", help="模块名，例如 mini_shop.catalog"
+    )
+    module_reference_command.add_argument(
+        "--html",
+        type=Path,
+        help="HTML 输出路径（默认：项目目录/.atlas/module-reference/<模块名>.html）",
+    )
+
     history_command = commands.add_parser(
         "history", help="查看文件、符号和提交的 Git 历史"
     )
@@ -470,8 +484,12 @@ def _parser() -> argparse.ArgumentParser:
     api_diff_command = commands.add_parser(
         "api-diff", help="比较两个 Git 版本的公开函数、类及签名变化"
     )
-    api_diff_command.add_argument("base", metavar="基准版本", help="基准提交、分支或标签")
-    api_diff_command.add_argument("head", metavar="目标版本", help="目标提交、分支或标签")
+    api_diff_command.add_argument(
+        "base", metavar="基准版本", help="基准提交、分支或标签"
+    )
+    api_diff_command.add_argument(
+        "head", metavar="目标版本", help="目标提交、分支或标签"
+    )
     api_diff_command.add_argument(
         "--repo", type=Path, required=True, help="本地 Git 仓库目录"
     )
@@ -1226,6 +1244,16 @@ def main(argv: list[str] | None = None) -> int:
                 f"{len(report['key_files'])} 个关键文件"
             )
             print(f"离线 HTML：{html_output}")
+            return 0
+        if args.command == "module-reference":
+            root = args.project.expanduser().resolve()
+            html_output = (
+                args.html.expanduser().resolve()
+                if args.html is not None
+                else root / ".atlas" / "module-reference" / f"{args.module}.html"
+            )
+            output = generate_module_reference(root, args.module, html_output)
+            print(f"已生成模块接口速查页：{output}")
             return 0
         if args.command == "history":
             if args.history_command == "view":

@@ -6,6 +6,9 @@ requires-python = ">=3.10"
 name = "codebase-atlas"
 version = "1.0.0"
 source = { editable = "." }
+dependencies = [
+    { name = "tomli", marker = "python_full_version < '3.11'" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -14,6 +17,7 @@ dev = [
 ]
 
 [package.metadata]
+requires-dist = [{ name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2" }]
 
 [package.metadata.requires-dev]
 dev = [

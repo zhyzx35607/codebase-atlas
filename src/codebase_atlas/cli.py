@@ -9,6 +9,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from atlas.architecture_report import generate as generate_architecture_report
 from atlas.callers import analyze as analyze_callers
 from atlas.callers import render_html as render_callers_html
 from atlas.callers import render_text as render_callers_text
@@ -369,6 +370,18 @@ def _parser() -> argparse.ArgumentParser:
         "--html",
         type=Path,
         help="离线 HTML 输出路径（默认：项目目录/.atlas/dependency-map.html）",
+    )
+
+    architecture_report_command = commands.add_parser(
+        "architecture-report", help="生成项目技术栈与关键依赖概览"
+    )
+    architecture_report_command.add_argument(
+        "project", type=Path, help="要分析的项目目录"
+    )
+    architecture_report_command.add_argument(
+        "--html",
+        type=Path,
+        help="离线 HTML 输出路径（默认：项目目录/.atlas/architecture-report.html）",
     )
 
     history_command = commands.add_parser(
@@ -1176,6 +1189,23 @@ def main(argv: list[str] | None = None) -> int:
                 encoding="utf-8",
             )
             print(f"已生成可点击的模块依赖图：{html_output}")
+            return 0
+        if args.command == "architecture-report":
+            root = args.project.expanduser().resolve()
+            html_output = (
+                args.html.expanduser().resolve()
+                if args.html is not None
+                else root / ".atlas" / "architecture-report.html"
+            )
+            report = generate_architecture_report(root, html_output)
+            print(
+                "已生成项目技术栈概览："
+                f"{len(report['languages'])} 种语言，"
+                f"{len(report['frameworks'])} 个框架，"
+                f"{len(report['dependencies'])} 项依赖，"
+                f"{len(report['key_files'])} 个关键文件"
+            )
+            print(f"离线 HTML：{html_output}")
             return 0
         if args.command == "history":
             if args.history_command == "view":

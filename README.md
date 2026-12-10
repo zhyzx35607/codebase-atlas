@@ -7,6 +7,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 ## 功能亮点
 
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
+- 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险，并用 `change-impact` 查看 Git 改动符号及其调用者。
 - 使用 `history view` 按文件、Python 类或函数浏览 Git 提交时间线，并生成可离线打开的演进报告。
@@ -111,6 +112,18 @@ uv run atlas diagram /tmp/atlas-architecture-demo --format html
 uv run atlas diagram /tmp/atlas-architecture-demo --package atlas_shop.domain --format svg --out /tmp/domain.svg
 uv run atlas diagram /tmp/atlas-architecture-demo --format mermaid --out /tmp/architecture.mmd
 ```
+
+## 生成项目技术栈概览
+
+`atlas architecture-report` 会扫描目标项目并生成独立 HTML 页面，汇总主要语言、框架、入口文件和关键依赖。文件路径可点击打开对应源码，方便快速定位项目代码。
+
+为仓库内的原创示例项目生成概览：
+
+```sh
+uv run atlas architecture-report examples/architecture_report/project --html /tmp/architecture-report.html
+```
+
+省略 `--html` 时，报告默认写入目标项目的 `.atlas/architecture-report.html`。生成的页面可直接在浏览器中打开。示例项目位于 `examples/architecture_report/`。
 
 ## 生成可点击的模块依赖图
 

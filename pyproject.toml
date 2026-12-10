@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 authors = [{ name = "codebase-atlas contributors" }]
-dependencies = []
+dependencies = ["tomli>=2; python_version < '3.11'"]
 
 [project.scripts]
 codebase-atlas = "codebase_atlas.cli:main"

@@ -159,6 +159,7 @@ class GitHistory:
             if start is not None and end is not None:
                 output = self._run(
                     "log",
+                    "--date-order",
                     f"--format={_COMMIT_FORMAT}",
                     f"-L{int(start)},{int(end)}:{repo_path}",
                     f"-{bounded_limit}",
@@ -167,6 +168,7 @@ class GitHistory:
                 output = self._run(
                     "log",
                     "--follow",
+                    "--date-order",
                     f"--format={_COMMIT_FORMAT}",
                     f"-{bounded_limit}",
                     "--",

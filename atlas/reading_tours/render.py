@@ -5,6 +5,8 @@ import html
 from pathlib import Path
 from typing import Any
 
+from atlas.file_history import analyze as analyze_file_history
+
 
 def _escape(value: Any) -> str:
     return html.escape(str(value), quote=True)
@@ -61,6 +63,50 @@ def _numbered_code(excerpt: str, start_line: int) -> str:
     return "\n".join(rows)
 
 
+def _file_history(root: Path, path: str) -> str:
+    """Render a small, self-contained history timeline for a source file."""
+    report = analyze_file_history(root, path, limit=10)
+    commits = report.get("commits", [])
+    if not report.get("available"):
+        return (
+            '<section class="file-history"><h3>Git 修改历史</h3>'
+            '<p class="history-empty">当前项目没有可用的 Git 提交历史。</p></section>'
+        )
+    if not commits:
+        return (
+            '<section class="file-history"><h3>Git 修改历史</h3>'
+            '<p class="history-empty">没有找到此文件的提交记录。</p></section>'
+        )
+
+    rows = []
+    for commit in commits:
+        short_hash = str(commit.get("short_hash") or commit.get("hash", "")[:7])
+        patch = str(commit.get("patch") or "")
+        diff = (
+            f"<pre><code>{_escape(patch)}</code></pre>"
+            if patch
+            else '<p class="history-empty">此提交没有可用的文本差异。</p>'
+        )
+        rows.append(
+            '<details class="history-commit">'
+            '<summary><span class="commit-date">'
+            f"{_escape(str(commit.get('date') or '')[:10])}</span> "
+            f"<code>{_escape(short_hash)}</code> "
+            f"{_escape(commit.get('subject') or '（无提交说明）')}"
+            "</summary>"
+            '<p class="commit-author">作者：'
+            f"{_escape(commit.get('author') or '未知')} · "
+            f"+{int(commit.get('additions') or 0)} / -{int(commit.get('deletions') or 0)}"
+            "</p>"
+            f"{diff}</details>"
+        )
+    return (
+        '<section class="file-history"><h3>Git 修改历史</h3>'
+        f'<p class="history-count">最近 {len(commits)} 次提交，展开条目可查看变更差异。</p>'
+        f"{''.join(rows)}</section>"
+    )
+
+
 def render_html(
     root: Path, tour: dict[str, Any], symbols: dict[str, dict[str, Any]]
 ) -> str:
@@ -87,13 +133,14 @@ def render_html(
             )
         else:
             code = f"<pre><code>{_numbered_code(excerpt or '', start)}</code></pre>"
+        history = _file_history(root, path) if path != "未知文件" else ""
         sections.append(
             f'<article id="{_escape(anchor)}" class="step">'
             f'<div class="step-heading"><span class="step-number">第 {number} 步</span>'
             f"<h2>{_escape(title)}</h2></div>"
             f'<p class="explanation">{_escape(explanation)}</p>'
             f'<p class="location">源码位置：<code>{_escape(location)}</code></p>'
-            f"{code}</article>"
+            f"{code}{history}</article>"
         )
 
     if not steps:
@@ -132,6 +179,17 @@ def render_html(
     .line-number {{ display: inline-block; width: 4.4em; margin-right: 12px; color: #86a49a; text-align: right; user-select: none; }}
     .stale {{ padding: 16px 18px; color: #713b04; background: #fff3d7; border: 1px solid #eacb82; border-radius: 8px; }}
     .stale p {{ margin: 5px 0 0; }}
+    .file-history {{ margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }}
+    .file-history h3 {{ margin: 0 0 8px; font-size: 17px; }}
+    .history-count, .history-empty, .commit-author {{ color: var(--muted); font-size: 13px; }}
+    .history-count {{ margin: 0 0 10px; }}
+    .history-empty {{ margin: 6px 0; }}
+    .history-commit {{ margin: 7px 0; border: 1px solid var(--line); border-radius: 8px; }}
+    .history-commit summary {{ padding: 10px 12px; cursor: pointer; }}
+    .history-commit summary code {{ color: var(--accent); }}
+    .commit-date {{ color: var(--muted); font-variant-numeric: tabular-nums; }}
+    .commit-author {{ margin: 0; padding: 0 12px 8px; }}
+    .history-commit pre {{ margin: 0 8px 8px; max-height: 420px; }}
     .empty {{ padding: 22px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }}
     footer {{ max-width: 1180px; margin: 0 auto; padding: 4px 24px 32px; color: var(--muted); font-size: 13px; }}
     @media (max-width: 760px) {{ .layout {{ grid-template-columns: 1fr; gap: 14px; margin-top: 14px; }} nav {{ position: static; }} .step {{ padding: 18px; }} }}

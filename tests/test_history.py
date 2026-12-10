@@ -39,6 +39,7 @@ class HistoryCommandTest(unittest.TestCase):
         )
         git(self.repository, "add", "engine.py")
         git(self.repository, "commit", "-qm", "新增总价计算函数")
+        self.initial_commit = git(self.repository, "rev-parse", "HEAD")
 
         self.source.write_text(
             "def calculate_total(price):\n    return price * 3\n",
@@ -148,10 +149,12 @@ class HistoryCommandTest(unittest.TestCase):
             "2",
         )
         self.assertEqual(
-            [item["hash"] for item in range_result["commits"]], [self.changed_commit]
+            [item["hash"] for item in range_result["commits"]],
+            [self.changed_commit, self.initial_commit],
         )
         self.assertEqual(range_result["commits"][0]["additions"], 1)
         self.assertEqual(range_result["commits"][0]["deletions"], 1)
+        self.assertIn("price * 2", range_result["commits"][1]["patch"])
 
         range_report = Path(self.temporary_directory.name) / "engine-line-history.html"
         with contextlib.redirect_stdout(io.StringIO()):
@@ -175,8 +178,8 @@ class HistoryCommandTest(unittest.TestCase):
             )
         range_html = range_report.read_text(encoding="utf-8")
         self.assertIn("调整总价计算逻辑", range_html)
+        self.assertIn("新增总价计算函数", range_html)
         self.assertIn("+1", range_html)
-        self.assertNotIn("新增总价计算函数", range_html)
 
     def test_non_git_directory_reports_history_unavailable(self) -> None:
         project = Path(self.temporary_directory.name) / "plain"

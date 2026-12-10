@@ -205,6 +205,8 @@ uv run atlas graph --root examples/impact_report/sample_app/rust --json /tmp/atl
 
 ## 浏览 Git 历史
 
+源码阅读页支持从文件路径直接进入历史：在 `serve` 页面中打开搜索结果或模块源码后，点击“查看文件历史”即可查看该文件的提交时间、作者和说明；选中提交后，右侧会显示该提交的文件清单与完整差异。这样可以从当前代码位置直接回溯文件演变。
+
 创建一个含三次中文提交的本地 Git 仓库，然后为它建立索引并启动浏览器：
 
 ```sh
@@ -221,7 +223,7 @@ uv run atlas serve examples/history_view/repository/.atlas
 uv run atlas history file src/catalog.py --repo examples/history_view/repository --html /tmp/catalog-history.html
 ```
 
-终端会列出提交时间、作者、说明、增删行数和差异内容；打开 `/tmp/catalog-history.html` 可展开各次提交的差异。添加 `--limit 5` 可限制提交数，添加 `--json` 可输出机器可读数据。
+终端会按时间倒序列出提交时间、作者、说明、增删行数和差异内容；打开 `/tmp/catalog-history.html` 可离线展开各次提交的差异。添加 `--limit 5` 可限制提交数，添加 `--json` 可输出机器可读数据。`path` 必须是仓库内的相对路径，便于把命令输出与阅读页中的“查看文件历史”入口对应起来。
 
 也可以查看函数提交记录、第 8 行的代码归属以及最新提交的差异：
 

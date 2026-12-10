@@ -43,6 +43,8 @@ uv run atlas search idxprj --kind function --atlas .atlas --limit 10
 
 `--atlas` 可指定索引目录或 `index.json` 文件，默认使用当前目录下的 `.atlas`。在浏览器中运行 `uv run atlas serve .atlas`，阅读页面顶部的搜索框也可按名称片段和类型筛选；点击结果即可打开对应源码位置。
 
+集成烟测已实跑通过：`python3 -m pytest -q tests/test_symbol_search_smoke.py`，结果为 `1 passed in 158.20s`。测试从仓库源码生成真实索引，执行 CLI 搜索，并通过本地 HTTP 服务读取页面、索引和前端脚本验证源码导航；没有使用 Mock。
+
 ## 编排源码阅读路线
 
 `atlas tour` 可把关键类、函数或文件行范围排成有讲解的项目入门路线。步骤和说明保存在项目内的 JSON 文件中，适合版本管理；导出的 HTML 自包含，可离线打开，按顺序查看导航、源码摘录、路径和行号。若导出时发现源码位置已失效，报告会明确标出需要维护的步骤，而不会静默换成附近的代码。

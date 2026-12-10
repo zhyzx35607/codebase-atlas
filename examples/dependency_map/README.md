@@ -5,7 +5,7 @@
 从仓库根目录运行以下命令，生成可离线打开的 HTML 图：
 
 ```sh
-uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependency-map.html
+uv run atlas dependency-map examples/dependency_map/project --html .atlas/dependency-map.html
 ```
 
-打开 `/tmp/dependency-map.html` 后，可按软件包、目录或语言筛选。点击模块节点会高亮它依赖的模块及依赖它的模块，并显示源码、符号和关系数量；源码链接带有对应文件和行号。HTML 可直接离线打开。省略 `--html` 参数时，报告默认生成在项目的 `.atlas/dependency-map.html`。完整命令选项见仓库根目录的 README。
+打开 `.atlas/dependency-map.html` 后，可按软件包、目录或语言筛选。点击模块节点会高亮它依赖的模块及依赖它的模块，并显示源码、符号和关系数量；源码链接带有对应文件和行号。HTML 可直接离线打开。省略 `--html` 参数时，报告默认生成在项目的 `.atlas/dependency-map.html`。完整命令选项见仓库根目录的 README。

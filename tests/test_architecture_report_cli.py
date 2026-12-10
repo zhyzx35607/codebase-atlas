@@ -34,8 +34,7 @@ def test_architecture_report_cli_creates_source_linked_stack_overview(
     )
     (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "catalog.py").write_text(
-        "def get_item(item_id: str) -> dict[str, str]:\n"
-        "    return {'id': item_id}\n",
+        "def get_item(item_id: str) -> dict[str, str]:\n    return {'id': item_id}\n",
         encoding="utf-8",
     )
     (project / "app.py").write_text(

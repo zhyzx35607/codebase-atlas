@@ -36,7 +36,11 @@ def _git(repo: Path, *args: str, input: bytes | None = None) -> bytes:
 
 
 def _commit(repo: Path, ref: str) -> str:
-    return _git(repo, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
+    return (
+        _git(repo, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
+        .decode()
+        .strip()
+    )
 
 
 def _source_files(repo: Path, commit: str) -> dict[str, bytes]:
@@ -64,7 +68,12 @@ def _source_files(repo: Path, commit: str) -> dict[str, bytes]:
 
     if not entries:
         return {}
-    batch = _git(repo, "cat-file", "--batch", input=("\n".join(item[0] for item in entries) + "\n").encode())
+    batch = _git(
+        repo,
+        "cat-file",
+        "--batch",
+        input=("\n".join(item[0] for item in entries) + "\n").encode(),
+    )
     files: dict[str, bytes] = {}
     offset = 0
     for _, path in entries:
@@ -115,7 +124,9 @@ def _python_api(path: str, source: bytes, module_name: str) -> list[dict[str, An
             )
             for member in node.body:
                 if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    signatures[("function", f"{node.name}.{member.name}")] = _signature(member)
+                    signatures[("function", f"{node.name}.{member.name}")] = _signature(
+                        member
+                    )
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             signatures[("function", node.name)] = _signature(node)
 
@@ -136,7 +147,9 @@ def _python_api(path: str, source: bytes, module_name: str) -> list[dict[str, An
             public_owner = (
                 owner in allowed if explicit_exports else not owner.startswith("_")
             )
-            public = public_owner and (member == "__init__" or not member.startswith("_"))
+            public = public_owner and (
+                member == "__init__" or not member.startswith("_")
+            )
         else:
             public = False
         signature = signatures.get((kind, qualname))
@@ -156,13 +169,13 @@ def _python_api(path: str, source: bytes, module_name: str) -> list[dict[str, An
     return symbols
 
 
-def _rust_public(
-    symbol: dict[str, Any], classes: dict[str, dict[str, Any]]
-) -> bool:
+def _rust_public(symbol: dict[str, Any], classes: dict[str, dict[str, Any]]) -> bool:
     source = str(symbol.get("source", ""))
     name = re.escape(str(symbol.get("name", "")))
     if symbol.get("kind") == "class":
-        return bool(re.match(rf"\s*pub\s+(?:struct|enum|union|trait)\s+{name}\b", source))
+        return bool(
+            re.match(rf"\s*pub\s+(?:struct|enum|union|trait)\s+{name}\b", source)
+        )
     if symbol.get("kind") == "function":
         owner, separator, _ = str(symbol.get("qualname", "")).rpartition(".")
         if separator:
@@ -182,7 +195,9 @@ def _rust_public(
 
 def _rust_module_is_public(module: dict[str, Any], files: dict[str, bytes]) -> bool:
     parts = list(Path(str(module["path"])).parts)
-    source_index = max((index for index, part in enumerate(parts) if part == "src"), default=-1)
+    source_index = max(
+        (index for index, part in enumerate(parts) if part == "src"), default=-1
+    )
     prefix = Path(*parts[:source_index]) if source_index >= 0 else Path(*parts[:-1])
     source_root = prefix / "src" if source_index >= 0 else prefix
     module_parts = parts[source_index + 1 :] if source_index >= 0 else parts[:-1]
@@ -243,16 +258,24 @@ def _rust_signature(symbol: dict[str, Any]) -> str:
         source,
         flags=re.MULTILINE,
     )
-    return re.sub(r"\s+", " ", match.group(0)).strip() if match else f"fn {symbol['name']}"
+    return (
+        re.sub(r"\s+", " ", match.group(0)).strip() if match else f"fn {symbol['name']}"
+    )
 
 
 def _api(files: dict[str, bytes], root_name: str) -> dict[str, dict[str, Any]]:
-    python_files = [(path, source) for path, source in files.items() if path.endswith(".py")]
-    rust_files = [(path, source) for path, source in files.items() if path.endswith(".rs")]
+    python_files = [
+        (path, source) for path, source in files.items() if path.endswith(".py")
+    ]
+    rust_files = [
+        (path, source) for path, source in files.items() if path.endswith(".rs")
+    ]
     modules: list[dict[str, Any]] = []
     for path, source in python_files:
         relative = Path(path)
-        modules.append(parse_module(relative, _module_name(relative, root_name), source))
+        modules.append(
+            parse_module(relative, _module_name(relative, root_name), source)
+        )
 
     rust_relatives = [Path(path) for path, _ in rust_files]
     crates = {
@@ -284,7 +307,9 @@ def _api(files: dict[str, bytes], root_name: str) -> dict[str, dict[str, Any]]:
             if symbol.get("kind") == "class"
         }
         for symbol in module.get("symbols", []):
-            if symbol.get("kind") not in {"function", "class"} or not _rust_public(symbol, classes):
+            if symbol.get("kind") not in {"function", "class"} or not _rust_public(
+                symbol, classes
+            ):
                 continue
             qualname = str(symbol["qualname"])
             item = {
@@ -343,9 +368,7 @@ def _location(
         "line": symbol["line"],
         "signature": symbol["signature"],
         "commit": commit,
-        "source_uri": _source_uri(
-            repo, remote, commit, symbol["path"], symbol["line"]
-        ),
+        "source_uri": _source_uri(repo, remote, commit, symbol["path"], symbol["line"]),
     }
 
 
@@ -364,7 +387,9 @@ def compare(repo: str | Path, base: str, head: str) -> dict[str, Any]:
         report["reason"] = f"仓库目录不存在：{project}"
         return report
     try:
-        root = Path(_git(project, "rev-parse", "--show-toplevel").decode().strip()).resolve()
+        root = Path(
+            _git(project, "rev-parse", "--show-toplevel").decode().strip()
+        ).resolve()
         base_commit = _commit(root, base)
         head_commit = _commit(root, head)
         base_api = _api(_source_files(root, base_commit), root.name)

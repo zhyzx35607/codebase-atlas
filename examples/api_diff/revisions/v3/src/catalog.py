@@ -21,7 +21,6 @@ def estimate_tax(subtotal_cents: int, tax_rate: float) -> int:
 
 class DiscountPolicy:
     """按固定金额计算折扣的策略基类。"""
-    ...
 
 
 class PriceQuote(DiscountPolicy):

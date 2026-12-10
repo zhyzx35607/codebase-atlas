@@ -372,6 +372,24 @@ def _parser() -> argparse.ArgumentParser:
     )
     diagram_command.add_argument("--out", type=Path, help="将图表写入指定文件")
 
+    architecture_diagram_command = commands.add_parser(
+        "architecture-diagram", help="从已有 Atlas 索引导出目录模块关系 Mermaid 图"
+    )
+    architecture_diagram_command.add_argument(
+        "atlas", type=Path, help="scan 命令生成的 Atlas 目录或 index.json 文件"
+    )
+    architecture_diagram_command.add_argument(
+        "--depth",
+        type=int,
+        default=1,
+        help="每个目录节点保留的路径层级数（默认：1，至少为 1）",
+    )
+    architecture_diagram_command.add_argument(
+        "--out",
+        type=Path,
+        help="Mermaid 输出路径（默认：索引目录/architecture-diagram.mmd）",
+    )
+
     graph_command = commands.add_parser(
         "graph", help="扫描 Python 和 Rust 仓库并生成可点击的模块依赖图"
     )
@@ -1207,6 +1225,31 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Wrote {output}")
             else:
                 print(contents, end="")
+            return 0
+        if args.command == "architecture-diagram":
+            from atlas.architecture_diagram import render_mermaid
+
+            from .architecture import build_graph
+
+            atlas_path = args.atlas.expanduser().resolve()
+            index_path = (
+                atlas_path
+                if atlas_path.is_file() or atlas_path.name == "index.json"
+                else atlas_path / "index.json"
+            )
+            if not index_path.is_file():
+                raise ValueError(f"索引文件不存在：{index_path}；请先运行 atlas scan。")
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            graph = index.get("architecture") or build_graph(index)
+            contents = render_mermaid(graph, directory_depth=args.depth)
+            output = (
+                args.out.expanduser()
+                if args.out is not None
+                else index_path.parent / "architecture-diagram.mmd"
+            )
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(contents, encoding="utf-8")
+            print(f"已生成目录模块关系 Mermaid 图：{output.resolve()}")
             return 0
         if args.command == "graph":
             from atlas.module_graph import analyze as analyze_module_graph

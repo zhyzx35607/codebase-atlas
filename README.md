@@ -10,6 +10,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `search` 按名称片段或字符顺序模糊查找函数、类、方法和文件；终端及浏览器结果都会显示类型、路径和行号。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
+- 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险，并用 `change-impact` 查看 Git 改动符号及其调用者。
 - 使用 `history view` 按文件、Python 类或函数浏览 Git 提交时间线，并生成可离线打开的演进报告。
 - 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
@@ -129,6 +130,25 @@ uv run atlas diagram /tmp/atlas-architecture-demo --format html
 uv run atlas diagram /tmp/atlas-architecture-demo --package atlas_shop.domain --format svg --out /tmp/domain.svg
 uv run atlas diagram /tmp/atlas-architecture-demo --format mermaid --out /tmp/architecture.mmd
 ```
+
+## 导出可编辑的目录关系图
+
+`atlas architecture-diagram` 从 `scan` 生成的索引读取模块依赖，将模块按指定目录层级汇总为 Mermaid 图。图中的箭头表示依赖方向，循环依赖节点和连线会以红色标出，依赖边也会附上循环标记，方便在 Mermaid 兼容的文档中继续编辑和分享。`--depth` 默认值为 `1`，表示按项目根目录下的第一层目录汇总，根目录中的模块归入“项目根目录”节点。
+
+为商店示例建立索引，并将第一层目录关系导出为 Mermaid 文件：
+
+```sh
+uv run atlas scan examples/architecture_demo --out /tmp/atlas-architecture-demo
+uv run atlas architecture-diagram /tmp/atlas-architecture-demo --depth 1 --out /tmp/architecture.mmd
+```
+
+可将 `/tmp/architecture.mmd` 粘贴到支持 Mermaid 的文档中继续编辑。若要查看更细的目录关系，可增大 `--depth`；也可以直接将索引文件路径传给命令：
+
+```sh
+uv run atlas architecture-diagram /tmp/atlas-architecture-demo/index.json --depth 2 --out /tmp/architecture-detailed.mmd
+```
+
+省略 `--out` 时，图表会写入索引目录下的 `architecture-diagram.mmd`。
 
 ## 生成项目技术栈概览
 

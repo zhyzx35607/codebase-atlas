@@ -32,6 +32,9 @@ from atlas.env_guide import write_reports as write_env_guide_reports
 from atlas.env_map import analyze as analyze_env_map
 from atlas.env_map import render_terminal as render_env_map_terminal
 from atlas.env_map import write_reports as write_env_map_reports
+from atlas.git_ownership import analyze as analyze_git_ownership
+from atlas.git_ownership import render_html as render_git_ownership_html
+from atlas.git_ownership import render_text as render_git_ownership_text
 from atlas.history_view import analyze as analyze_history_view
 from atlas.history_view import render_html as render_history_view_html
 from atlas.history_view import render_text as render_history_view_text
@@ -417,6 +420,26 @@ def _parser() -> argparse.ArgumentParser:
         "--format", choices=("text", "json"), default="text", help="终端输出格式"
     )
     view_history.add_argument("--html", type=Path, help="离线 HTML 报告输出路径")
+
+    git_ownership_command = commands.add_parser(
+        "git-ownership", help="按 Git 提交汇总模块维护者并生成筛选报告"
+    )
+    git_ownership_command.add_argument("project", type=Path, help="本地 Git 项目目录")
+    git_ownership_command.add_argument(
+        "--since",
+        required=True,
+        help="统计起始日期（YYYY-MM-DD，包含当天，按运行环境本地时区解析）",
+    )
+    git_ownership_command.add_argument(
+        "--until",
+        required=True,
+        help="统计截止日期（YYYY-MM-DD，包含当天，按运行环境本地时区解析）",
+    )
+    git_ownership_command.add_argument(
+        "--html",
+        type=Path,
+        help="离线 HTML 报告路径（默认：项目目录/.atlas/git-ownership.html）",
+    )
 
     review_command = commands.add_parser(
         "review", help="按下游影响评估变更符号的审查风险"
@@ -1231,6 +1254,18 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{commit.get('short_hash', '')} {commit.get('subject', '')}")
             else:
                 print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "git-ownership":
+            report = analyze_git_ownership(
+                args.project, since=args.since, until=args.until
+            )
+            print(render_git_ownership_text(report), end="")
+            project = Path(report["project"])
+            output = args.html or project / ".atlas" / "git-ownership.html"
+            output = output.expanduser()
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(render_git_ownership_html(report), encoding="utf-8")
+            print(f"已生成可筛选的 Git 模块维护者报告：{output.resolve()}")
             return 0
         if args.command == "review":
             report = analyze(args.repo, args.base, args.head)

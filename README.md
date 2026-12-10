@@ -191,6 +191,19 @@ TMPDIR="$PWD/.tmp" UV_PROJECT_ENVIRONMENT="$PWD/.tmp/venv" uv run python example
 
 初始化脚本也支持传入自定义仓库目录；若要重新生成默认示例，请先删除 `examples/history_view/repository`。
 
+## 按 Git 贡献记录查看模块维护者
+
+`atlas git-ownership` 会按指定的提交时间范围汇总本地 Git 项目的目录贡献者、提交数量和最近提交时间，并生成可按模块筛选的离线 HTML 报告。报告中的源码路径可点击打开对应文件，便于联系熟悉相关代码的贡献者。
+
+仓库附带一个包含多次提交的原创 Git 示例项目。生成项目维护者报告：
+
+```sh
+sh examples/git_ownership/setup_git.sh
+uv run atlas git-ownership examples/git_ownership/repository --since 2026-04-12 --until 2026-06-21 --html examples/git_ownership/repository/.atlas/git-ownership.html
+```
+
+打开 `examples/git_ownership/repository/.atlas/git-ownership.html` 后，可选择目录筛选模块并查看贡献者、提交数、最近提交时间和源码路径。时间范围使用提交时间，`--since` 和 `--until` 均按 `YYYY-MM-DD` 指定且包含当天，日期边界按运行环境的本地时区解析。
+
 ## 扫描 FastAPI 路由并生成接口地图
 
 `atlas routes` 静态读取 Python 源码，不会导入应用模块或启动业务服务。它识别 FastAPI 的 `@app.get(...)`、`@router.post(...)`、`@router.api_route(...)` 等常见装饰器，并合并字面量 `APIRouter(prefix=...)` 与嵌套 `include_router(..., prefix=...)` 前缀。接口按方法、完整路径、处理函数、路由分组和可见标签列出。动态路径、动态前缀和无法解析的挂载会显示在“待确认项”中，不会猜测接口地址。

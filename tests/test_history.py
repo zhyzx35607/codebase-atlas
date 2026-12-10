@@ -38,7 +38,7 @@ class HistoryCommandTest(unittest.TestCase):
             encoding="utf-8",
         )
         git(self.repository, "add", "engine.py")
-        git(self.repository, "commit", "-qm", "Add calculate_total")
+        git(self.repository, "commit", "-qm", "新增总价计算函数")
 
         self.source.write_text(
             "def calculate_total(price):\n    return price * 3\n",
@@ -48,14 +48,14 @@ class HistoryCommandTest(unittest.TestCase):
             "Totals use a 3x multiplier.\n", encoding="utf-8"
         )
         git(self.repository, "add", "engine.py", "README.md")
-        git(self.repository, "commit", "-qm", "Update total calculation")
+        git(self.repository, "commit", "-qm", "调整总价计算逻辑")
         self.changed_commit = git(self.repository, "rev-parse", "HEAD")
 
         (self.repository / "sibling.py").write_text(
             "def helper():\n    return True\n", encoding="utf-8"
         )
         git(self.repository, "add", "sibling.py")
-        git(self.repository, "commit", "-qm", "Add sibling helper")
+        git(self.repository, "commit", "-qm", "新增辅助函数")
 
     def run_json(self, *arguments: str) -> dict[str, object]:
         output = io.StringIO()
@@ -68,7 +68,7 @@ class HistoryCommandTest(unittest.TestCase):
             "history", "file", "engine.py", "--repo", str(self.repository)
         )
         self.assertTrue(file_history["available"])
-        self.assertIn("Update total calculation", file_history["commits"][0]["subject"])
+        self.assertIn("调整总价计算逻辑", file_history["commits"][0]["subject"])
         self.assertEqual(file_history["commits"][0]["hash"], self.changed_commit)
 
         symbol_history = self.run_json(
@@ -76,9 +76,7 @@ class HistoryCommandTest(unittest.TestCase):
         )
         self.assertTrue(symbol_history["available"])
         self.assertEqual(symbol_history["symbol"]["path"], "engine.py")
-        self.assertIn(
-            "Update total calculation", symbol_history["commits"][0]["subject"]
-        )
+        self.assertIn("调整总价计算逻辑", symbol_history["commits"][0]["subject"])
 
         commit = self.run_json(
             "history", "commit", self.changed_commit, "--repo", str(self.repository)
@@ -111,8 +109,74 @@ class HistoryCommandTest(unittest.TestCase):
                 main(["history", "file", "engine.py", "--repo", str(self.repository)]),
                 0,
             )
-        self.assertIn("Update total calculation", terminal.getvalue())
+        self.assertIn("调整总价计算逻辑", terminal.getvalue())
         self.assertIn("engine.py", terminal.getvalue())
+        self.assertIn("Atlas Fixture", terminal.getvalue())
+        self.assertIn("新增 1 行，删除 1 行", terminal.getvalue())
+
+        report = Path(self.temporary_directory.name) / "engine-history.html"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                main(
+                    [
+                        "history",
+                        "file",
+                        "engine.py",
+                        "--repo",
+                        str(self.repository),
+                        "--html",
+                        str(report),
+                    ]
+                ),
+                0,
+            )
+        html = report.read_text(encoding="utf-8")
+        self.assertIn("调整总价计算逻辑", html)
+        self.assertIn("price * 2", html)
+        self.assertIn("price * 3", html)
+        self.assertIn("<details", html)
+
+        range_result = self.run_json(
+            "history",
+            "file",
+            "engine.py",
+            "--repo",
+            str(self.repository),
+            "--start",
+            "2",
+            "--end",
+            "2",
+        )
+        self.assertEqual(
+            [item["hash"] for item in range_result["commits"]], [self.changed_commit]
+        )
+        self.assertEqual(range_result["commits"][0]["additions"], 1)
+        self.assertEqual(range_result["commits"][0]["deletions"], 1)
+
+        range_report = Path(self.temporary_directory.name) / "engine-line-history.html"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                main(
+                    [
+                        "history",
+                        "file",
+                        "engine.py",
+                        "--repo",
+                        str(self.repository),
+                        "--start",
+                        "2",
+                        "--end",
+                        "2",
+                        "--html",
+                        str(range_report),
+                    ]
+                ),
+                0,
+            )
+        range_html = range_report.read_text(encoding="utf-8")
+        self.assertIn("调整总价计算逻辑", range_html)
+        self.assertIn("+1", range_html)
+        self.assertNotIn("新增总价计算函数", range_html)
 
     def test_non_git_directory_reports_history_unavailable(self) -> None:
         project = Path(self.temporary_directory.name) / "plain"
@@ -166,7 +230,7 @@ class HistoryCommandTest(unittest.TestCase):
             base_url = serving_line.split(" at ", 1)[1].strip().rstrip("/") + "/"
             with urlopen(base_url) as response:
                 page = response.read().decode("utf-8")
-            self.assertIn("Git history and blame", page)
+            self.assertIn("文件历史", page)
 
             with urlopen(
                 f"{base_url}api/history?path=engine.py&start=1&end=2"

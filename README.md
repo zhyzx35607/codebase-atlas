@@ -12,7 +12,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险，并用 `change-impact` 查看 Git 改动符号及其调用者。
-- 使用 `history view` 按文件、Python 类或函数浏览 Git 提交时间线，并生成可离线打开的演进报告。
+- 使用 `history file` 按路径查看 Git 提交时间、作者、说明和代码差异；也可生成离线报告，并用 `history view` 浏览文件、Python 类或函数的演进时间线。
 - 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
 - 使用 `module-reference` 为指定 Python 模块生成中文接口速查页，集中查看公开类、函数、参数和可跳转的源码位置。
 
@@ -197,25 +197,33 @@ uv run atlas graph --root examples/impact_report/sample_app/rust --json /tmp/atl
 
 ## 浏览 Git 历史
 
-创建一个含三次提交的本地 Git 仓库，然后为它建立索引并启动浏览器：
+创建一个含三次中文提交的本地 Git 仓库，然后为它建立索引并启动浏览器：
 
 ```sh
-sh examples/history_fixture/setup_git.sh
-uv run atlas scan examples/history_fixture/repository --out examples/history_fixture/repository/.atlas
-uv run atlas serve examples/history_fixture/repository/.atlas
+sh examples/history_view/setup_git.sh
+uv run atlas scan examples/history_view/repository --out examples/history_view/repository/.atlas
+uv run atlas serve examples/history_view/repository/.atlas
 ```
 
 在浏览器中搜索 `price_for` 并选择它。历史面板会链接到每次提交，列出该提交中其他变更文件并显示本地差异；归属面板会标明选中源码行对应的提交。选择一条提交还可以查看它的变更文件列表和差异。
 
-也可以在终端查看符号提交记录、第 8 行的代码归属以及最新提交的差异：
+按文件路径查询提交记录和补丁，并生成可离线打开的文件历史页：
 
 ```sh
-uv run atlas history symbol price_for --repo examples/history_fixture/repository --atlas examples/history_fixture/repository/.atlas
-uv run atlas history blame src/catalog.py --repo examples/history_fixture/repository --line 8
-uv run atlas history commit HEAD --repo examples/history_fixture/repository
+uv run atlas history file src/catalog.py --repo examples/history_view/repository --html /tmp/catalog-history.html
 ```
 
-任一历史命令都可添加 `--json` 输出机器可读的数据。每个示例目录只需运行一次初始化脚本；如需重建历史，先删除生成的 `repository` 目录，再重新运行脚本。
+终端会列出提交时间、作者、说明、增删行数和差异内容；打开 `/tmp/catalog-history.html` 可展开各次提交的差异。添加 `--limit 5` 可限制提交数，添加 `--json` 可输出机器可读数据。
+
+也可以查看函数提交记录、第 8 行的代码归属以及最新提交的差异：
+
+```sh
+uv run atlas history symbol price_for --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas
+uv run atlas history blame src/catalog.py --repo examples/history_view/repository --line 8
+uv run atlas history commit HEAD --repo examples/history_view/repository
+```
+
+终端 `history file`、`history symbol`、`history commit` 和 `history blame` 命令都可添加 `--json` 输出机器可读的数据。每个示例目录只需运行一次初始化脚本；如需重建历史，先删除生成的 `repository` 目录，再重新运行脚本。
 
 ## 比较两个版本的公开接口
 
@@ -248,7 +256,7 @@ uv run atlas module-reference examples/mini_shop mini_shop.catalog --html /tmp/m
 
 ## 查看文件与符号的演进时间线
 
-`atlas history view` 可按仓库相对文件路径或 Python 类、函数名查询 Git 提交。终端会列出提交时间、作者、提交摘要、差异行数和源码位置；离线 HTML 报告可展开每次提交的差异，并从提交跳到报告中的当前源码预览或打开本机源码文件。命令默认直接扫描源码；也可用 `--atlas` 指定已有索引目录。文件路径会自动识别；同名符号有歧义时可传完整限定名，或用 `--kind file|symbol` 指定查询类型。`--format json` 可输出机器可读结果。
+`atlas history file` 是按仓库相对路径追溯单个文件的快捷方式，会输出各次提交的时间、作者、说明、增删行数和完整差异；使用 `--html` 可生成可离线打开的提交时间线。`atlas history view` 适合按文件或 Python 类、函数生成可浏览的演进报告：HTML 可展开每次提交的差异，并从提交跳到当前源码预览或打开本机源码文件。该命令默认直接扫描源码；也可用 `--atlas` 指定已有索引目录。文件路径会自动识别；同名符号有歧义时可传完整限定名，或用 `--kind file|symbol` 指定查询类型。`--format json` 可输出机器可读结果。
 
 仓库附带的示例会创建一个包含三次中文提交的真实 Git 项目，分别查询文件、函数和类并生成 HTML 报告：
 
@@ -257,12 +265,13 @@ export TMPDIR="$PWD/.tmp"
 export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
 sh examples/history_view/setup_git.sh
 uv run atlas scan examples/history_view/repository --out examples/history_view/repository/.atlas
+uv run atlas history file src/catalog.py --repo examples/history_view/repository --html examples/history_view/repository/.atlas/catalog-file-history.html
 uv run atlas history view src/catalog.py --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas --html examples/history_view/repository/.atlas/catalog-history.html
 uv run atlas history view price_for --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas --html examples/history_view/repository/.atlas/price-for-history.html
 uv run atlas history view Catalog --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas --html examples/history_view/repository/.atlas/catalog-class-history.html
 ```
 
-打开生成的 HTML 文件可浏览提交时间线、展开单次提交的差异摘要，并跳到当前源码预览或点击链接打开源码文件。端到端脚本会创建临时 Git 仓库、建立索引并通过真实 CLI 分别查询文件、函数和类：
+打开 `catalog-file-history.html` 可查看文件各次修改的完整差异；其他 HTML 报告可浏览文件、函数或类的演进时间线，并跳到当前源码预览或点击链接打开源码文件。端到端脚本会创建临时 Git 仓库、建立索引并通过真实 CLI 分别查询文件、函数和类：
 
 ```sh
 TMPDIR="$PWD/.tmp" UV_PROJECT_ENVIRONMENT="$PWD/.tmp/venv" uv run python examples/history_view/smoke.py

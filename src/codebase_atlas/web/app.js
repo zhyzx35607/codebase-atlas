@@ -1,6 +1,6 @@
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { index: null, classNames: new Set(), databaseMap: { models: [], relationships: [] }, databaseQuery: '', databaseModel: null, query: '', symbol: null, module: null, route: null, routesMethod: '', routesPath: '', view: 'impact', filters: { package: 'all', fileType: 'all', kind: 'all', changed: false } };
+  const state = { index: null, classNames: new Set(), databaseMap: { models: [], relationships: [] }, databaseQuery: '', databaseModel: null, query: '', symbol: null, module: null, route: null, routesMethod: '', routesPath: '', view: 'impact', history: { request: 0, commitRequest: 0, path: '', start: null, end: null, commits: [], selectedHash: null }, filters: { package: 'all', fileType: 'all', kind: 'all', changed: false } };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const el = (tag, className, text) => {
@@ -56,7 +56,208 @@
       ? 'Select a symbol to trace where it is used'
       : view === 'map' ? 'Filter packages and select a module to explore dependencies'
         : view === 'database' ? 'Search tables and follow declared model relationships'
-          : view === 'routes' ? 'Select an endpoint to inspect its handler' : 'Inspect commits, diffs, and line ownership';
+          : view === 'routes' ? 'Select an endpoint to inspect its handler' : '查看提交记录、变更差异和代码行归属';
+  }
+
+  function historyDate(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? (value || '日期未知') : date.toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  function normalizedHistoryPath(path) {
+    return String(path || '').replace(/\\/g, '/').replace(/^\.\//, '');
+  }
+
+  function historyPathMatches(actual, expected) {
+    const left = normalizedHistoryPath(actual);
+    const right = normalizedHistoryPath(expected);
+    return Boolean(left && right && (left === right || left.endsWith(`/${right}`)));
+  }
+
+  function setHistoryEmpty(root, message) {
+    root.replaceChildren(el('div', 'history-empty', message));
+  }
+
+  function renderHistoryCommits(commits) {
+    const root = byId('history-commits');
+    root.replaceChildren();
+    byId('history-commit-count').textContent = String(commits.length);
+    if (!commits.length) {
+      setHistoryEmpty(root, '没有找到该文件的提交记录。');
+      return;
+    }
+    for (const commit of commits) {
+      const button = el('button', `history-commit${state.history.selectedHash === commit.hash ? ' active' : ''}`);
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(state.history.selectedHash === commit.hash));
+      const top = el('span', 'history-commit-top');
+      top.append(el('span', 'commit-hash', commit.short_hash || String(commit.hash || '').slice(0, 7)));
+      top.append(el('span', 'commit-date', historyDate(commit.date)));
+      button.append(top);
+      button.append(el('span', 'history-commit-subject', commit.subject || '（无提交说明）'));
+      button.append(el('span', 'history-commit-author', commit.author || '作者未知'));
+      button.append(el('span', 'history-commit-files', commit.historyPath || state.history.path));
+      button.addEventListener('click', () => showCommitDetail(commit));
+      root.append(button);
+    }
+  }
+
+  function renderHistoryBlame(lines, start, end, reason = '') {
+    const root = byId('history-blame');
+    const range = start == null ? '文件前 200 行' : `第 ${start}${end != null && end !== start ? `–${end}` : ''} 行`;
+    byId('history-blame-range').textContent = range;
+    root.replaceChildren();
+    if (!lines.length) {
+      setHistoryEmpty(root, reason ? `无法读取行归属：${reason}` : '没有可显示的行归属记录。');
+      return;
+    }
+    for (const line of lines) {
+      const row = el('div', 'blame-line');
+      row.append(el('span', 'blame-number', String(line.line)));
+      const copy = el('div', 'blame-copy');
+      const meta = el('div', 'blame-meta');
+      const commit = el('button', 'blame-commit', line.short_hash || String(line.hash || '').slice(0, 7));
+      commit.type = 'button';
+      commit.title = '查看此行对应的提交差异';
+      commit.addEventListener('click', () => showCommitDetail({
+        hash: line.hash,
+        short_hash: line.short_hash,
+        subject: `第 ${line.line} 行的来源`,
+        author: line.author,
+        date: line.date,
+        historyPath: state.history.path,
+      }));
+      meta.append(commit);
+      meta.append(el('span', 'blame-author', line.author || '作者未知'));
+      meta.append(el('span', 'blame-date', historyDate(line.date)));
+      copy.append(meta);
+      copy.append(el('pre', 'blame-text', line.text || ' '));
+      row.append(copy);
+      root.append(row);
+    }
+  }
+
+  async function showHistory(path, start = null, end = null, label = '') {
+    const history = state.history;
+    const request = ++history.request;
+    history.commitRequest += 1;
+    history.path = normalizedHistoryPath(path);
+    history.start = start == null ? null : Number(start);
+    history.end = end == null ? null : Number(end);
+    history.commits = [];
+    history.selectedHash = null;
+    byId('history-context').textContent = `${label ? `${label} · ` : ''}${history.path}${history.start != null ? `:${history.start}${history.end != null && history.end !== history.start ? `–${history.end}` : ''}` : ''}`;
+    byId('history-status').textContent = '正在读取 Git 历史…';
+    byId('history-commit-count').textContent = '0';
+    byId('history-blame-range').textContent = '';
+    byId('commit-detail').hidden = true;
+    byId('commit-detail').replaceChildren();
+    setHistoryEmpty(byId('history-commits'), '正在读取提交记录…');
+    setHistoryEmpty(byId('history-blame'), '正在读取行归属…');
+    setView('history');
+    if (!history.path) {
+      byId('history-status').textContent = '当前项目没有可查询的文件路径。';
+      setHistoryEmpty(byId('history-commits'), '无法查询空文件路径。');
+      setHistoryEmpty(byId('history-blame'), '无法查询空文件路径。');
+      return;
+    }
+
+    const query = new URLSearchParams({ path: history.path, limit: '20' });
+    if (history.start != null && history.end != null) {
+      query.set('start', String(history.start));
+      query.set('end', String(history.end));
+    }
+    try {
+      const response = await fetch(`/api/history?${query.toString()}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const result = await response.json();
+      if (request !== history.request) return;
+      if (!result.available) {
+        const reason = result.reason || 'Git 历史暂不可用。';
+        byId('history-status').textContent = reason;
+        setHistoryEmpty(byId('history-commits'), reason);
+        renderHistoryBlame([], history.start, history.end, reason);
+        return;
+      }
+      history.commits = Array.isArray(result.commits) ? result.commits : [];
+      let pathAtCommit = history.path;
+      for (const commit of history.commits) {
+        commit.historyPath = pathAtCommit;
+        const rename = (commit.renames || []).find((item) => historyPathMatches(item.to, pathAtCommit));
+        if (rename) {
+          commit.historyPreviousPath = rename.from;
+          commit.historyNextPath = rename.to;
+          pathAtCommit = rename.from;
+        }
+      }
+      renderHistoryCommits(history.commits);
+      renderHistoryBlame(Array.isArray(result.blame) ? result.blame : [], history.start, history.end, result.blame_reason || '');
+      byId('history-status').textContent = history.commits.length
+        ? `已找到 ${history.commits.length} 条提交记录；选择一条记录可查看说明和文件差异。`
+        : 'Git 仓库中没有该文件的提交记录。';
+    } catch (error) {
+      if (request !== history.request) return;
+      const message = `读取 Git 历史失败：${error.message}`;
+      byId('history-status').textContent = message;
+      setHistoryEmpty(byId('history-commits'), message);
+      renderHistoryBlame([], history.start, history.end, message);
+    }
+  }
+
+  async function showCommitDetail(historyCommit) {
+    const history = state.history;
+    const hash = historyCommit.hash;
+    if (!hash) return;
+    const request = ++history.commitRequest;
+    history.selectedHash = hash;
+    renderHistoryCommits(history.commits);
+    const root = byId('commit-detail');
+    root.hidden = false;
+    root.replaceChildren(el('div', 'history-empty', '正在读取提交说明和差异…'));
+    try {
+      const response = await fetch(`/api/commit?hash=${encodeURIComponent(hash)}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const result = await response.json();
+      if (request !== history.commitRequest) return;
+      if (!result.available || !result.commit) throw new Error(result.reason || '无法读取此提交。');
+      const commit = result.commit;
+      const candidates = [historyCommit.historyPath, historyCommit.historyPreviousPath, historyCommit.historyNextPath, history.path].filter(Boolean);
+      const files = (commit.files || []).filter((file) => candidates.some((candidate) => historyPathMatches(file.path, candidate)));
+      root.replaceChildren();
+      const heading = el('div', 'commit-detail-heading');
+      const copy = el('div', 'commit-detail-copy');
+      copy.append(el('h3', '', commit.subject || historyCommit.subject || '（无提交说明）'));
+      copy.append(el('p', '', `${commit.author || historyCommit.author || '作者未知'} · ${historyDate(commit.date || historyCommit.date)} · ${commit.short_hash || historyCommit.short_hash || String(hash).slice(0, 7)}`));
+      heading.append(copy);
+      root.append(heading);
+      if (!files.length) {
+        root.append(el('div', 'history-empty', '此提交未返回当前文件的变更差异。'));
+        return;
+      }
+      for (const file of files) {
+        const details = el('details', 'diff-file');
+        details.open = files.length === 1;
+        const summary = el('summary', 'diff-file-summary');
+        summary.append(el('span', 'diff-file-path', file.path));
+        summary.append(el('span', 'diff-file-meta', `+${file.additions || 0} / −${file.deletions || 0}`));
+        details.append(summary);
+        if (file.patch) {
+          const patch = el('pre', 'diff-patch');
+          for (const line of String(file.patch).replace(/\n$/, '').split('\n')) {
+            const lineClass = line.startsWith('+') && !line.startsWith('+++') ? ' added'
+              : line.startsWith('-') && !line.startsWith('---') ? ' removed' : '';
+            patch.append(el('span', `diff-line${lineClass}`, line));
+          }
+          details.append(patch);
+        } else {
+          details.append(el('div', 'history-empty', `此文件没有可显示的文本差异（${file.status || '二进制或空差异'}）。`));
+        }
+        root.append(details);
+      }
+    } catch (error) {
+      if (request !== history.commitRequest) return;
+      root.replaceChildren(el('div', 'history-empty', `读取提交差异失败：${error.message}`));
+    }
   }
 
   function resultRecords() {
@@ -179,7 +380,7 @@
     byId('symbol-qualname').textContent = symbol.qualname || symbol.name;
     byId('symbol-location').textContent = symbolLocation(symbol);
     byId('source-lines').textContent = `L${symbol.lineno}–${symbol.end_lineno || symbol.lineno}`;
-    const historyLink = el('button', 'history-link', 'History & blame');
+    const historyLink = el('button', 'history-link', '查看文件历史');
     historyLink.type = 'button';
     historyLink.addEventListener('click', () => showHistory(symbol.path, symbol.start_lineno || symbol.lineno, symbol.end_lineno || symbol.lineno, symbol.qualname || symbol.name));
     byId('symbol-heading-history')?.remove();
@@ -440,7 +641,7 @@
     root.append(el('p', 'route-declaration-location', `Handler definition · ${location}`));
     if (route.prefixes?.length) root.append(el('p', 'route-prefixes', `Literal prefixes: ${route.prefixes.join(', ')}`));
 
-    const historyButton = el('button', 'history-link route-history-link', 'View file history & blame');
+    const historyButton = el('button', 'history-link route-history-link', '查看文件历史');
     historyButton.type = 'button';
     historyButton.addEventListener('click', () => showHistory(route.source_path, route.lineno || 1, route.lineno || 1, `${route.methods?.join(', ') || 'Route'} ${route.path || route.path_expression || ''}`));
     root.append(historyButton);
@@ -732,7 +933,7 @@
       heading.append(impact);
     }
     container.append(heading);
-    const historyButton = el('button', 'history-link module-history-link', 'View file history & blame');
+    const historyButton = el('button', 'history-link module-history-link', '查看文件历史');
     historyButton.type = 'button';
     historyButton.addEventListener('click', () => showHistory(module.path, null, null, module.name));
     container.append(historyButton);

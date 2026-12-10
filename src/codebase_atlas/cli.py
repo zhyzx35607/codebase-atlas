@@ -35,6 +35,7 @@ from atlas.env_guide import write_reports as write_env_guide_reports
 from atlas.env_map import analyze as analyze_env_map
 from atlas.env_map import render_terminal as render_env_map_terminal
 from atlas.env_map import write_reports as write_env_map_reports
+from atlas.file_history import analyze as analyze_file_history
 from atlas.git_ownership import analyze as analyze_git_ownership
 from atlas.git_ownership import render_html as render_git_ownership_html
 from atlas.git_ownership import render_text as render_git_ownership_text
@@ -444,13 +445,20 @@ def _parser() -> argparse.ArgumentParser:
     history_commands = history_command.add_subparsers(
         dest="history_command", required=True
     )
-    file_history = history_commands.add_parser("file", help="查看影响文件的提交")
-    file_history.add_argument("path")
-    file_history.add_argument("--repo", type=Path, required=True)
-    file_history.add_argument("--start", type=int)
-    file_history.add_argument("--end", type=int)
-    file_history.add_argument("--limit", type=int, default=20)
-    file_history.add_argument("--json", action="store_true")
+    file_history = history_commands.add_parser(
+        "file", help="查看文件提交历史和变更差异"
+    )
+    file_history.add_argument("path", help="仓库内的相对文件路径")
+    file_history.add_argument("--repo", type=Path, required=True, help="Git 仓库目录")
+    file_history.add_argument("--start", type=int, help="仅查看源码行范围的历史")
+    file_history.add_argument(
+        "--end", type=int, help="行范围结束位置（需与 --start 同用）"
+    )
+    file_history.add_argument(
+        "--limit", type=int, default=20, help="最多显示的提交数（默认：20）"
+    )
+    file_history.add_argument("--json", action="store_true", help="输出 JSON")
+    file_history.add_argument("--html", type=Path, help="生成可离线打开的 HTML 历史页")
     symbol_history = history_commands.add_parser("symbol", help="查看影响符号的提交")
     symbol_history.add_argument("symbol")
     symbol_history.add_argument("--repo", type=Path, required=True)
@@ -1366,9 +1374,38 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             history = GitHistory(args.repo)
             if args.history_command == "file":
-                result = history.file_history(
-                    args.path, start=args.start, end=args.end, limit=args.limit
-                )
+                if (args.start is None) != (args.end is None):
+                    raise ValueError("--start 和 --end 必须同时提供。")
+                result = analyze_file_history(args.repo, args.path, limit=args.limit)
+                if args.start is not None:
+                    ranged_history = history.file_history(
+                        args.path, start=args.start, end=args.end, limit=args.limit
+                    )
+                    ranged_hashes = {
+                        commit["hash"] for commit in ranged_history.get("commits", [])
+                    }
+                    result["commits"] = [
+                        commit
+                        for commit in result.get("commits", [])
+                        if commit.get("hash") in ranged_hashes
+                    ]
+                result.setdefault("query", args.path)
+                result.setdefault("kind", "file")
+                if args.json:
+                    print(json.dumps(result, indent=2, ensure_ascii=False))
+                else:
+                    print(render_history_view_text(result), end="")
+                if args.html is not None:
+                    output = args.html.expanduser()
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    output.write_text(
+                        render_history_view_html(result), encoding="utf-8"
+                    )
+                    print(
+                        f"已生成离线文件历史页：{output.resolve()}",
+                        file=sys.stderr if args.json else sys.stdout,
+                    )
+                return 0
             elif args.history_command == "symbol":
                 index = index_project(args.repo)
                 matches = [
@@ -1407,9 +1444,9 @@ def main(argv: list[str] | None = None) -> int:
                 result = history.blame(args.path, args.line, args.end_line)
             if args.json:
                 print(json.dumps(result, indent=2, ensure_ascii=False))
-            elif args.history_command in {"file", "symbol"}:
+            elif args.history_command == "symbol":
                 print(
-                    f"History for {result.get('path') or args.path if args.history_command == 'file' else result.get('symbol', {}).get('qualname', args.symbol)}"
+                    f"History for {result.get('symbol', {}).get('qualname', args.symbol)}"
                 )
                 if not result.get("available"):
                     print(result.get("reason") or "History unavailable.")

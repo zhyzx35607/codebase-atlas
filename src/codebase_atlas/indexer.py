@@ -953,30 +953,34 @@ def parse_rust_module(
         implementations.append((opening, end, type_name, trait_name, line))
 
     function_pattern = re.compile(
-        r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?"
+        r"(?m)(?:^|(?<=[{;}]))[ \t]*"
+        r"(?P<declaration>(?:pub(?:\([^)]*\))?\s+)?"
         r"(?:(?:async|unsafe|const|extern\s+\"[^\"]+\")\s+)*"
-        r"fn\s+([A-Za-z_]\w*)\b[^;{]*([;{])"
+        r"fn\s+(?P<name>[A-Za-z_]\w*)\b[^;{]*)(?P<terminator>[;{])"
     )
     functions: list[tuple[dict[str, Any], int, int]] = []
     for match in function_pattern.finditer(source):
-        name = match.group(1)
-        terminator = match.group(2)
+        name = match.group("name")
+        terminator = match.group("terminator")
+        declaration_start = match.start("declaration")
         opening = (
-            source.find("{", match.start(), match.end()) if terminator == "{" else -1
+            source.find("{", declaration_start, match.end())
+            if terminator == "{"
+            else -1
         )
         owner_candidates = [
             (start, end, owner)
             for start, end, owner in ranges
-            if start < match.start() < end
+            if start < declaration_start < end
         ]
         owner_candidates.extend(
             (start, end, owner)
             for start, end, owner, _, _ in implementations
-            if start < match.start() < end
+            if start < declaration_start < end
         )
         owner = max(owner_candidates, default=(0, 0, ""), key=lambda item: item[0])[2]
         qualname = f"{owner}.{name}" if owner else name
-        line = source.count("\n", 0, match.start()) + 1
+        line = source.count("\n", 0, declaration_start) + 1
         if opening >= 0:
             end = _rust_block_end(source, opening)
         else:
@@ -993,7 +997,7 @@ def parse_rust_module(
             "lineno": line,
             "start_lineno": line,
             "end_lineno": end_line,
-            "source": source[match.start() : end].rstrip(),
+            "source": source[declaration_start:end].rstrip(),
             "language": "rust",
         }
         symbols.append(record)

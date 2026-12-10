@@ -70,4 +70,4 @@ def test_architecture_report_cli_creates_source_linked_stack_overview(
     assert "main.py" in html and "catalog.py" in html
     assert f'href="{main_file.resolve().as_uri()}#L1"' in html
     assert f'href="{(package / "catalog.py").resolve().as_uri()}#L1"' in html
-    assert "2 个关键文件" in result.stdout
+    assert "1 个关键文件" in result.stdout

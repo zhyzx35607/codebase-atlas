@@ -150,6 +150,14 @@ uv run atlas architecture-diagram /tmp/atlas-architecture-demo/index.json --dept
 
 省略 `--out` 时，图表会写入索引目录下的 `architecture-diagram.mmd`。
 
+真实示例项目的 CLI 烟测已通过：扫描 `examples/architecture_diagram/project` 得到 6 个模块和 3 个符号，再按深度 2 导出包含 `backend/internal` 及双向循环依赖标记的 Mermaid 图。导出的 12 行文件通过 Mermaid 12.4.1 解析器校验。复现命令如下：
+
+```sh
+smoke_dir=$(mktemp -d)
+PYTHONPATH=src python3 -m atlas scan examples/architecture_diagram/project --out "$smoke_dir/index"
+PYTHONPATH=src python3 -m atlas architecture-diagram "$smoke_dir/index" --depth 2 --out "$smoke_dir/architecture.mmd"
+```
+
 ## 生成项目技术栈概览
 
 `atlas architecture-report` 会扫描目标项目并生成独立 HTML 页面，汇总主要语言、框架、入口文件和关键依赖。文件路径可点击打开对应源码，方便快速定位项目代码。

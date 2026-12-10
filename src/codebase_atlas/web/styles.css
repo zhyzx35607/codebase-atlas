@@ -55,10 +55,11 @@ button { color: inherit; }
 .result-item:hover { background: #1b3547; }.result-item.active { background: #234050; box-shadow: inset 2px 0 #6bc9bf; }
 .result-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .result-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e8f0f5; font-size: 12px; font-weight: 600; }
+.result-kind { display: inline-block; margin: 4px 0 0 21px; padding: 1px 5px; border: 1px solid #354b5b; border-radius: 3px; color: #a9bac5; font-size: 9px; line-height: 1.4; }
 .result-path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 4px 0 0 21px; color: #8599a8; font: 10px 'DM Mono', monospace; }
 .kind-dot { width: 14px; height: 14px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; font: 9px 'DM Mono', monospace; color: #d3c1ff; background: #3b3457; }
 .kind-dot.class { color: #ffd390; background: #51402b; }.kind-dot.module { color: #9bd8d2; background: #294946; }
-.kind-dot.config { color: #a9c8ff; background: #2c4261; }
+.kind-dot.config { color: #a9c8ff; background: #2c4261; }.kind-dot.method { color: #b5d4ff; background: #30445e; }
 .no-results { padding: 20px 12px; color: #94a5b2; font-size: 12px; line-height: 1.5; }
 .sidebar-foot { display: flex; align-items: center; gap: 7px; border-top: 1px solid #293e4f; padding: 14px 7px 1px; color: #8ca0ad; font-size: 10px; }
 .online-dot { width: 6px; height: 6px; border-radius: 50%; background: #5cc4a9; box-shadow: 0 0 0 3px #5cc4a91f; }

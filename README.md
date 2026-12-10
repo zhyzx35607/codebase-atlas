@@ -7,6 +7,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 ## 功能亮点
 
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
+- 使用 `search` 按名称片段或字符顺序模糊查找函数、类、方法和文件；终端及浏览器结果都会显示类型、路径和行号。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险，并用 `change-impact` 查看 Git 改动符号及其调用者。
@@ -29,6 +30,18 @@ uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependen
 ```
 
 打开 `serve` 打印的本地地址，搜索函数或路由并选择结果即可查看源码。`graph` 会在项目的 `.atlas/` 目录生成 JSON 数据和可离线打开的 HTML 图谱。依赖和影响分析会显示直接导入者与已解析的调用者；无法静态确认的引用会单独标注。
+
+## 模糊搜索函数、类、方法和文件
+
+为目标项目建立索引后，可以在终端输入名称片段，或输入按顺序出现的关键字符；搜索不区分大小写，并按匹配程度排列结果。每项结果都包含类型、相对路径和定义行号。`--kind` 可将结果限制为类、函数、方法或文件，省略时会搜索所有类型。
+
+```sh
+uv run atlas scan . --out .atlas
+uv run atlas search index_project --kind function
+uv run atlas search idxprj --kind function --atlas .atlas --limit 10
+```
+
+`--atlas` 可指定索引目录或 `index.json` 文件，默认使用当前目录下的 `.atlas`。在浏览器中运行 `uv run atlas serve .atlas`，阅读页面顶部的搜索框也可按名称片段和类型筛选；点击结果即可打开对应源码位置。
 
 ## 编排源码阅读路线
 

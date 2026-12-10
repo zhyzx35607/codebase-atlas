@@ -1,6 +1,6 @@
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { index: null, databaseMap: { models: [], relationships: [] }, databaseQuery: '', databaseModel: null, query: '', symbol: null, module: null, route: null, routesMethod: '', routesPath: '', view: 'impact', filters: { package: 'all', fileType: 'all', kind: 'all', changed: false } };
+  const state = { index: null, classNames: new Set(), databaseMap: { models: [], relationships: [] }, databaseQuery: '', databaseModel: null, query: '', symbol: null, module: null, route: null, routesMethod: '', routesPath: '', view: 'impact', filters: { package: 'all', fileType: 'all', kind: 'all', changed: false } };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const el = (tag, className, text) => {
@@ -12,6 +12,12 @@
 
   const moduleById = (id) => state.index.modules.find((item) => item.id === id);
   const symbolsForModule = (moduleId) => state.index.symbols.filter((item) => item.module === moduleId);
+  const symbolKind = (symbol) => {
+    const parent = (symbol.qualname || symbol.name).slice(0, -(symbol.name.length + 1));
+    return symbol.kind === 'function' && parent && state.classNames.has(`${symbol.module}:${parent}`)
+      ? 'method'
+      : symbol.kind;
+  };
   const symbolLocation = (symbol) => `${symbol.path}:${symbol.lineno}`;
   const packageForModule = (module) => module?.package || String(module?.id || module?.name || '').split('.')[0] || 'project';
   const fileType = (path) => {
@@ -54,49 +60,84 @@
   }
 
   function resultRecords() {
-    const symbols = state.index.symbols.map((symbol) => ({ type: 'symbol', value: symbol }));
-    const modules = state.index.modules.map((module) => ({ type: 'module', value: module }));
+    const firstSymbolByPath = new Map();
+    for (const symbol of state.index.symbols) {
+      const current = firstSymbolByPath.get(symbol.path);
+      if (!current || symbol.lineno < current.lineno) firstSymbolByPath.set(symbol.path, symbol);
+    }
+    const symbols = state.index.symbols.map((symbol) => {
+      return { type: 'symbol', kind: symbolKind(symbol), value: symbol };
+    });
+    const modules = state.index.modules.map((module) => {
+      const firstSymbol = firstSymbolByPath.get(module.path);
+      return { type: 'module', kind: 'module', line: firstSymbol?.lineno || 1, value: module };
+    });
     return [...symbols, ...modules];
   }
 
-  function matches(record, query) {
+  function fuzzyFieldScore(value, query) {
+    const text = String(value || '').toLowerCase();
+    const exactIndex = text.indexOf(query);
+    if (exactIndex >= 0) return (exactIndex === 0 ? 0 : 4 + exactIndex) + (text.length - query.length) * 0.01;
+
+    let position = -1;
+    let gaps = 0;
+    for (const character of query) {
+      const next = text.indexOf(character, position + 1);
+      if (next < 0) return Infinity;
+      if (position >= 0) gaps += next - position - 1;
+      position = next;
+    }
+    return 20 + gaps * 2 + (position - query.length + 1) * 0.1;
+  }
+
+  function kindLabel(kind) {
+    return ({ class: '类', function: '函数', method: '方法', module: '文件', config: '配置', route: '路由' })[kind] || '符号';
+  }
+
+  function resultScore(record, query) {
     const item = record.value;
-    const text = record.type === 'symbol'
-      ? `${item.name} ${item.qualname} ${item.kind} ${item.module} ${item.path}`
-      : `${item.name} ${item.id} ${item.path}`;
-    return text.toLowerCase().includes(query);
+    const fields = record.type === 'symbol'
+      ? [item.name, item.qualname, item.module, item.path, record.kind, kindLabel(record.kind)]
+      : [item.name, item.id, item.path, 'file 文件'];
+    return query.split(/\s+/).reduce((total, term) => {
+      const score = Math.min(...fields.map((field, index) => fuzzyFieldScore(field, term) + index * 2));
+      return Number.isFinite(score) ? total + score : Infinity;
+    }, 0);
   }
 
   function renderResults() {
     const root = byId('search-results');
     const query = state.query.trim().toLowerCase();
     const changed = changedPaths();
-    const all = resultRecords().filter((record) => {
+    const routeHandlers = new Set(state.index.routes.map((route) => route.handler));
+    const all = resultRecords().map((record) => ({ ...record, score: query ? resultScore(record, query) : 0 })).filter((record) => {
       const module = record.type === 'module' ? record.value : moduleById(record.value.module);
       const path = record.value.path || module?.path || '';
       if (state.filters.package !== 'all' && packageForModule(module) !== state.filters.package) return false;
       if (state.filters.fileType !== 'all' && fileType(path) !== state.filters.fileType) return false;
       if (state.filters.kind === 'module' && record.type !== 'module') return false;
-      if (state.filters.kind === 'class' && (record.type !== 'symbol' || record.value.kind !== 'class')) return false;
-      if (state.filters.kind === 'function' && (record.type !== 'symbol' || !['function', 'method'].includes(record.value.kind))) return false;
-      if (state.filters.kind === 'config' && (record.type !== 'symbol' || record.value.kind !== 'config')) return false;
-      if (state.filters.kind === 'route' && (record.type !== 'symbol' || !state.index.routes.some((route) => route.handler === record.value.id))) return false;
+      if (state.filters.kind === 'class' && record.kind !== 'class') return false;
+      if (state.filters.kind === 'function' && record.kind !== 'function') return false;
+      if (state.filters.kind === 'method' && record.kind !== 'method') return false;
+      if (state.filters.kind === 'config' && record.kind !== 'config') return false;
+      if (state.filters.kind === 'route' && (record.type !== 'symbol' || !routeHandlers.has(record.value.id))) return false;
       if (state.filters.changed && !(module?.changed || changed.has(path))) return false;
-      return !query || matches(record, query);
+      return Number.isFinite(record.score);
     });
     all.sort((left, right) => {
-      const leftName = left.type === 'symbol' ? left.value.name : left.value.name;
-      const rightName = right.type === 'symbol' ? right.value.name : right.value.name;
-      const leftRank = leftName.toLowerCase().startsWith(query) ? 0 : 1;
-      const rightRank = rightName.toLowerCase().startsWith(query) ? 0 : 1;
-      return leftRank - rightRank || leftName.localeCompare(rightName) || String(left.value.path).localeCompare(String(right.value.path));
+      return left.score - right.score
+        || left.value.name.localeCompare(right.value.name)
+        || String(left.value.path).localeCompare(String(right.value.path));
     });
     const shown = all.slice(0, 300);
-    byId('result-count').textContent = `${all.length}${all.length > 300 ? '+' : ''} result${all.length === 1 ? '' : 's'}`;
+    byId('result-count').textContent = `${all.length}${all.length > 300 ? '+' : ''} 个结果`;
     root.replaceChildren();
 
     if (!shown.length) {
-      root.append(el('div', 'no-results', query || state.filters.package !== 'all' || state.filters.changed ? 'No symbols or modules match these filters.' : 'No Python symbols were found in this index.'));
+      root.append(el('div', 'no-results', query || state.filters.package !== 'all' || state.filters.changed || state.filters.kind !== 'all'
+        ? '没有符合条件的函数、类、方法或文件。'
+        : '当前索引中没有可搜索的代码符号。'));
       return;
     }
 
@@ -108,22 +149,17 @@
         ? state.symbol?.id === item.id
         : state.view === 'map' && state.module === item.id;
       button.classList.toggle('active', active);
+      button.setAttribute('aria-label', `${kindLabel(record.kind)} ${item.name}，${item.path}:${record.type === 'module' ? record.line : item.lineno}`);
       const top = el('span', 'result-top');
-      const kind = record.type === 'module' ? 'module' : item.kind;
+      const kind = record.kind;
       const marker = record.type === 'module' ? 'M' : kind === 'class' ? 'C' : kind === 'config' ? '=' : 'ƒ';
       top.append(el('span', `kind-dot ${kind}`, marker));
-      top.append(el('span', 'result-name', record.type === 'module' ? item.name : item.name));
+      top.append(el('span', 'result-name', item.name));
       button.append(top);
-      button.append(el('span', 'result-path', record.type === 'module' ? item.path : `${item.path}:${item.lineno}`));
+      button.append(el('span', 'result-kind', kindLabel(record.kind)));
+      button.append(el('span', 'result-path', `${item.path}:${record.type === 'module' ? record.line : item.lineno}`));
       button.addEventListener('click', () => {
-        if (record.type === 'module') {
-          state.module = item.id;
-          setView('map');
-          renderMap();
-          renderResults();
-        } else {
-          selectSymbol(item);
-        }
+        navigateToLocation(item.path, record.type === 'module' ? record.line : item.lineno, record.type === 'symbol' ? item : null);
       });
       root.append(button);
     }
@@ -135,9 +171,10 @@
     byId('empty-selection').hidden = true;
     byId('symbol-detail').hidden = false;
     byId('breadcrumb-name').textContent = symbol.name;
-    byId('symbol-kind').textContent = String(symbol.kind || 'symbol').toUpperCase();
-    byId('symbol-kind').classList.toggle('class', symbol.kind === 'class');
-    byId('symbol-kind').classList.toggle('config', symbol.kind === 'config');
+    const kind = symbolKind(symbol);
+    byId('symbol-kind').textContent = String(kind || 'symbol').toUpperCase();
+    byId('symbol-kind').classList.toggle('class', kind === 'class');
+    byId('symbol-kind').classList.toggle('config', kind === 'config');
     byId('symbol-name').textContent = symbol.name;
     byId('symbol-qualname').textContent = symbol.qualname || symbol.name;
     byId('symbol-location').textContent = symbolLocation(symbol);
@@ -1034,9 +1071,9 @@
     byId('database-summary').textContent = `${models.length} entities · ${allRelations.length} declared relationships · ${unresolvedCount} unresolved or dynamic`;
   }
 
-  function fillFilter(select, values, allLabel) {
+  function fillFilter(select, values, allLabel, labels = {}) {
     select.replaceChildren(new Option(allLabel, 'all'));
-    values.forEach((value) => select.add(new Option(value, value)));
+    values.forEach((value) => select.add(new Option(labels[value] || value, value)));
   }
 
   function initialize(index) {
@@ -1052,9 +1089,14 @@
       routes: Array.isArray(index.routes) ? index.routes : [],
       changed_files: Array.isArray(index.changed_files) ? index.changed_files : [],
     };
-    fillFilter(byId('package-filter'), [...new Set(state.index.modules.map(packageForModule))].sort(), 'All packages');
-    fillFilter(byId('file-type-filter'), [...new Set(state.index.modules.map((module) => fileType(module.path)))].sort(), 'All file types');
-    fillFilter(byId('kind-filter'), ['class', 'function', 'config', 'route', 'module'], 'All symbols and modules');
+    state.classNames = new Set(state.index.symbols
+      .filter((symbol) => symbol.kind === 'class')
+      .map((symbol) => `${symbol.module}:${symbol.qualname || symbol.name}`));
+    fillFilter(byId('package-filter'), [...new Set(state.index.modules.map(packageForModule))].sort(), '全部包');
+    fillFilter(byId('file-type-filter'), [...new Set(state.index.modules.map((module) => fileType(module.path)))].sort(), '全部文件类型');
+    fillFilter(byId('kind-filter'), ['class', 'function', 'method', 'config', 'route', 'module'], '全部类型', {
+      class: '类', function: '函数', method: '方法', config: '配置', route: '路由', module: '文件',
+    });
     const hasRevisionChanges = Boolean(index.git_revision)
       && (Array.isArray(index.changed_files) || state.index.modules.some((module) => Object.prototype.hasOwnProperty.call(module, 'changed')));
     byId('changed-filter-wrap').hidden = !hasRevisionChanges;

@@ -81,6 +81,7 @@ from atlas.symbol_calls import (
 from atlas.symbol_calls import (
     render_text as render_symbol_calls_text,
 )
+from atlas.symbol_search import search as search_symbols
 from atlas.todo_map import scan_todos
 from atlas.todo_map.render import render_html as render_todo_map_html
 from atlas.todo_map.render import render_json as render_todo_map_json
@@ -153,6 +154,25 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path(".atlas"),
         help="索引输出目录（默认：.atlas）",
+    )
+
+    search_command = commands.add_parser(
+        "search", help="在已有 Atlas 索引中模糊搜索符号和文件"
+    )
+    search_command.add_argument("query", metavar="搜索词", help="名称片段或字符序列")
+    search_command.add_argument(
+        "--atlas",
+        type=Path,
+        default=Path(".atlas"),
+        help="scan 生成的索引目录或 index.json 文件（默认：.atlas）",
+    )
+    search_command.add_argument(
+        "--kind",
+        choices=("class", "function", "method", "file", "类", "函数", "方法", "文件"),
+        help="按类型筛选：类、函数、方法或文件",
+    )
+    search_command.add_argument(
+        "--limit", type=int, default=20, help="最多显示的结果数（默认：20）"
     )
 
     tour_command = commands.add_parser("tour", help="编排并导出源码阅读路线")
@@ -838,6 +858,28 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"Indexed {len(data['modules'])} modules and {len(data['symbols'])} symbols into {args.out}"
             )
+            return 0
+        if args.command == "search":
+            atlas_path = args.atlas.expanduser().resolve()
+            index_path = (
+                atlas_path
+                if atlas_path.is_file() or atlas_path.name == "index.json"
+                else atlas_path / "index.json"
+            )
+            if not index_path.is_file():
+                raise ValueError(f"索引文件不存在：{index_path}；请先运行 atlas scan。")
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            results = search_symbols(
+                index, args.query, kind=args.kind, limit=args.limit
+            )
+            if not results:
+                print(f"没有找到与“{args.query}”匹配的符号或文件。")
+                return 0
+            for result in results:
+                print(
+                    f"{result['type']}  {result['qualname']}  "
+                    f"{result['path']}:{result['line']}"
+                )
             return 0
         if args.command == "tour":
             project = args.project.expanduser().resolve()

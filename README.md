@@ -316,31 +316,23 @@ uv run atlas git-ownership examples/git_ownership/repository --since 2026-04-12 
 
 ## 扫描 FastAPI 路由并生成接口地图
 
-`atlas routes` 静态读取 Python 源码，不会导入应用模块或启动业务服务。它识别 FastAPI 的 `@app.get(...)`、`@router.post(...)`、`@router.api_route(...)` 等常见装饰器，并合并字面量 `APIRouter(prefix=...)` 与嵌套 `include_router(..., prefix=...)` 前缀。接口按方法、完整路径、处理函数、路由分组和可见标签列出。动态路径、动态前缀和无法解析的挂载会显示在“待确认项”中，不会猜测接口地址。
+`atlas routes` 扫描 Python 项目中的 FastAPI 路由，不导入或运行目标项目。它识别 `@app.get(...)`、`@router.post(...)`、`@router.api_route(...)` 等声明，并解析字符串字面量、同模块字面量常量、字符串拼接、路由器导入别名，以及字面量 `APIRouter` 和嵌套 `include_router` 前缀。结果包含 HTTP 方法、完整路径、处理函数、分组、标签、源码文件和定义行号。动态路径或无法解析的挂载会列入待确认项。若没有发现 FastAPI 路由，命令会回退显示代码索引识别的 Flask 路由。
 
-使用仓库附带的多文件 FastAPI 示例扫描并生成离线 HTML：
+使用仓库附带的多文件 FastAPI 示例生成可离线打开的 HTML 接口地图：
 
 ```sh
 uv run atlas routes examples/route_map --html .atlas/route-map.html
 ```
 
-终端会显示接口清单和待确认项。打开 `.atlas/route-map.html`，可按路径、方法、处理函数、标签和分组搜索；点击源码位置会展开源文件并定位到处理函数行。报告自包含，无需启动服务或联网。也可以输出完整 JSON 报告：
+打开 `.atlas/route-map.html`，可按路径、处理函数、标签或分组搜索，也可按 HTTP 方法筛选。点击源码位置会展开文件并定位到处理函数定义行。页面包含全部所需数据和脚本，无需启动服务或联网。CLI 默认在终端输出清单；`--format` 可选择 `table`、`json`、`markdown` 或 `html`，`--html` 可同时导出离线页面，`--out` 指定 HTML 输出路径。
 
 ```sh
-uv run atlas routes examples/route_map --format json
+uv run atlas routes examples/route_map --path products --method GET
 uv run atlas routes examples/route_map --format markdown
-uv run atlas routes examples/route_map --path products --method GET --tag 商品
+uv run atlas routes examples/route_map --format json
 ```
 
-静态解析支持字符串字面量、同模块的字面量路径常量和字符串拼接，以及项目内可明确解析的路由器导入别名。首版针对 FastAPI；不解析任意 Python 表达式或动态路由工厂，也不扫描其他 Web 框架。
-
-若要将扫描结果与运行时 OpenAPI 对照，请在临时环境安装示例依赖并运行真实服务冒烟检查：
-
-```sh
-python3 -m venv "${TMPDIR:-/tmp}/venv"
-"${TMPDIR:-/tmp}/venv/bin/pip" install fastapi uvicorn
-"${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_route_map.py
-```
+`--path` 按路径片段筛选，`--method` 按 HTTP 方法筛选，`--tag` 和 `--group` 分别按标签和路由分组筛选。任意动态 Python 表达式和路由工厂不会执行或推断；FastAPI 是详细接口地图的主要扫描范围，Flask 支持由现有代码索引提供。
 
 ## 清点 Python 环境变量
 

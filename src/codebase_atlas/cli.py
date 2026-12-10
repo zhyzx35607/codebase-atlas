@@ -11,6 +11,18 @@ from urllib.parse import parse_qs, urlsplit
 
 from atlas.api_diff import compare as compare_api_versions
 from atlas.api_diff import render_markdown as render_api_diff_markdown
+from atlas.api_route_map import (
+    render_html as render_route_map_html,
+)
+from atlas.api_route_map import (
+    render_markdown as render_route_map_markdown,
+)
+from atlas.api_route_map import (
+    render_terminal as render_route_map_terminal,
+)
+from atlas.api_route_map import (
+    scan_routes,
+)
 from atlas.architecture_report import generate as generate_architecture_report
 from atlas.callers import analyze as analyze_callers
 from atlas.callers import render_html as render_callers_html
@@ -63,14 +75,6 @@ from atlas.reading_tours import (
 )
 from atlas.reading_tours import (
     export_html as export_tour_html,
-)
-from atlas.route_map import scan_routes
-from atlas.route_map.render import render_html as render_route_map_html
-from atlas.route_map.render import (
-    render_markdown as render_route_map_markdown,
-)
-from atlas.route_map.render import (
-    render_terminal as render_route_map_terminal,
 )
 from atlas.symbol_calls import (
     analyze as analyze_symbol_calls,
@@ -241,7 +245,7 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     routes_command = commands.add_parser(
-        "routes", help="扫描 FastAPI 路由并生成可点击的接口地图"
+        "routes", help="扫描 FastAPI 和 Flask 路由并生成可点击的接口地图"
     )
     routes_command.add_argument("project", type=Path, help="要扫描的 Python 项目目录")
     routes_command.add_argument(
@@ -1023,31 +1027,30 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
         if args.command == "routes":
             report = scan_routes(args.project)
-            if not report["routes"] and not report["pending"]:
-                # Keep the existing Flask route list available without expanding the
-                # FastAPI route-map parser to another framework.
-                legacy_routes = index_project(args.project)["routes"]
-                if legacy_routes:
-                    report["routes"] = [
-                        {
-                            **route,
-                            "tags": [],
-                            "group": route["module"],
-                        }
-                        for route in legacy_routes
-                    ]
-                    report["pending"] = [
-                        {
-                            "kind": "动态路径",
-                            "reason": "路由路径无法静态解析，请人工确认。",
-                            "expression": route.get("path_expression"),
-                            "source_path": route["source_path"],
-                            "lineno": route["lineno"],
-                            "handler_name": route["handler_name"],
-                        }
-                        for route in legacy_routes
-                        if not route["resolved"]
-                    ]
+            indexed_routes = index_project(args.project)["routes"]
+            flask_routes = [
+                route for route in indexed_routes if route.get("framework") == "flask"
+            ]
+            report["routes"].extend(
+                {
+                    **route,
+                    "tags": [],
+                    "group": route["module"],
+                }
+                for route in flask_routes
+            )
+            report["pending"].extend(
+                {
+                    "kind": "动态路径",
+                    "reason": "路由路径无法静态解析，请人工确认。",
+                    "expression": route.get("path_expression"),
+                    "source_path": route["source_path"],
+                    "lineno": route["lineno"],
+                    "handler_name": route["handler_name"],
+                }
+                for route in flask_routes
+                if not route["resolved"]
+            )
             routes = report["routes"]
             if args.path:
                 routes = [

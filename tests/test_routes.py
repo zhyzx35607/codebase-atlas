@@ -159,6 +159,39 @@ class RouteIndexTest(unittest.TestCase):
                 markdown_output.getvalue(),
             )
 
+    def test_routes_command_includes_indexed_flask_routes_in_fastapi_projects(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            project = Path(temporary_directory) / "sample"
+            project.mkdir()
+            (project / "app.py").write_text(
+                "from fastapi import FastAPI\n"
+                "from flask import Flask\n"
+                "api = FastAPI()\n"
+                "@api.get('/fast')\n"
+                "def fast_handler(): return 'fast'\n"
+                "flask_app = Flask(__name__)\n"
+                "@flask_app.get('/flask')\n"
+                "def flask_handler(): return 'flask'\n",
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["routes", str(project), "--format", "json"]), 0)
+
+        routes = json.loads(output.getvalue())["routes"]
+        self.assertEqual(
+            {
+                (route["framework"], route["path"], route["handler_name"])
+                for route in routes
+            },
+            {
+                ("fastapi", "/fast", "fast_handler"),
+                ("flask", "/flask", "flask_handler"),
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

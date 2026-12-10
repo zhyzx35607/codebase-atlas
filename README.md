@@ -150,6 +150,14 @@ uv run atlas architecture-diagram /tmp/atlas-architecture-demo/index.json --dept
 
 省略 `--out` 时，图表会写入索引目录下的 `architecture-diagram.mmd`。
 
+真实示例项目的 CLI 烟测已通过：扫描 `examples/architecture_diagram/project` 得到 6 个模块和 3 个符号，再按深度 2 导出包含 `backend/internal` 及双向循环依赖标记的 Mermaid 图。导出的 12 行文件通过 Mermaid 12.4.1 解析器校验。复现命令如下：
+
+```sh
+smoke_dir=$(mktemp -d)
+PYTHONPATH=src python3 -m atlas scan examples/architecture_diagram/project --out "$smoke_dir/index"
+PYTHONPATH=src python3 -m atlas architecture-diagram "$smoke_dir/index" --depth 2 --out "$smoke_dir/architecture.mmd"
+```
+
 ## 生成项目技术栈概览
 
 `atlas architecture-report` 会扫描目标项目并生成独立 HTML 页面，汇总主要语言、框架、入口文件和关键依赖。文件路径可点击打开对应源码，方便快速定位项目代码。
@@ -224,6 +232,18 @@ uv run atlas history commit HEAD --repo examples/history_view/repository
 ```
 
 终端 `history file`、`history symbol`、`history commit` 和 `history blame` 命令都可添加 `--json` 输出机器可读的数据。每个示例目录只需运行一次初始化脚本；如需重建历史，先删除生成的 `repository` 目录，再重新运行脚本。
+
+## 查找近期变更热点
+
+`atlas hotspots` 按指定的 Git 提交范围统计每个文件的变更次数，并将文件按仓库内的父目录汇总为模块热点。报告默认按变更次数从高到低排列；在 HTML 页面中也可按次数排序。点击仓库相对路径可打开报告内对应的源码位置，帮助维护者从热点清单直接定位近期改动集中的区域。
+
+在当前仓库分析最近 20 个提交并生成报告：
+
+```sh
+uv run atlas hotspots --repo . --range HEAD~20..HEAD --html .atlas/change-hotspots.html
+```
+
+`--repo` 指定本地 Git 仓库，省略时使用当前目录；`--range` 必填，接受 Git 修订范围，例如 `main..feature` 或 `HEAD~20..HEAD`；`--html` 指定报告文件，省略时写入仓库的 `.atlas/change-hotspots.html`。执行完成后，用浏览器打开生成的 HTML，查看文件和模块统计并点击路径定位源码。
 
 ## 比较两个版本的公开接口
 

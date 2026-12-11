@@ -217,23 +217,34 @@ uv run atlas serve examples/history_view/repository/.atlas
 
 在浏览器中搜索 `price_for` 并选择它。历史面板会链接到每次提交，列出该提交中其他变更文件并显示本地差异；归属面板会标明选中源码行对应的提交。选择一条提交还可以查看它的变更文件列表和差异。
 
-按文件路径查询提交记录和补丁，并生成可离线打开的文件历史页：
+按文件路径查询最近的提交记录。结果包含提交短哈希、日期、作者、摘要、变更文件和增删行数；`--limit` 可限制提交条数：
 
 ```sh
-uv run atlas history file src/catalog.py --repo examples/history_view/repository --html /tmp/catalog-history.html
+uv run atlas history file src/catalog.py --repo examples/history_view/repository --limit 5
 ```
 
-终端会按时间倒序列出提交时间、作者、说明、增删行数和差异内容；打开 `/tmp/catalog-history.html` 可离线展开各次提交的差异。添加 `--limit 5` 可限制提交数，添加 `--json` 可输出机器可读数据。`path` 必须是仓库内的相对路径，便于把命令输出与阅读页中的“查看文件历史”入口对应起来。
+`path` 必须是仓库内的相对路径。添加 `--html /tmp/catalog-history.html` 可生成离线历史页，并展开查看该文件在每次提交中的补丁；添加 `--json` 可输出机器可读结果，其中每条记录带有 `hash`、`author`、`date`、`subject`、`files` 和 `patch` 字段。
 
-也可以查看函数提交记录、第 8 行的代码归属以及最新提交的差异：
+从文件历史结果中复制目标提交哈希，可用 `--commit` 展开该文件在指定提交中的差异；参数接受提交哈希或 Git 引用：
 
 ```sh
-uv run atlas history symbol price_for --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas
+uv run atlas history file src/catalog.py --repo examples/history_view/repository --commit HEAD~1
+```
+
+`--commit` 会显示该提交的作者、日期、摘要、文件变更信息和补丁。若要查看指定提交中的所有文件及完整差异，可使用 `atlas history commit`：
+
+```sh
+uv run atlas history commit HEAD~1 --repo examples/history_view/repository
+```
+
+也可以按函数查找相关提交，或按文件行号查看代码归属：
+
+```sh
+uv run atlas history symbol price_for --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas --limit 5
 uv run atlas history blame src/catalog.py --repo examples/history_view/repository --line 8
-uv run atlas history commit HEAD --repo examples/history_view/repository
 ```
 
-终端 `history file`、`history symbol`、`history commit` 和 `history blame` 命令都可添加 `--json` 输出机器可读的数据。每个示例目录只需运行一次初始化脚本；如需重建历史，先删除生成的 `repository` 目录，再重新运行脚本。
+`history symbol`、`history commit` 和 `history blame` 也支持 `--json`。每个示例目录只需运行一次初始化脚本；如需重建历史，先删除生成的 `repository` 目录，再重新运行脚本。
 
 ## 查找近期变更热点
 
@@ -278,7 +289,7 @@ uv run atlas module-reference examples/mini_shop mini_shop.catalog --html /tmp/m
 
 ## 查看文件与符号的演进时间线
 
-`atlas history file` 是按仓库相对路径追溯单个文件的快捷方式，会输出各次提交的时间、作者、说明、增删行数和完整差异；使用 `--html` 可生成可离线打开的提交时间线。`atlas history view` 适合按文件或 Python 类、函数生成可浏览的演进报告：HTML 可展开每次提交的差异，并从提交跳到当前源码预览或打开本机源码文件。该命令默认直接扫描源码；也可用 `--atlas` 指定已有索引目录。文件路径会自动识别；同名符号有歧义时可传完整限定名，或用 `--kind file|symbol` 指定查询类型。`--format json` 可输出机器可读结果。
+`atlas history file` 适合快速查看单个文件的近期提交，使用 `--limit` 控制条数；附加 `--html` 可展开各次提交的补丁。要查看一个指定提交涉及的所有文件及完整差异，可将提交哈希传给 `atlas history commit`。`atlas history view` 则适合按文件或 Python 类、函数生成可浏览的演进报告：HTML 可展开差异，并从提交跳到当前源码预览或打开本机源码文件。该命令默认直接扫描源码，也可用 `--atlas` 指定已有索引目录；文件路径会自动识别，同名符号有歧义时可传完整限定名，或用 `--kind file|symbol` 指定查询类型。`--format json` 可输出机器可读结果。
 
 仓库附带的示例会创建一个包含三次中文提交的真实 Git 项目，分别查询文件、函数和类并生成 HTML 报告：
 

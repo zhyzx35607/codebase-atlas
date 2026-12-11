@@ -1,0 +1,112 @@
+import contextlib
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from codebase_atlas.cli import main
+
+
+def git(
+    repository: Path, *arguments: str, date: str = "2024-01-01T10:00:00+00:00"
+) -> str:
+    environment = os.environ.copy()
+    environment["GIT_AUTHOR_DATE"] = date
+    environment["GIT_COMMITTER_DATE"] = date
+    result = subprocess.run(
+        ["git", "-C", str(repository), *arguments],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    return result.stdout.strip()
+
+
+class FileHistoryCliSmokeTest(unittest.TestCase):
+    def test_limit_metadata_and_selected_commit_diff(self) -> None:
+        temporary_root = Path.cwd() / ".tmp"
+        temporary_root.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=temporary_root) as temporary_directory:
+            repository = Path(temporary_directory)
+            git(repository, "init", "-q")
+            git(repository, "config", "user.name", "Atlas 测试作者")
+            git(repository, "config", "user.email", "atlas-fixture")
+
+            source = repository / "engine.py"
+            source.write_text(
+                "def total(price):\n    return price * 2\n", encoding="utf-8"
+            )
+            git(repository, "add", "engine.py")
+            git(
+                repository,
+                "commit",
+                "-qm",
+                "新增总价计算",
+                date="2024-01-01T10:00:00+00:00",
+            )
+            initial_commit = git(repository, "rev-parse", "HEAD")
+
+            source.write_text(
+                "def total(price):\n    return price * 3\n", encoding="utf-8"
+            )
+            git(repository, "add", "engine.py")
+            git(
+                repository,
+                "commit",
+                "-qm",
+                "调整总价倍率",
+                date="2024-02-03T12:30:00+00:00",
+            )
+            changed_commit = git(repository, "rev-parse", "HEAD")
+
+            (repository / "unrelated.py").write_text("VALUE = 1\n", encoding="utf-8")
+            git(repository, "add", "unrelated.py")
+            git(
+                repository,
+                "commit",
+                "-qm",
+                "新增无关模块",
+                date="2024-03-04T09:00:00+00:00",
+            )
+
+            history_output = io.StringIO()
+            with contextlib.redirect_stdout(history_output):
+                self.assertEqual(
+                    main(
+                        [
+                            "history",
+                            "file",
+                            "engine.py",
+                            "--repo",
+                            str(repository),
+                            "--limit",
+                            "1",
+                            "--commit",
+                            initial_commit,
+                            "--json",
+                        ]
+                    ),
+                    0,
+                )
+            history = json.loads(history_output.getvalue())
+            self.assertEqual(len(history["commits"]), 1)
+            latest = history["commits"][0]
+            self.assertEqual(latest["hash"], changed_commit)
+            self.assertEqual(latest["subject"], "调整总价倍率")
+            self.assertEqual(latest["author"], "Atlas 测试作者")
+            self.assertEqual(latest["date"], "2024-02-03T12:30:00+00:00")
+            self.assertEqual(latest["files"], ["engine.py"])
+            selected = history["selected_commit"]
+            self.assertEqual(selected["hash"], initial_commit)
+            self.assertEqual(selected["subject"], "新增总价计算")
+            self.assertEqual(selected["files"], ["engine.py"])
+            self.assertIn("+def total(price):", selected["patch"])
+            self.assertIn("+    return price * 2", selected["patch"])
+
+
+if __name__ == "__main__":
+    unittest.main()

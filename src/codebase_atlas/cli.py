@@ -481,6 +481,11 @@ def _parser() -> argparse.ArgumentParser:
     file_history.add_argument(
         "--limit", type=int, default=20, help="最多显示的提交数（默认：20）"
     )
+    file_history.add_argument(
+        "--commit",
+        metavar="提交",
+        help="查看指定提交对该文件的差异（可用提交哈希或引用）",
+    )
     file_history.add_argument("--json", action="store_true", help="输出 JSON")
     file_history.add_argument("--html", type=Path, help="生成可离线打开的 HTML 历史页")
     symbol_history = history_commands.add_parser("symbol", help="查看影响符号的提交")
@@ -897,6 +902,63 @@ def _print_tour_steps(tour: dict[str, object]) -> None:
             f"{number}. [{step.get('id', '未知编号')}] {step.get('title', '未命名步骤')} — {location}"
         )
         print(f"   {step.get('explanation', '')}")
+
+
+def _render_file_history_text(report: dict[str, object]) -> str:
+    path = str(report.get("path") or report.get("query") or "")
+    lines = [f"文件历史：{path}"]
+    if not report.get("available"):
+        lines.append(str(report.get("reason") or "无法读取 Git 历史。"))
+        return "\n".join(lines) + "\n"
+
+    commits = report.get("commits") or []
+    lines.append(f"提交数：{len(commits)}")
+
+    def file_names(value: object) -> list[str]:
+        if not isinstance(value, list):
+            return [path] if path else []
+        names = [
+            str(item.get("path")) if isinstance(item, dict) else str(item)
+            for item in value
+        ]
+        return names or ([path] if path else [])
+
+    for commit in commits:
+        lines.append(
+            f"\n{commit.get('date', '')}  {commit.get('author', '未知作者')}  "
+            f"{commit.get('short_hash', '')}"
+        )
+        lines.append(f"  {commit.get('subject', '')}")
+        lines.append(f"  变更文件：{', '.join(file_names(commit.get('files')))}")
+        lines.append(
+            f"  差异摘要：新增 {commit.get('additions', 0)} 行，"
+            f"删除 {commit.get('deletions', 0)} 行"
+        )
+    if not commits:
+        lines.append("没有找到相关提交。")
+
+    selected = report.get("selected_commit")
+    if isinstance(selected, dict) and selected.get("available") is not False:
+        lines.append(
+            f"\n指定提交差异：{selected.get('short_hash', '')} "
+            f"{selected.get('subject', '')}"
+        )
+        lines.append(
+            f"作者：{selected.get('author', '未知作者')}  "
+            f"日期：{selected.get('date', '')}"
+        )
+        lines.append(f"变更文件：{', '.join(file_names(selected.get('files')))}")
+        lines.append(
+            f"差异摘要：新增 {selected.get('additions', 0)} 行，"
+            f"删除 {selected.get('deletions', 0)} 行"
+        )
+        patch = str(selected.get("patch") or "")
+        lines.append(patch.rstrip() if patch else "该提交没有可显示的文本差异。")
+    elif isinstance(selected, dict):
+        lines.append(
+            f"\n无法查看指定提交差异：{selected.get('reason', '无法读取指定提交。')}"
+        )
+    return "\n".join(lines) + "\n"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1424,7 +1486,12 @@ def main(argv: list[str] | None = None) -> int:
             if args.history_command == "file":
                 if (args.start is None) != (args.end is None):
                     raise ValueError("--start 和 --end 必须同时提供。")
-                result = analyze_file_history(args.repo, args.path, limit=args.limit)
+                result = analyze_file_history(
+                    args.repo,
+                    args.path,
+                    limit=args.limit,
+                    commit=args.commit,
+                )
                 if args.start is not None:
                     ranged_history = history.file_history(
                         args.path, start=args.start, end=args.end, limit=args.limit
@@ -1442,12 +1509,20 @@ def main(argv: list[str] | None = None) -> int:
                 if args.json:
                     print(json.dumps(result, indent=2, ensure_ascii=False))
                 else:
-                    print(render_history_view_text(result), end="")
+                    print(_render_file_history_text(result), end="")
                 if args.html is not None:
                     output = args.html.expanduser()
                     output.parent.mkdir(parents=True, exist_ok=True)
+                    html_report = result
+                    selected = result.get("selected_commit")
+                    if (
+                        args.commit is not None
+                        and isinstance(selected, dict)
+                        and selected.get("available") is not False
+                    ):
+                        html_report = {**result, "commits": [selected]}
                     output.write_text(
-                        render_history_view_html(result), encoding="utf-8"
+                        render_history_view_html(html_report), encoding="utf-8"
                     )
                     print(
                         f"已生成离线文件历史页：{output.resolve()}",

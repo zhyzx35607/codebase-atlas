@@ -177,6 +177,7 @@ class GitHistory:
             commits = self._records(output)
             for commit in commits:
                 changes = self._commit_files(commit["hash"], detect_renames=True)
+                commit["changes"] = changes
                 commit["files"] = [item["path"] for item in changes]
                 commit["renames"] = [
                     {"from": item["previous_path"], "to": item["path"]}

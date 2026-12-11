@@ -1,0 +1,86 @@
+{
+  "repository": "psf/requests",
+  "commit": "b25c87d7cb8d6a18a37fa12442b5f883f9e41741",
+  "browser": "Chromium 159.0.8154.6",
+  "playwright": "1.66.0",
+  "html_mode": "file:// offline",
+  "network_requests": [
+    "file://<local-html>/requests-todo-browser.html"
+  ],
+  "counts": {
+    "initial": 4,
+    "marker_todo": 4,
+    "path_src_requests": 2,
+    "keyword_3_0_0": 1,
+    "combined_todo_src_requests_3_0_0": 1
+  },
+  "markdown_export": {
+    "file": "todo-list.md",
+    "bytes": 580,
+    "newline_terminated": true,
+    "exported_items": 1,
+    "source": "src/requests/adapters.py:663"
+  },
+  "source_navigation": [
+    {
+      "path": "src/requests/adapters.py",
+      "line": 663,
+      "source_line": "                # TODO: Remove this in 3.0.0: see #2811",
+      "context": [
+        {
+          "line": 661,
+          "text": "        except MaxRetryError as e:"
+        },
+        {
+          "line": 662,
+          "text": "            if isinstance(e.reason, ConnectTimeoutError):"
+        },
+        {
+          "line": 663,
+          "text": "                # TODO: Remove this in 3.0.0: see #2811"
+        },
+        {
+          "line": 664,
+          "text": "                if not isinstance(e.reason, NewConnectionError):"
+        },
+        {
+          "line": 665,
+          "text": "                    raise ConnectTimeout(e, request=request)"
+        }
+      ],
+      "highlighted": true,
+      "source_details_open": true,
+      "screenshot": "source-adapters-663.png"
+    },
+    {
+      "path": "src/requests/hooks.py",
+      "line": 19,
+      "source_line": "# TODO: response is the only one",
+      "context": [
+        {
+          "line": 17,
+          "text": ""
+        },
+        {
+          "line": 18,
+          "text": ""
+        },
+        {
+          "line": 19,
+          "text": "# TODO: response is the only one"
+        },
+        {
+          "line": 20,
+          "text": ""
+        },
+        {
+          "line": 21,
+          "text": ""
+        }
+      ],
+      "highlighted": true,
+      "source_details_open": true,
+      "screenshot": "source-hooks-19.png"
+    }
+  ]
+}

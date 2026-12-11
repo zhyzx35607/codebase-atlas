@@ -1,0 +1,15 @@
+待办标记：repository-requests（4 项）
+
+docs/conf.py
+  docs/conf.py:114 [TODO] # If true, `todo` and `todoList` produce output, else they produce nothing.
+
+src/requests/adapters.py
+  src/requests/adapters.py:663 [TODO] # TODO: Remove this in 3.0.0: see #2811
+
+src/requests/hooks.py
+  src/requests/hooks.py:19 [TODO] # TODO: response is the only one
+
+tests/test_testserver.py
+  tests/test_testserver.py:97 [TODO] # TODO: figure out why this sometimes fails when using pytest-xdist.
+
+已生成离线待办清单：.tmp/todo-browser-round2/requests-todo-browser.html

@@ -1,0 +1,18 @@
+Sensitive-information and desensitization checks
+
+Commands were run from the workspace root. Gitleaks 8.x scanned the saved evidence directory and generated offline browser HTML as regular files with redacted reports written outside the evidence directory.
+
+    EVIDENCE=examples/todo_browser/evidence/round2
+    HTML=.tmp/todo-browser-round2/requests-todo-browser.html
+    SCAN_TMP=/tmp
+    gitleaks detect --no-git --source "$EVIDENCE" --redact --report-format json --report-path "$SCAN_TMP/atlas-todo-round2-evidence-gitleaks.json"
+    gitleaks detect --no-git --source "$HTML" --redact --report-format json --report-path "$SCAN_TMP/atlas-todo-round2-html-gitleaks.json"
+
+Both Gitleaks runs exited 0. Each JSON report contained 0 findings.
+
+The following pattern checks scanned the saved evidence and generated HTML. `rg` exit status 1 means no matches.
+
+    rg -n -I --pcre2 '(/(home|Users|data|tmp|root)/[^\s"<>]+|file:///(?!<local-html>))' "$EVIDENCE" "$HTML"
+    rg -n -I --pcre2 '[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}' "$EVIDENCE" "$HTML"
+
+Neither pattern matched. Browser request records replace the local HTML file URL with `file://<local-html>/...`.

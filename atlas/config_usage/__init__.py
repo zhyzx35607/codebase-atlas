@@ -13,9 +13,7 @@ def analyze(project: str | Path) -> dict[str, Any]:
     return _analyze_env_map(project)
 
 
-def filter_report(
-    report: dict[str, Any], name: str | None = None
-) -> dict[str, Any]:
+def filter_report(report: dict[str, Any], name: str | None = None) -> dict[str, Any]:
     """列出全部读取点或按完整变量名筛选静态确定的读取点。
 
     查询指定名称时会隐藏动态变量名记录，因为无法静态证明它与查询名相同。

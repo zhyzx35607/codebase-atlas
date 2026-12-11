@@ -7,10 +7,27 @@ import re
 import subprocess
 import sys
 import tempfile
+from html.parser import HTMLParser
 from pathlib import Path
 
 _EXAMPLE = Path(__file__).resolve().parent
 _ROOT = _EXAMPLE.parents[1]
+
+
+class _Links(HTMLParser):
+    """Collect report anchors so the smoke check verifies real HTML navigation."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.hrefs: list[str] = []
+        self.ids: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for name, value in attrs:
+            if name == "href" and value:
+                self.hrefs.append(value)
+            elif name == "id" and value:
+                self.ids.append(value)
 
 
 def main() -> None:
@@ -56,10 +73,16 @@ def main() -> None:
             assert expected in result.stdout, f"terminal report misses {expected!r}"
 
         html = report.read_text(encoding="utf-8")
-        assert re.search(
-            r'href="#caller-source-\d+-\d+">src/shop/checkout\.py:5</a>', html
-        )
+        links = _Links()
+        links.feed(html)
+        assert "#symbol-source-1" in links.hrefs
+        assert "#caller-source-1-1" in links.hrefs
+        assert "symbol-source-1" in links.ids
+        assert "caller-source-1-1" in links.ids
+        assert re.search(r"src/shop/checkout\.py:5", html)
         assert "calculate_discount(amount)" in html
+        assert "src/shop/pricing.py:1" in html
+        assert "file://" not in html
         print(
             "change-impact 冒烟验证通过：变更函数、直接调用者、模块摘要和 HTML 源码位置均已核对。"
         )

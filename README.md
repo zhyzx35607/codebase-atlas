@@ -1,6 +1,6 @@
-# Codebase Atlas：本地代码浏览与分析工具
+# Codebase Atlas：本地代码浏览与变更影响分析工具
 
-Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 Python 项目建立可点击的代码索引，也能扫描 Python 和 Rust 项目的模块依赖。你可以在浏览器中搜索模块、类和函数，查看源码与导入关系，并在修改代码前分析可能受影响的部分。
+Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 Python 项目建立可点击的代码索引，也能扫描 Python 和 Rust 项目的模块依赖。你可以在浏览器中搜索模块、类和函数，查看源码与导入关系；给定两个 Git 版本或当前工作区后，还能直接看到变更符号、所属模块和静态可解析的直接调用者。
 
 索引和报告保存在指定的本地目录中，项目源码不会上传。
 
@@ -11,10 +11,11 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
-- 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险，并用 `change-impact` 查看 Git 改动符号及其调用者。
+- 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
 - 使用 `history file` 按路径查看 Git 提交时间、作者、说明和代码差异；也可生成离线报告，并用 `history view` 浏览文件、Python 类或函数的演进时间线。
 - 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
 - 使用 `module-reference` 为指定 Python 模块生成中文接口速查页，集中查看公开类、函数、参数和可跳转的源码位置。
+- 使用 `change-impact` 读取 Git 差异，按符号汇总变更和调用者，并导出带源码行号定位的离线 HTML 报告。
 
 ## 安装与快速开始
 
@@ -31,6 +32,15 @@ uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependen
 ```
 
 打开 `serve` 打印的本地地址，搜索函数或路由并选择结果即可查看源码。`graph` 会在项目的 `.atlas/` 目录生成 JSON 数据和可离线打开的 HTML 图谱。依赖和影响分析会显示直接导入者与已解析的调用者；无法静态确认的引用会单独标注。
+
+如果只想快速确认变更影响功能已经可用，可直接运行仓库附带的真实 Git 示例（脚本会在临时目录创建提交，不使用 Mock）：
+
+```sh
+TMPDIR="$PWD/.tmp" UV_PROJECT_ENVIRONMENT="$PWD/.tmp/venv" \
+  uv run python examples/change_impact/smoke.py
+```
+
+脚本会同时检查终端报告中的变更符号、调用者和模块摘要，以及 HTML 报告中的源码定位链接。
 
 ## 模糊搜索函数、类、方法和文件
 

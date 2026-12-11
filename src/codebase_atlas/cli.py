@@ -35,6 +35,8 @@ from atlas.change_impact import (
 from atlas.change_impact import (
     render_terminal as render_change_impact_terminal,
 )
+from atlas.config_usage import analyze as analyze_config_usage
+from atlas.config_usage import filter_report as filter_config_usage_report
 from atlas.dead_code_candidates import analyze as analyze_dead_code_candidates
 from atlas.dead_code_candidates import render_csv as render_dead_code_candidates_csv
 from atlas.dead_code_candidates import render_html as render_dead_code_candidates_html
@@ -44,6 +46,7 @@ from atlas.env_guide import analyze as analyze_env_guide
 from atlas.env_guide import render_terminal as render_env_guide_terminal
 from atlas.env_guide import write_reports as write_env_guide_reports
 from atlas.env_map import analyze as analyze_env_map
+from atlas.env_map import render_terminal as render_config_usage_terminal
 from atlas.env_map import render_terminal as render_env_map_terminal
 from atlas.env_map import write_reports as write_env_map_reports
 from atlas.file_history import analyze as analyze_file_history
@@ -300,6 +303,23 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path(".atlas/env-map"),
         help="报告输出目录（默认：.atlas/env-map）",
+    )
+
+    config_usage_command = commands.add_parser(
+        "config-usage", help="查找环境变量在 Python 源码中的读取位置和默认值"
+    )
+    config_usage_command.add_argument(
+        "project", type=Path, help="要扫描的 Python 项目目录"
+    )
+    config_usage_command.add_argument(
+        "--name", metavar="变量名", help="只查看指定的环境变量名"
+    )
+    config_usage_command.add_argument(
+        "--output",
+        "--out",
+        dest="output",
+        type=Path,
+        help="将中文结果保存到指定文件（默认输出到终端）",
     )
 
     todo_map_command = commands.add_parser(
@@ -1095,6 +1115,23 @@ def main(argv: list[str] | None = None) -> int:
             html_report, markdown_report = write_env_map_reports(report, args.output)
             print(f"\n已生成 {html_report}")
             print(f"已生成 {markdown_report}")
+            return 0
+        if args.command == "config-usage":
+            report = analyze_config_usage(args.project)
+            if args.name:
+                report = filter_config_usage_report(report, args.name)
+            rendered = (
+                render_config_usage_terminal(report)
+                if not args.name or report["variables"]
+                else f"未找到环境变量“{args.name}”的确定读取位置。\n"
+            )
+            if args.output:
+                output = args.output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(rendered, encoding="utf-8")
+            print(rendered, end="")
+            if args.output:
+                print(f"\n已保存报告：{output}")
             return 0
         if args.command in {"todo-map", "todo-browser"}:
             is_browser = args.command == "todo-browser"

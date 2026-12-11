@@ -43,3 +43,27 @@ python3 -m pytest -q tests/test_route_map.py tests/test_route_map_extract.py
 ```
 
 使用 Chromium 打开生成的 `file://` 页面后，确认 5 条路由均显示方法、路径、处理函数及源码文件行号；搜索 `read_order` 只显示该路由，方法筛选 `POST` 只显示 `save_order`。点击 `routers/orders.py:7` 会展开源码并定位到 `def read_order`，页面没有发出网络请求。运行时 OpenAPI 对照通过：4 条静态路由、5 组方法和路径匹配，动态预览路由被标记为待确认。路由相关测试结果为 `5 passed`。
+
+## 浏览器复核记录（2026-12-11）
+
+使用仓库示例订单服务生成页面，并在 Chromium 中以 `file://` 离线打开。浏览器自动化依赖安装在临时目录，不属于项目依赖；设置 `BROWSER_EXECUTABLE_PATH` 为本机 Chromium headless shell 的可执行文件：
+
+```sh
+npm install --prefix .tmp/api-route-map-round2/browser --cache .tmp/api-route-map-round2/npm-cache --no-audit --no-fund --save false playwright
+python3 -m atlas routes examples/route_map/route_demo --format json --html .tmp/api-route-map-round2/routes.html
+NODE_PATH=.tmp/api-route-map-round2/browser/node_modules \
+  BROWSER_EXECUTABLE_PATH=/path/to/chrome-headless-shell \
+  node examples/route_map/browser_smoke.cjs .tmp/api-route-map-round2/routes.html examples/route_map/evidence/round2
+```
+
+本次在 Chromium `159.0.8154.6` 实测通过：路径搜索 `/shop/orders` 显示 `read_order` 和 `save_order`，输入 `POST` 并选中 POST 方法后只显示 `save_order`；点击 `routers/orders.py:7` 会展开源码、滚动并高亮 `def read_order(order_id: int):`。页面没有控制台错误、脚本异常或外部网络请求，窄屏宽度为 390px 时没有横向溢出。详细断言保存在 [`browser-checks.json`](evidence/round2/browser-checks.json)，页面截图为 [`path-search.png`](evidence/round2/path-search.png)、[`method-filter.png`](evidence/round2/method-filter.png) 和 [`source-line.png`](evidence/round2/source-line.png)。
+
+独立 uv 缓存的依赖重试及测试记录：
+
+```sh
+UV_PROJECT_ENVIRONMENT=.tmp/api-route-map-round2/venv-retry UV_CACHE_DIR=.tmp/api-route-map-round2/uv-cache-retry UV_HTTP_TIMEOUT=120 uv sync --frozen --dev --python 3.11
+.tmp/api-route-map-round2/venv-retry/bin/python -m pytest -q tests/test_api_route_map_cli.py tests/test_route_map.py tests/test_route_map_extract.py
+python3 -m pytest -q tests/test_api_route_map_cli.py tests/test_route_map.py tests/test_route_map_extract.py
+```
+
+独立缓存重试约 9 分钟内反复下载 `pygments` 和 `ruff` 而没有进展，人工中止（退出码 130）；因此 retry 虚拟环境中的 pytest 未能启动（缺少 pytest）。使用系统 Python 的相同路由测试通过，结果为 `8 passed in 15.58s`。更早的默认 30 秒超时尝试记录在临时日志 `.tmp/api-route-map-round2/uv-sync.log`，没有为依赖下载故障增加业务代码。

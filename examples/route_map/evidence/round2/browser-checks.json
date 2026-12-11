@@ -1,0 +1,62 @@
+{
+  "browser": "159.0.8154.6",
+  "protocol": "file:",
+  "offline": true,
+  "checks": [
+    {
+      "check": "offline file page",
+      "routes": 5
+    },
+    {
+      "check": "path search",
+      "query": "/shop/orders",
+      "handlers": [
+        "read_order",
+        "save_order"
+      ]
+    },
+    {
+      "check": "method text search",
+      "query": "POST",
+      "handlers": [
+        "save_order"
+      ]
+    },
+    {
+      "check": "path and method filter",
+      "query": "/shop/orders",
+      "method": "POST",
+      "handlers": [
+        "save_order"
+      ]
+    },
+    {
+      "check": "no matches",
+      "visibleRoutes": 0
+    },
+    {
+      "check": "source navigation",
+      "source": "examples/route_map/route_demo/routers/orders.py",
+      "line": 7,
+      "text": "def read_order(order_id: int):",
+      "expanded": true,
+      "highlighted": true,
+      "inViewport": true
+    },
+    {
+      "check": "mobile document width",
+      "viewport": 390,
+      "document": 390
+    }
+  ],
+  "errors": {
+    "page": [],
+    "console": [],
+    "externalRequests": []
+  },
+  "screenshots": [
+    "path-search.png",
+    "method-filter.png",
+    "source-line.png"
+  ]
+}

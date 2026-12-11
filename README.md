@@ -478,7 +478,7 @@ uv run atlas change-impact --repo /path/to/repo --working-tree --html .tmp/workt
 uv run atlas change-impact --repo /path/to/repo --working-tree --file src/service.py --file src/api.py
 ```
 
-示例命令初始化附带的小型 Git 项目，比较 `main` 到 `feature` 的提交差异。报告应列出变更函数 `shop.pricing.calculate_discount`、直接调用者 `shop.checkout.build_invoice`，以及两个模块摘要。HTML 中点击源码位置会跳到报告内对应的源码摘录，并显示仓库相对路径和准确行号。工作区模式会比较 `HEAD` 与当前工作区，包含已修改、已暂存和未跟踪的源码文件。可重复指定 `--file 相对路径`，只分析列出的差异文件。完整示例与端到端冒烟命令见[Git 改动影响示例](examples/change_impact/README.md)。
+示例命令初始化附带的小型 Git 项目，比较 `main` 到 `feature` 的提交差异。报告应列出变更函数 `shop.pricing.calculate_discount`、直接调用者 `shop.checkout.build_invoice`，以及两个模块摘要。HTML 中点击源码位置会跳到报告内嵌的源码摘录，并显示仓库相对路径和准确行号；新增或修改符号取目标版本源码，删除符号及其调用者取基准版本源码，因此无需先切换到报告涉及的提交。调用者仅列出索引能静态解析到该符号的直接调用点，不追踪多层调用链，也无法完整覆盖反射、动态派发等运行时关系。工作区模式会比较 `HEAD` 与当前工作区，包含已修改、已暂存和未跟踪的源码文件。可重复指定 `--file 相对路径`，只分析列出的差异文件。完整示例与端到端冒烟命令见[Git 改动影响示例](examples/change_impact/README.md)。
 
 ## 开发
 

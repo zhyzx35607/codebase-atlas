@@ -15,7 +15,7 @@ uv run atlas change-impact \
   --html .tmp/change-impact.html
 ```
 
-终端报告应列出 `shop.pricing.calculate_discount` 和它的直接调用者 `shop.checkout.build_invoice`，并汇总 `shop.pricing`、`shop.checkout` 两个模块。打开 `.tmp/change-impact.html` 可点击调用位置，查看对应源码摘录及准确的文件行号。
+终端报告应列出 `shop.pricing.calculate_discount` 和它的直接调用者 `shop.checkout.build_invoice`，并汇总 `shop.pricing`、`shop.checkout` 两个模块。打开 `.tmp/change-impact.html` 可点击调用位置，跳到报告内嵌的源码摘录并查看准确的仓库相对路径和行号；新增或修改符号取 `feature` 版本，删除符号及其调用者取 `main` 版本，因此无需切换当前检出的分支。报告只列出静态解析到目标的直接调用点，不会沿多层调用链追踪，反射或动态派发等运行时关系也可能无法识别。
 
 运行端到端冒烟脚本，可验证真实 Git 提交差异、CLI 终端报告和 HTML 源码定位：
 

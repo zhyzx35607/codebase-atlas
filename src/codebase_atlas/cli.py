@@ -242,7 +242,9 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     routes_command = commands.add_parser(
-        "routes", help="扫描 FastAPI 和 Flask 路由并生成可点击的接口地图"
+        "routes",
+        aliases=["api-route-map"],
+        help="扫描 FastAPI 和 Flask 路由并生成可点击的接口地图",
     )
     routes_command.add_argument("project", type=Path, help="要扫描的 Python 项目目录")
     routes_command.add_argument(
@@ -974,32 +976,9 @@ def main(argv: list[str] | None = None) -> int:
                 output = export_tour_html(project, tour_path, output)
                 print(f"已导出离线源码阅读页：{output}")
                 return 0
-        if args.command == "routes":
-            report = scan_routes(args.project)
-            indexed_routes = index_project(args.project)["routes"]
-            flask_routes = [
-                route for route in indexed_routes if route.get("framework") == "flask"
-            ]
-            report["routes"].extend(
-                {
-                    **route,
-                    "tags": [],
-                    "group": route["module"],
-                }
-                for route in flask_routes
-            )
-            report["pending"].extend(
-                {
-                    "kind": "动态路径",
-                    "reason": "路由路径无法静态解析，请人工确认。",
-                    "expression": route.get("path_expression"),
-                    "source_path": route["source_path"],
-                    "lineno": route["lineno"],
-                    "handler_name": route["handler_name"],
-                }
-                for route in flask_routes
-                if not route["resolved"]
-            )
+        if args.command in {"routes", "api-route-map"}:
+            index = index_project(args.project)
+            report = scan_routes(args.project, index=index)
             routes = report["routes"]
             if args.path:
                 routes = [

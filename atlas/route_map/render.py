@@ -42,8 +42,8 @@ def render_terminal(report: dict[str, Any]) -> str:
                 f"  处理函数：{route.get('handler_name', '?')}  |  源码：{location}"
             )
             lines.append(f"  分组：{_group(route)}  |  标签：{_tags(route)}")
-            if not route.get("resolved"):
-                lines.append("  状态：待确认，未推测接口路径")
+            if not route.get("resolved") or route.get("methods_dynamic"):
+                lines.append("  状态：待确认，请对照源码确认路径或 HTTP 方法")
     else:
         lines.append("没有发现可识别的路由声明。")
 
@@ -155,11 +155,10 @@ def render_html(report: dict[str, Any]) -> str:
                 source_path,
             ]
         ).casefold()
-        status = "已解析" if route.get("resolved") else "待确认"
+        route_pending = not route.get("resolved") or route.get("methods_dynamic")
+        status = "待确认" if route_pending else "已解析"
         pending_badge = (
-            '<span class="badge pending">待确认</span>'
-            if not route.get("resolved")
-            else ""
+            '<span class="badge pending">待确认</span>' if route_pending else ""
         )
         tags_json = json.dumps(route.get("tags", []), ensure_ascii=False)
         route_rows.append(
@@ -276,7 +275,7 @@ pre {{ overflow: auto; background: #111a29; color: #e3eaf4; border-radius: 7px; 
 <tbody id="route-list">{route_body}</tbody>
 </table></div>
 </section>
-<section class="panel" aria-labelledby="pending-title"><h2 id="pending-title">待确认项</h2><p class="muted">以下路径或挂载无法仅凭字面量确定，请对照业务代码确认。</p><ul>{pending_html}</ul></section>
+<section class="panel" aria-labelledby="pending-title"><h2 id="pending-title">待确认项</h2><p class="muted">以下路径、挂载或 HTTP 方法无法仅凭字面量确定，请对照业务代码确认。</p><ul>{pending_html}</ul></section>
 <section class="panel" aria-labelledby="source-title"><h2 id="source-title">源码</h2><p class="muted">选择接口的源码行号可展开文件并定位到处理函数。</p>{"".join(rendered_sources) or "<p>没有可展示的源码。</p>"}</section>
 </main>
 <script>

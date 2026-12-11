@@ -359,16 +359,20 @@ def extract_routes(
 
     def method_values(
         call: ast.Call, decorator_method: str, framework: str
-    ) -> list[str]:
+    ) -> tuple[list[str], str | None]:
         if decorator_method in http_methods:
-            return [decorator_method.upper()]
+            return [decorator_method.upper()], None
         methods_node = _keyword(call, "methods")
+        if methods_node is None or (
+            isinstance(methods_node, ast.Constant) and methods_node.value is None
+        ):
+            return ["GET"], None
         if isinstance(methods_node, (ast.List, ast.Tuple, ast.Set)):
             values = [_string_value(value) for value in methods_node.elts]
-            result = sorted({value.upper() for value in values if value})
-            if result:
-                return result
-        return ["GET"]
+            if all(value is not None for value in values):
+                result = sorted({value.upper() for value in values if value})
+                return result or ["GET"], None
+        return [], ast.unparse(methods_node)
 
     for module_id, state in states.items():
         module = state["module"]
@@ -422,12 +426,12 @@ def extract_routes(
                             if path_node is not None and literal_path is None
                             else None
                         )
-                        methods = (
+                        methods, methods_expression = (
                             method_values(
                                 call, decorator_method, container["framework"]
                             )
                             if call
-                            else [decorator_method.upper()]
+                            else ([decorator_method.upper()], None)
                         )
                         for chain_number, chain in enumerate(
                             route_prefix_chains(container_id)
@@ -469,6 +473,8 @@ def extract_routes(
                                     "id": f"{handler_id}:{decorator_method}:{getattr(decorator, 'lineno', node.lineno)}:{chain_number}",
                                     "framework": container["framework"],
                                     "methods": methods,
+                                    "methods_dynamic": methods_expression is not None,
+                                    "methods_expression": methods_expression,
                                     "path": resolved_path if route_resolved else None,
                                     "path_expression": " + ".join(pieces)
                                     if not route_resolved and pieces

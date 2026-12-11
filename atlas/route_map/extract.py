@@ -65,7 +65,9 @@ def _join(prefixes: list[str], path: str) -> str:
     return "/" + result if result else "/"
 
 
-def scan_routes(project: str | Path) -> dict[str, Any]:
+def scan_routes(
+    project: str | Path, *, source_paths: set[str] | None = None
+) -> dict[str, Any]:
     """提取 FastAPI 声明并标记无法静态确认的地址；绝不导入业务模块。"""
     root = Path(project).expanduser().resolve()
     if not root.is_dir():
@@ -77,6 +79,7 @@ def scan_routes(project: str | Path) -> dict[str, Any]:
     python_files = sorted(
         path
         for path in root.rglob("*.py")
+        if (source_paths is None or path.relative_to(root).as_posix() in source_paths)
         if not any(part in _SKIP for part in path.relative_to(root).parts)
     )
     for path in python_files:

@@ -7,6 +7,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 ## 功能亮点
 
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
+- 使用 `api-route-map` 生成可离线搜索的 FastAPI 和 Flask 路由地图，查看 HTTP 方法、处理函数及可点击的源码行号。
 - 使用 `search` 按名称片段或字符顺序模糊查找函数、类、方法和文件；终端及浏览器结果都会显示类型、路径和行号。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
@@ -329,25 +330,27 @@ uv run atlas git-ownership examples/git_ownership/repository --since 2026-04-12 
 
 打开 `examples/git_ownership/repository/.atlas/git-ownership.html` 后，可选择目录筛选模块并查看贡献者、提交数、最近提交时间和源码路径。时间范围使用提交时间，`--since` 和 `--until` 均按 `YYYY-MM-DD` 指定且包含当天，日期边界按运行环境的本地时区解析。
 
-## 扫描 FastAPI 路由并生成接口地图
+## 生成可搜索的 API 路由地图
 
-`atlas routes` 扫描 Python 项目中的 FastAPI 路由，不导入或运行目标项目。它识别 `@app.get(...)`、`@router.post(...)`、`@router.api_route(...)` 等声明，并解析字符串字面量、同模块字面量常量、字符串拼接、路由器导入别名，以及字面量 `APIRouter` 和嵌套 `include_router` 前缀。结果包含 HTTP 方法、完整路径、处理函数、分组、标签、源码文件和定义行号。动态路径或无法解析的挂载会列入待确认项。若没有发现 FastAPI 路由，命令会回退显示代码索引识别的 Flask 路由。
+`atlas api-route-map` 根据项目代码索引提取 Python 项目中常见的 FastAPI 和 Flask 路由，展示 HTTP 方法、路径、处理函数、源码文件和定义行号。扫描器会静态解析路由声明及可确认的字面量挂载前缀，不会导入或运行项目代码。动态路径或无法静态解析的挂载会列入待确认项。
 
-使用仓库附带的多文件 FastAPI 示例生成可离线打开的 HTML 接口地图：
+使用仓库附带的多文件 FastAPI 示例生成离线 HTML 地图。
 
 ```sh
-uv run atlas routes examples/route_map --html .atlas/route-map.html
+uv run atlas api-route-map examples/route_map --format html --out .atlas/api-route-map.html
 ```
 
-打开 `.atlas/route-map.html`，可按路径、处理函数、标签或分组搜索，也可按 HTTP 方法筛选。点击源码位置会展开文件并定位到处理函数定义行。页面包含全部所需数据和脚本，无需启动服务或联网。CLI 默认在终端输出清单；`--format` 可选择 `table`、`json`、`markdown` 或 `html`，`--html` 可同时导出离线页面，`--out` 指定 HTML 输出路径。
+打开 `.atlas/api-route-map.html`，可按路径、处理函数、标签或分组搜索，也可按 HTTP 方法筛选。点击源码位置会展开对应文件并定位到处理函数定义行。页面包含所需数据和脚本，可离线打开。未指定 `--out` 时，HTML 默认写入项目目录下的 `routes.html`。
+
+兼容命令 `atlas routes` 也可生成相同的地图，并提供终端表格、JSON 和 Markdown 输出：
 
 ```sh
-uv run atlas routes examples/route_map --path products --method GET
+uv run atlas routes examples/route_map --path products --method GET --html .atlas/api-route-map.html
 uv run atlas routes examples/route_map --format markdown
 uv run atlas routes examples/route_map --format json
 ```
 
-`--path` 按路径片段筛选，`--method` 按 HTTP 方法筛选，`--tag` 和 `--group` 分别按标签和路由分组筛选。任意动态 Python 表达式和路由工厂不会执行或推断；FastAPI 是详细接口地图的主要扫描范围，Flask 支持由现有代码索引提供。
+`--path` 按路径片段筛选，`--method` 按 HTTP 方法筛选，`--tag` 和 `--group` 分别按标签和路由分组筛选。扫描范围是 Python 源码中可静态识别的 FastAPI 和 Flask 路由；动态表达式和路由工厂不会执行或推断。
 
 ## 清点 Python 环境变量
 

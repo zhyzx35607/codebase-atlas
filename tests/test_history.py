@@ -10,6 +10,7 @@ from urllib.request import urlopen
 
 from codebase_atlas.cli import main
 from codebase_atlas.indexer import scan
+from codebase_atlas.server import _project_root
 
 
 def git(repository: Path, *arguments: str) -> str:
@@ -63,6 +64,15 @@ class HistoryCommandTest(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             self.assertEqual(main([*arguments, "--json"]), 0)
         return json.loads(output.getvalue())
+
+    def test_history_root_uses_existing_index_without_source_root_sidecar(self) -> None:
+        atlas = Path(self.temporary_directory.name) / "legacy-atlas"
+        atlas.mkdir()
+        (atlas / "index.json").write_text(
+            json.dumps({"source_root": "../project"}), encoding="utf-8"
+        )
+
+        self.assertEqual(_project_root(atlas), self.repository)
 
     def test_file_symbol_commit_and_blame_commands_show_real_history(self) -> None:
         file_history = self.run_json(

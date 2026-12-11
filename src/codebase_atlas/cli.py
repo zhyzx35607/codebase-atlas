@@ -4,10 +4,7 @@ import argparse
 import json
 import os
 import sys
-from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
 from atlas.api_diff import compare as compare_api_versions
 from atlas.api_diff import render_markdown as render_api_diff_markdown
@@ -743,123 +740,6 @@ def _parser() -> argparse.ArgumentParser:
         "--port", type=int, default=8000, help="监听端口（默认：8000）"
     )
     return parser
-
-
-class _AtlasRequestHandler(SimpleHTTPRequestHandler):
-    def __init__(
-        self, *args: object, directory: str, project_root: Path | None, **kwargs: object
-    ) -> None:
-        self.project_root = project_root
-        super().__init__(*args, directory=directory, **kwargs)
-
-    def _json(self, result: dict[str, object]) -> None:
-        payload = json.dumps(result, ensure_ascii=False).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(payload)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(payload)
-
-    def do_GET(self) -> None:
-        parsed = urlsplit(self.path)
-        if parsed.path not in {"/api/history", "/api/commit"}:
-            super().do_GET()
-            return
-        if self.project_root is None:
-            self._json(
-                {
-                    "available": False,
-                    "reason": "This Atlas index is not connected to a source directory. Re-run `atlas scan`.",
-                }
-            )
-            return
-
-        query = parse_qs(parsed.query)
-        history = GitHistory(self.project_root)
-        if parsed.path == "/api/commit":
-            revision = query.get("hash", [""])[0]
-            self._json(
-                history.commit(revision)
-                if revision
-                else {"available": False, "reason": "A commit hash is required."}
-            )
-            return
-
-        path = query.get("path", [""])[0]
-        if not path:
-            self._json(
-                {
-                    "available": False,
-                    "reason": "A repository-relative file path is required.",
-                    "commits": [],
-                    "blame": [],
-                }
-            )
-            return
-        try:
-            start_value = query.get("start", [None])[0]
-            end_value = query.get("end", [None])[0]
-            start = int(start_value) if start_value else None
-            end = int(end_value) if end_value else None
-            limit = int(query.get("limit", ["20"])[0])
-        except ValueError:
-            self._json(
-                {
-                    "available": False,
-                    "reason": "Line numbers and limit must be integers.",
-                    "commits": [],
-                    "blame": [],
-                }
-            )
-            return
-
-        result = history.file_history(path, start=start, end=end, limit=limit)
-        result["blame"] = []
-        if result.get("available"):
-            if start is None:
-                source = self.project_root / path
-                try:
-                    line_count = len(source.read_bytes().splitlines())
-                except OSError:
-                    line_count = 0
-                blame_start, blame_end = (1, min(line_count, 200))
-            else:
-                blame_start = max(1, start)
-                blame_end = max(blame_start, end if end is not None else blame_start)
-            if blame_end >= blame_start:
-                blame = history.blame(
-                    path, blame_start, min(blame_end, blame_start + 199)
-                )
-                result["blame"] = blame.get("blame", [])
-                if not blame.get("available"):
-                    result["blame_reason"] = blame.get("reason")
-        self._json(result)
-
-
-def _serve(atlas: Path, host: str, port: int) -> None:
-    directory = atlas.expanduser().resolve()
-    if not directory.is_dir():
-        raise ValueError(f"Atlas directory does not exist: {directory}")
-    project_root = None
-    try:
-        index = json.loads((directory / "index.json").read_text(encoding="utf-8"))
-        source_root = index.get("source_root")
-        if isinstance(source_root, str):
-            project_root = (directory / source_root).resolve()
-    except (OSError, json.JSONDecodeError):
-        pass
-    handler = partial(
-        _AtlasRequestHandler, directory=str(directory), project_root=project_root
-    )
-    server = ThreadingHTTPServer((host, port), handler)
-    print(f"Serving {directory} at http://{host}:{server.server_port}", flush=True)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nAtlas server stopped.")
-    finally:
-        server.server_close()
 
 
 def _resolve_tour_path(project: Path, reference: str) -> Path:
@@ -1778,7 +1658,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"已写入离线 HTML 报告：{output}")
             return 0
         if args.command == "serve":
-            _serve(args.atlas, args.host, args.port)
+            from .server import serve
+
+            serve(args.atlas, args.host, args.port)
             return 0
     except (OSError, TypeError, ValueError) as error:
         parser.error(str(error))

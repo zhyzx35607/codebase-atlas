@@ -13,8 +13,8 @@ authors = [{ name = "codebase-atlas contributors" }]
 dependencies = ["tomli>=2; python_version < '3.11'"]
 
 [project.scripts]
-codebase-atlas = "codebase_atlas.cli:main"
-atlas = "codebase_atlas.cli:main"
+codebase-atlas = "codebase_atlas.entrypoint:main"
+atlas = "codebase_atlas.entrypoint:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/codebase_atlas", "atlas"]

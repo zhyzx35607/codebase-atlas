@@ -1919,6 +1919,9 @@ def scan(root: str | Path, out: str | Path) -> dict[str, Any]:
     (output / "index.json").write_text(
         json.dumps(data, indent=2) + "\n", encoding="utf-8"
     )
+    (output / "source_root.txt").write_text(
+        data["source_root"] + "\n", encoding="utf-8"
+    )
     (output / "database_map.json").write_text(
         json.dumps(data["database_map"], indent=2) + "\n", encoding="utf-8"
     )

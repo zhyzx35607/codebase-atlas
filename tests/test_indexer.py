@@ -36,8 +36,10 @@ class ScanTest(unittest.TestCase):
             output = Path(temporary_directory) / "atlas"
             index = scan(project, output)
             serialized = json.loads((output / "index.json").read_text(encoding="utf-8"))
+            source_root = (output / "source_root.txt").read_text(encoding="utf-8")
 
         self.assertEqual(serialized["source_root"], "../sample")
+        self.assertEqual(source_root, "../sample\n")
         symbols = {symbol["qualname"]: symbol for symbol in index["symbols"]}
         self.assertIn("main", symbols)
         self.assertIn("Worker.execute", symbols)

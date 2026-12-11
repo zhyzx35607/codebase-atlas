@@ -9,4 +9,5 @@ node_modules/
 target/
 .cache/
 .tmp/
+.tmp-ci/
 .task-validation/

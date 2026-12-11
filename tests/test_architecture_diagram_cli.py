@@ -119,7 +119,9 @@ def test_architecture_diagram_cli_exports_indexed_cycles_at_selected_depths(
             re.MULTILINE,
         )
         assert node_ids
-        assert all(source in node_ids and target in node_ids for source, target in edge_ids)
+        assert all(
+            source in node_ids and target in node_ids for source, target in edge_ids
+        )
         class_ids = re.findall(r"^  class (.+) cyclic;$", diagram, re.MULTILINE)
         assert all(set(class_line.split(",")) <= node_ids for class_line in class_ids)
         styled_edges = {

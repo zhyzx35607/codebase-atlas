@@ -33,10 +33,14 @@ _SENSITIVE_VALUE = re.compile(
 
 
 def _literal(node: ast.AST | None) -> tuple[bool, Any]:
-    if isinstance(node, ast.Constant) and isinstance(
-        node.value, (str, int, float, bool, type(None))
-    ):
-        return True, node.value
+    if node is None:
+        return False, None
+    try:
+        value = ast.literal_eval(node)
+    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+        return False, None
+    if isinstance(value, (str, int, float, bool, type(None))):
+        return True, value
     return False, None
 
 

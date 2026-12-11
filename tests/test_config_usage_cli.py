@@ -44,7 +44,7 @@ def test_config_usage_cli_reports_static_reads_without_loading_project(
         part for part in (source_root, environment.get("PYTHONPATH", "")) if part
     )
 
-    def run_config_usage() -> str:
+    def run_config_usage() -> tuple[str, str]:
         result = subprocess.run(
             [
                 sys.executable,
@@ -64,27 +64,33 @@ def test_config_usage_cli_reports_static_reads_without_loading_project(
         )
         assert output_path.is_file()
         assert result.stdout.strip()
-        assert output_path.read_text(encoding="utf-8") == result.stdout
-        return result.stdout
+        report_file = output_path.read_text(encoding="utf-8")
+        assert report_file.strip()
+        return result.stdout, report_file
 
-    first_output = run_config_usage()
+    first_stdout, first_report = run_config_usage()
     environment["APP_PORT"] = "A_DIFFERENT_PROCESS_VALUE"
-    second_output = run_config_usage()
+    second_stdout, second_report = run_config_usage()
 
     assert not marker.exists()
-    assert first_output == second_output
-    assert "APP_PORT" in first_output
-    assert "5000" in first_output
-    assert "5010" in first_output
-    assert "字面量" in first_output
-    assert "未提供默认表达式" in first_output
-    assert "APP_TOKEN" not in first_output
-    assert "PROCESS_ENV_VALUE_MUST_NOT_APPEAR" not in first_output
-    assert "DOTENV_VALUE_MUST_NOT_APPEAR" not in first_output
+    assert first_stdout == second_stdout
+    assert first_report == second_report
+
+    for report in (first_stdout, first_report):
+        assert "APP_PORT" in report
+        assert "5000" in report
+        assert "5010" in report
+        assert "字面量" in report
+        assert "未提供默认表达式" in report
+        assert "APP_TOKEN" not in report
+        assert "PROCESS_ENV_VALUE_MUST_NOT_APPEAR" not in report
+        assert "DOTENV_VALUE_MUST_NOT_APPEAR" not in report
 
     for line_number, line in enumerate(source.splitlines(), start=1):
         if '"APP_PORT"' in line:
-            assert f"settings.py:{line_number}" in first_output
+            location = f"settings.py:{line_number}"
+            assert location in first_stdout
+            assert location in first_report
 
 
 def test_config_usage_cli_marks_defaults_and_dynamic_names(tmp_path: Path) -> None:

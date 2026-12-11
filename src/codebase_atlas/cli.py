@@ -391,6 +391,11 @@ def _parser() -> argparse.ArgumentParser:
         help="每个目录节点保留的路径层级数（默认：1，至少为 1）",
     )
     architecture_diagram_command.add_argument(
+        "--directory",
+        default=".",
+        help="仅显示此项目相对目录及其内部依赖（默认：项目根目录）",
+    )
+    architecture_diagram_command.add_argument(
         "--out",
         type=Path,
         help="Mermaid 输出路径（默认：索引目录/architecture-diagram.mmd）",
@@ -1216,7 +1221,11 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(f"索引文件不存在：{index_path}；请先运行 atlas scan。")
             index = json.loads(index_path.read_text(encoding="utf-8"))
             graph = index.get("architecture") or build_graph(index)
-            contents = render_mermaid(graph, directory_depth=args.depth)
+            contents = render_mermaid(
+                graph,
+                directory_depth=args.depth,
+                directory=args.directory,
+            )
             output = (
                 args.out.expanduser()
                 if args.out is not None

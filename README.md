@@ -145,6 +145,8 @@ uv run atlas diagram /tmp/atlas-architecture-demo --format mermaid --out /tmp/ar
 
 `atlas architecture-diagram` 从 `scan` 生成的索引目录或 `index.json` 读取模块依赖，并按目录层级汇总为 Mermaid 图。`--depth` 默认值为 `1`，表示按项目根目录下的第一层目录汇总；增大深度即可查看更细的目录关系。根目录中的模块归入“项目根目录”节点。箭头从引用方指向依赖项，循环依赖的节点和连线会以红色标出，边标签也会注明循环依赖及引用数量。
 
+`--directory` 按项目相对目录筛选图表范围，默认值为 `.`，即整个项目；例如 `--directory backend` 只显示 `backend/` 中的模块及其内部依赖。`--depth` 控制目录节点保留的路径层级和汇总粒度，不会筛掉其他目录。两者可组合使用，先筛选目录，再决定范围内的目录汇总层级。
+
 扫描内置示例并导出第一层目录关系图：
 
 ```sh
@@ -152,13 +154,13 @@ uv run atlas scan examples/architecture_diagram/project --out .tmp/architecture-
 uv run atlas architecture-diagram .tmp/architecture-diagram-index --depth 1 --out .tmp/architecture.mmd
 ```
 
-将 `.tmp/architecture.mmd` 粘贴到支持 Mermaid 的文档中即可继续编辑和分享。把索引文件路径传给命令并将深度调为 `2`，可以展开 `backend/internal` 目录：
+将 `.tmp/architecture.mmd` 粘贴到支持 Mermaid 的文档中即可继续编辑和分享。指定 `backend` 可只查看后端目录；将深度调为 `2` 后，图中会展开 `backend/internal`：
 
 ```sh
-uv run atlas architecture-diagram .tmp/architecture-diagram-index/index.json --depth 2 --out .tmp/architecture-detailed.mmd
+uv run atlas architecture-diagram .tmp/architecture-diagram-index/index.json --directory backend --depth 2 --out .tmp/architecture-detailed.mmd
 ```
 
-省略 `--out` 时，图表会写入索引目录下的 `architecture-diagram.mmd`。真实示例项目的 CLI 烟测已通过，扫描结果包含 6 个模块和 3 个符号；深度为 `2` 的图包含 `backend/internal` 及双向循环依赖标记，导出的 Mermaid 文件通过 Mermaid 12.4.1 解析器校验。
+省略 `--out` 时，图表会写入索引目录下的 `architecture-diagram.mmd`。真实示例项目的 CLI 烟测已通过，扫描结果包含 6 个模块和 3 个符号；全项目深度为 `2` 的图展开 `backend/internal`，并将 `backend` 与 `frontend` 之间的双向循环依赖标红，导出的 Mermaid 文件通过 Mermaid 12.4.1 解析器校验。过滤到 `backend` 的图则只保留该范围内的依赖。
 
 ## 生成项目技术栈概览
 

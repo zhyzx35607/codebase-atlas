@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from pathlib import PureWindowsPath
 from typing import Any
 
 
@@ -91,18 +92,51 @@ def _cycle_info(
     return cyclic_nodes, cyclic_edges
 
 
-def render_mermaid(graph: dict[str, Any], directory_depth: int = 1) -> str:
+def render_mermaid(
+    graph: dict[str, Any], directory_depth: int = 1, directory: str = "."
+) -> str:
     """Render an indexed module graph, merging modules at a directory depth.
 
     ``directory_depth`` starts at one for the first directory below the project
     root. A larger value keeps more path segments visible. Files in the project
-    root are grouped under ``项目根目录``.
+    root are grouped under ``项目根目录``. ``directory`` filters modules to a
+    project-relative directory and its descendants before grouping.
     """
     if directory_depth < 1:
         raise ValueError("directory_depth 必须大于或等于 1")
 
+    directory = directory.replace("\\", "/")
+    if directory.startswith("/") or PureWindowsPath(directory).drive:
+        raise ValueError("目录必须是项目根目录下的相对路径")
+    directory_parts = [part for part in directory.split("/") if part and part != "."]
+    if ".." in directory_parts:
+        raise ValueError("目录不能包含 ..")
+    directory = "/".join(directory_parts) or "."
+
     nodes = graph.get("nodes", [])
-    edges = graph.get("edges", [])
+    if directory != ".":
+        filtered_nodes = []
+        for node in nodes:
+            path = str(node.get("path", "")).replace("\\", "/")
+            node_directory = "/".join(
+                part
+                for part in path.rpartition("/")[0].split("/")
+                if part and part != "."
+            )
+            if node_directory == directory or node_directory.startswith(
+                f"{directory}/"
+            ):
+                filtered_nodes.append(node)
+        nodes = filtered_nodes
+        if not nodes:
+            raise ValueError(f"指定目录没有匹配到已索引模块：{directory}")
+
+    node_ids = {node["id"] for node in nodes}
+    edges = [
+        edge
+        for edge in graph.get("edges", [])
+        if edge["source"] in node_ids and edge["target"] in node_ids
+    ]
     module_directories = {
         node["id"]: _directory(node, directory_depth) for node in nodes
     }

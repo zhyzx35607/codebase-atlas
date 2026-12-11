@@ -10,6 +10,18 @@ from pathlib import Path
 from atlas.architecture_diagram import render_mermaid
 
 
+def _run_cli(
+    repository: Path, *arguments: str | Path, check: bool = True
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "atlas", *(str(argument) for argument in arguments)],
+        cwd=repository,
+        check=check,
+        capture_output=True,
+        text=True,
+    )
+
+
 def test_directory_cycles_created_by_aggregation_are_marked() -> None:
     graph = {
         "nodes": [
@@ -40,21 +52,7 @@ def test_architecture_diagram_cli_exports_indexed_cycles_at_selected_depths(
     shutil.copytree(example, project)
     atlas = tmp_path / "atlas-index"
 
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "atlas",
-            "scan",
-            str(project),
-            "--out",
-            str(atlas),
-        ],
-        cwd=repository,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    _run_cli(repository, "scan", project, "--out", atlas)
     index = json.loads((atlas / "index.json").read_text(encoding="utf-8"))
     dependencies = {
         (edge["source"], edge["target"]) for edge in index["architecture"]["edges"]
@@ -68,22 +66,14 @@ def test_architecture_diagram_cli_exports_indexed_cycles_at_selected_depths(
     outputs = {}
     for depth in (1, 2):
         output = tmp_path / f"architecture-depth-{depth}.mmd"
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "atlas",
-                "architecture-diagram",
-                str(atlas),
-                "--depth",
-                str(depth),
-                "--out",
-                str(output),
-            ],
-            cwd=repository,
-            check=True,
-            capture_output=True,
-            text=True,
+        _run_cli(
+            repository,
+            "architecture-diagram",
+            atlas,
+            "--depth",
+            str(depth),
+            "--out",
+            output,
         )
         outputs[depth] = output.read_text(encoding="utf-8")
 
@@ -146,3 +136,74 @@ def test_architecture_diagram_cli_exports_indexed_cycles_at_selected_depths(
             or any(pattern.fullmatch(line) for pattern in patterns)
             for line in lines[1:]
         )
+
+
+def test_architecture_diagram_cli_filters_directory_boundaries(
+    tmp_path: Path,
+) -> None:
+    repository = Path(__file__).parents[1]
+    example = repository / "examples" / "architecture_diagram" / "project"
+    project = tmp_path / "project"
+    shutil.copytree(example, project)
+    sibling = project / "backend_extra"
+    sibling.mkdir()
+    (sibling / "__init__.py").write_text("", encoding="utf-8")
+    (sibling / "only.py").write_text("def run():\n    return None\n", encoding="utf-8")
+    atlas = tmp_path / "atlas-index"
+
+    _run_cli(repository, "scan", project, "--out", atlas)
+    index = json.loads((atlas / "index.json").read_text(encoding="utf-8"))
+    graph = index["architecture"]
+    assert any(node["path"] == "backend_extra/only.py" for node in graph["nodes"])
+    shutil.rmtree(project)
+
+    output = tmp_path / "backend.mmd"
+    _run_cli(
+        repository,
+        "architecture-diagram",
+        atlas,
+        "--directory",
+        "backend",
+        "--depth",
+        "2",
+        "--out",
+        output,
+    )
+
+    diagram = output.read_text(encoding="utf-8")
+    nodes = dict(
+        re.findall(
+            r'^\s*([A-Za-z_][A-Za-z_0-9]*)\["([^\"]*)"\]$',
+            diagram,
+            re.MULTILINE,
+        )
+    )
+    edges = re.findall(
+        r"^\s*([A-Za-z_][A-Za-z_0-9]*) -->\|[^|]+\| "
+        r"([A-Za-z_][A-Za-z_0-9]*)$",
+        diagram,
+        re.MULTILINE,
+    )
+    assert set(nodes.values()) == {
+        "backend（2 个模块）",
+        "backend/internal（2 个模块）",
+    }
+    assert "backend_extra" not in diagram
+    assert edges
+    assert all(source in nodes and target in nodes for source, target in edges)
+    assert {(nodes[source], nodes[target]) for source, target in edges} == {
+        ("backend（2 个模块）", "backend/internal（2 个模块）")
+    }
+
+    missing_directory = _run_cli(
+        repository,
+        "architecture-diagram",
+        atlas,
+        "--directory",
+        "missing",
+        "--out",
+        tmp_path / "missing.mmd",
+        check=False,
+    )
+    assert missing_directory.returncode != 0
+    assert "没有匹配到已索引模块" in missing_directory.stderr

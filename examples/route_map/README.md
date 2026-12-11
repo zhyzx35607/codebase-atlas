@@ -31,3 +31,15 @@ python3 -m venv "${TMPDIR:-/tmp}/venv"
 ```
 
 浏览 `http://localhost:8104/docs`，或请求 `/health`、`/api/v1/catalog/products/1`。运行时还存在 `/diagnostics`，它正是静态报告中的动态路径待确认项。
+
+## 烟测记录（2026-12-10）
+
+以多文件 FastAPI 订单服务 `route_demo` 作为真实目标运行 CLI，并生成离线页面：
+
+```sh
+python3 -m atlas routes examples/route_map/route_demo --format json --html .tmp/api-route-map.html
+python3 examples/route_map/smoke.py
+python3 -m pytest -q tests/test_route_map.py tests/test_route_map_extract.py
+```
+
+使用 Chromium 打开生成的 `file://` 页面后，确认 5 条路由均显示方法、路径、处理函数及源码文件行号；搜索 `read_order` 只显示该路由，方法筛选 `POST` 只显示 `save_order`。点击 `routers/orders.py:7` 会展开源码并定位到 `def read_order`，页面没有发出网络请求。运行时 OpenAPI 对照通过：4 条静态路由、5 组方法和路径匹配，动态预览路由被标记为待确认。路由相关测试结果为 `5 passed`。

@@ -16,6 +16,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `history file` 按路径查看 Git 提交时间、作者、说明和代码差异；也可生成离线报告，并用 `history view` 浏览文件、Python 类或函数的演进时间线。
 - 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
 - 使用 `module-reference` 为指定 Python 模块生成中文接口速查页，集中查看公开类、函数、参数和可跳转的源码位置。
+- 使用 `config-usage` 静态查询 Python 环境变量的读取位置与源码默认值，也可列出项目识别到的变量。
 - 使用 `change-impact` 读取 Git 差异，按符号汇总变更和调用者，并导出带源码行号定位的离线 HTML 报告。
 - 使用 `todo-browser` 从现有代码索引集中浏览 `TODO`、`FIXME`、`HACK` 等待办注释；可按标记、路径和关键词筛选，在 `serve` 页面查看上下文并跳到源码，也可导出 Markdown 清单。
 
@@ -353,17 +354,17 @@ uv run atlas routes examples/route_map --format json
 
 `--path` 按路径片段筛选，`--method` 按 HTTP 方法筛选，`--tag` 和 `--group` 分别按标签和路由分组筛选。扫描范围是 Python 源码中可静态识别的 FastAPI 和 Flask 路由；动态表达式和路由工厂不会执行或推断。
 
-## 清点 Python 环境变量
+## 查询 Python 环境变量读取位置
 
-`env-map` 会静态扫描 Python 源码中的 `os.getenv`、`os.environ.get` 和 `os.environ[...]` 读取，按变量名汇总读取方式、源码位置、默认表达式及可静态确认的字面量默认值。敏感默认值内容会隐藏。静态分析不会导入或执行目标项目，也不会读取 `.env` 文件或进程环境中的配置值。通过拼接等方式构造的变量名会单独列为待人工确认项。
+`config-usage` 静态识别 Python 中的 `os.getenv`、`os.environ.get` 和 `os.environ[...]`，输出读取方式、源码文件与行号，并说明默认值是源码明确写出、未提供还是无法静态判断。可以按变量名查询，也可以省略名称列出项目中识别到的变量。动态构造的变量名会单独标记，不会作为确定的配置项匹配。扫描只读取源码文本，不会导入或执行目标项目，也不会读取 `.env` 文件或当前进程的环境值。
 
-用附带的多文件示例生成终端清单、可搜索的离线 HTML 和 Markdown 清单：
+运行本地示例，查询 `APP_PORT` 的所有读取点：
 
 ```sh
-uv run atlas env-map examples/env_map --output .atlas/env-map
+codebase-atlas config-usage examples/config_usage --name APP_PORT
 ```
 
-打开 `.atlas/env-map/index.html`，搜索变量名并点击源码位置可跳到对应文件行。同目录中的 `env-map.md` 适合在终端或代码评审中查看。示例覆盖 `os`、`getenv` 和 `environ` 的导入别名、多个源码字面量默认值、没有默认值的下标读取，以及动态拼接的租户变量名。
+省略 `--name` 可列出所有静态识别到的变量；`--output` 可将中文清单保存到文件。原有 `env-map` 命令仍可生成可搜索的离线 HTML 与 Markdown 清单。
 
 ## 汇总代码待办标记
 

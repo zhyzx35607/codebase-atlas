@@ -27,11 +27,15 @@ def _recorded_request_url(url: str) -> str:
     return f"{parsed.scheme}://{parsed.netloc}"
 
 
-def _verify_source_link(page, source_root: Path, relative_path: str, line: int, screenshot: Path) -> dict:
+def _verify_source_link(
+    page, source_root: Path, relative_path: str, line: int, screenshot: Path
+) -> dict:
     source_path = source_root / relative_path
     expected_lines = source_path.read_text(encoding="utf-8").splitlines()
     expected_line = expected_lines[line - 1]
-    link = page.locator("a[data-source-link]").filter(has_text=f"{relative_path}:{line}")
+    link = page.locator("a[data-source-link]").filter(
+        has_text=f"{relative_path}:{line}"
+    )
     link.click()
 
     anchor = unquote(link.get_attribute("href").removeprefix("#"))
@@ -88,7 +92,9 @@ def main() -> None:
         browser = playwright.chromium.launch(
             headless=True, executable_path=str(args.chromium.resolve())
         )
-        page = browser.new_page(accept_downloads=True, viewport={"width": 1400, "height": 920})
+        page = browser.new_page(
+            accept_downloads=True, viewport={"width": 1400, "height": 920}
+        )
         page.on("request", lambda request: requests_seen.append(request.url))
         page.goto(html_path.as_uri(), wait_until="load")
 
@@ -129,7 +135,10 @@ def main() -> None:
         download.save_as(str(markdown_path))
         markdown = markdown_path.read_text(encoding="utf-8")
         assert markdown.endswith("\n")
-        assert len([line for line in markdown.splitlines() if line.startswith("- [ ]")]) == 1
+        assert (
+            len([line for line in markdown.splitlines() if line.startswith("- [ ]")])
+            == 1
+        )
         assert "src/requests/adapters.py:663" in markdown
         assert "Remove this in 3.0.0" in markdown
         assert "src/requests/hooks.py" not in markdown
@@ -155,7 +164,9 @@ def main() -> None:
         ]
         assert all(check["highlighted"] for check in source_checks)
         assert all(check["source_details_open"] for check in source_checks)
-        assert all(not request.startswith(("http://", "https://")) for request in requests_seen)
+        assert all(
+            not request.startswith(("http://", "https://")) for request in requests_seen
+        )
 
         record = {
             "repository": "psf/requests",

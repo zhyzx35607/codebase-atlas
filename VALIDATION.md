@@ -1,5 +1,21 @@
 # Validation record
 
+## 2026-12-11 文件历史 CLI 实跑记录
+
+使用 `examples/history_view/setup_git.sh` 在 `/tmp/atlas-file-history-cli.NJ6Rge` 创建独立的真实 Git 仓库，并通过已安装的 `atlas` 正式命令查询 `src/catalog.py`。以下命令将 UV 缓存和 Python 环境放在仓库之外。
+
+```sh
+sh examples/history_view/setup_git.sh /tmp/atlas-file-history-cli.NJ6Rge
+UV_CACHE_DIR=/tmp/atlas-uv-cache UV_PROJECT_ENVIRONMENT=/tmp/atlas-history-cli-runtime-venv uv run --no-dev atlas history file src/catalog.py --repo /tmp/atlas-file-history-cli.NJ6Rge --limit 2 --json
+UV_CACHE_DIR=/tmp/atlas-uv-cache UV_PROJECT_ENVIRONMENT=/tmp/atlas-history-cli-runtime-venv uv run --no-dev atlas history file src/catalog.py --repo /tmp/atlas-file-history-cli.NJ6Rge --limit 2 --commit 99e8e26a9d231e6f0c61266d092bf04c45b693fd --json
+git -C /tmp/atlas-file-history-cli.NJ6Rge show -U0 --format=fuller 99e8e26a9d231e6f0c61266d092bf04c45b693fd -- src/catalog.py
+nl -ba /tmp/atlas-file-history-cli.NJ6Rge/src/catalog.py
+```
+
+限条查询返回两条提交记录。最新提交 `99e8e26a9d231e6f0c61266d092bf04c45b693fd` 的作者为 `Atlas 示例`，日期为 `2026-12-11T01:48:40+00:00`，摘要为 `fix: 校验购买数量并调整折扣`，文件列表含 `M src/catalog.py` 和 `src/pricing.py`，该文件差异为新增 4 行。第二条记录 `1bf819867c7c382d0e67a2992ee489ce5162e5b8` 的作者为 `Atlas 示例`，日期为 `2026-12-11T01:48:39+00:00`，摘要为 `feat: 支持批量折扣计算`，文件列表同样包含 `src/catalog.py` 和 `src/pricing.py`，该文件差异为新增 4 行、删除 2 行。
+
+随后将限条查询返回的完整哈希传给 `--commit`。CLI 返回的选中提交元信息与该哈希对应的作者、日期和摘要一致，路径为 `src/catalog.py`，状态为修改，并带有该文件补丁。`git show -U0` 将新增校验定位到 `price_for` 的第 7 至 8 行及 `Catalog.quote` 的第 14 至 15 行，行号输出与提交源码相符。
+
 Checked 2026-12-09 for Round 2 real-repository history-view E2E.
 
 - Reused the existing real Git fixture at `.tmp/mission-history-round2/repository` without cleanup commands. `PYTHONPATH=src python3 -c 'import sys; from codebase_atlas.cli import main; sys.exit(main(sys.argv[1:]))' scan .tmp/mission-history-round2/repository --out .tmp/mission-history-round2/repository/.atlas` indexed 2 modules and 3 symbols.

@@ -22,6 +22,7 @@ SKIP_DIRECTORIES = {
     ".ruff_cache",
     ".tox",
     ".venv",
+    ".tmp",
     "__pycache__",
     "build",
     "dist",
@@ -1840,15 +1841,18 @@ def index_project(root: str | Path) -> dict[str, Any]:
     if not project.is_dir():
         raise ValueError(f"project directory does not exist: {project}")
 
-    source_files = sorted(
-        path
-        for path in project.rglob("*")
-        if path.is_file()
-        and path.suffix in {".py", ".rs"}
-        and not any(
-            part in SKIP_DIRECTORIES for part in path.relative_to(project).parts
+    source_files: list[Path] = []
+    for directory, child_directories, filenames in os.walk(project):
+        child_directories[:] = sorted(
+            name for name in child_directories if name not in SKIP_DIRECTORIES
         )
-    )
+        source_files.extend(
+            path
+            for filename in filenames
+            if (path := Path(directory) / filename).is_file()
+            and path.suffix in {".py", ".rs"}
+        )
+    source_files.sort()
     library_roots = set()
     for path in source_files:
         relative = path.relative_to(project)

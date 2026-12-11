@@ -29,6 +29,9 @@ def test_repository_index_searches_from_cli_and_served_reader(tmp_path: Path) ->
     )
 
     index = json.loads((atlas_dir / "index.json").read_text(encoding="utf-8"))
+    assert not any(
+        ".tmp" in Path(module["path"]).parts for module in index["modules"]
+    )
     target = next(
         symbol
         for symbol in index["symbols"]

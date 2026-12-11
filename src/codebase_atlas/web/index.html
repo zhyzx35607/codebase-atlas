@@ -18,16 +18,17 @@
         <div class="project-name" id="project-name">Loading project…</div>
         <label class="search-wrap" for="search-input">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.5 4.5"></path></svg>
-          <input id="search-input" type="search" placeholder="搜索函数、类、方法或文件" autocomplete="off" spellcheck="false" aria-label="搜索函数、类、方法或文件">
+          <input id="search-input" type="search" placeholder="搜索函数、类、方法或文件" autocomplete="off" spellcheck="false" aria-label="搜索函数、类、方法或文件" aria-describedby="search-help" aria-controls="search-results">
           <kbd>/</kbd>
         </label>
+        <p id="search-help" class="search-help">输入名称片段模糊搜索，点击结果跳转到源码行</p>
         <div class="filter-grid" aria-label="搜索结果筛选">
           <label>包<select id="package-filter"><option value="all">全部包</option></select></label>
           <label>文件类型<select id="file-type-filter"><option value="all">全部文件类型</option></select></label>
           <label>符号类型<select id="kind-filter"><option value="all">全部类型</option></select></label>
           <label id="changed-filter-wrap" class="changed-filter" hidden><input id="changed-filter" type="checkbox"> 相对于索引时 Git 版本有改动</label>
         </div>
-        <div class="result-meta"><span id="result-count">0 个结果</span><span>搜索结果</span></div>
+        <div class="result-meta"><span id="result-count" aria-live="polite">0 个结果</span><span>搜索结果</span></div>
         <nav id="search-results" class="search-results" aria-label="搜索结果"></nav>
         <div class="sidebar-foot"><span class="online-dot"></span><span id="index-status">Reading local index</span></div>
       </aside>

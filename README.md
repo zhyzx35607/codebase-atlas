@@ -44,7 +44,7 @@ TMPDIR="$PWD/.tmp" UV_PROJECT_ENVIRONMENT="$PWD/.tmp/venv" \
 
 ## 模糊搜索函数、类、方法和文件
 
-为目标项目建立索引后，可以在终端输入名称片段，或输入按顺序出现的关键字符；搜索不区分大小写，并按匹配程度排列结果。每项结果都包含类型、相对路径和定义行号。`--kind` 可将结果限制为类、函数、方法或文件，省略时会搜索所有类型。
+为目标项目建立索引后，可以在终端输入名称片段，或只记得按顺序出现的几个字符；搜索不区分大小写，并优先显示完整匹配和连续片段匹配。每项结果都包含类型、相对路径和定义行号。`--kind` 可将结果限制为类、函数、方法或文件，省略时会搜索所有类型；类型值支持 `class`、`function`、`method`、`file` 及对应的中文名称。
 
 ```sh
 uv run atlas scan . --out .atlas
@@ -52,9 +52,9 @@ uv run atlas search index_project --kind function
 uv run atlas search idxprj --kind function --atlas .atlas --limit 10
 ```
 
-`--atlas` 可指定索引目录或 `index.json` 文件，默认使用当前目录下的 `.atlas`。在浏览器中运行 `uv run atlas serve .atlas`，阅读页面顶部的搜索框也可按名称片段和类型筛选；点击结果即可打开对应源码位置。
+`--atlas` 可指定索引目录或 `index.json` 文件，默认使用当前目录下的 `.atlas`。在浏览器中运行 `uv run atlas serve .atlas`，阅读页面左侧的搜索框可模糊查找代码，并用“符号类型”筛选；结果会显示类型、路径和行号。点击函数、类或方法可查看符号详情及定义源码，点击文件结果可打开该文件对应的源码位置。
 
-集成烟测已实跑通过：`python3 -m pytest -q tests/test_symbol_search_smoke.py`，结果为 `1 passed in 158.20s`。测试从仓库源码生成真实索引，执行 CLI 搜索，并通过本地 HTTP 服务读取页面、索引和前端脚本验证源码导航；没有使用 Mock。
+仓库级端到端烟测会从实际源码建立索引，执行 CLI 搜索，并通过本地 HTTP 服务验证阅读页的源码导航；运行 `uv run pytest -q tests/test_symbol_search_smoke.py` 即可复查，全程使用真实索引而不依赖 Mock。
 
 ## 编排源码阅读路线
 

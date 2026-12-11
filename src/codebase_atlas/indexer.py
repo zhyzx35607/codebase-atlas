@@ -1909,6 +1909,8 @@ def index_project(root: str | Path) -> dict[str, Any]:
 
 
 def scan(root: str | Path, out: str | Path) -> dict[str, Any]:
+    from atlas.todo_browser import scan_todos
+
     from .architecture import build_graph
     from .architecture.render import render_html, render_mermaid, render_svg
     from .database_map_render import render_html as render_database_map_html
@@ -1917,6 +1919,11 @@ def scan(root: str | Path, out: str | Path) -> dict[str, Any]:
     project = Path(root).expanduser().resolve()
     output = Path(out).expanduser().resolve()
     data = index_project(project)
+    todos = scan_todos(project, index=data)
+    # Each result already carries its source context; avoid serialising whole
+    # TODO-containing files a second time in the Atlas index snapshot.
+    todos.pop("sources", None)
+    data["todos"] = todos
     data["architecture"] = build_graph(data)
     data["source_root"] = Path(os.path.relpath(project, output)).as_posix()
     output.mkdir(parents=True, exist_ok=True)

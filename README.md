@@ -17,6 +17,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
 - 使用 `module-reference` 为指定 Python 模块生成中文接口速查页，集中查看公开类、函数、参数和可跳转的源码位置。
 - 使用 `change-impact` 读取 Git 差异，按符号汇总变更和调用者，并导出带源码行号定位的离线 HTML 报告。
+- 使用 `todo-browser` 从现有代码索引集中浏览 `TODO`、`FIXME`、`HACK` 等待办注释；可按标记、路径和关键词筛选，在 `serve` 页面查看上下文并跳到源码，也可导出 Markdown 清单。
 
 ## 安装与快速开始
 
@@ -365,6 +366,17 @@ uv run atlas env-map examples/env_map --output .atlas/env-map
 打开 `.atlas/env-map/index.html`，搜索变量名并点击源码位置可跳到对应文件行。同目录中的 `env-map.md` 适合在终端或代码评审中查看。示例覆盖 `os`、`getenv` 和 `environ` 的导入别名、多个源码字面量默认值、没有默认值的下标读取，以及动态拼接的租户变量名。
 
 ## 汇总代码待办标记
+
+`todo-browser` 读取 `scan` 生成的索引，在一个清单中集中查看 `TODO`、`FIXME`、`HACK` 等待办注释。每项保留标记、项目相对路径、行号和源码上下文；`--tag` 可重复指定要查看的标记，`--path` 按路径片段筛选，`--keyword` 搜索注释内容。筛选可同时组合。输出支持终端表格、JSON、独立 HTML 和 Markdown；HTML 可离线打开并查看源码位置，Markdown 适合贴入 issue 或评审记录。
+
+先扫描项目，再筛选并导出 Markdown 清单：
+
+```sh
+uv run atlas scan . --out .atlas
+uv run atlas todo-browser . --atlas .atlas --tag FIXME --path src/ --keyword retry --markdown .atlas/todos.md
+```
+
+省略筛选时默认展示 `TODO`、`FIXME` 和 `HACK`。也可通过 `--format markdown` 将清单输出到终端，或用 `--html .atlas/todos.html` 生成可离线打开的页面。运行 `uv run atlas serve .atlas` 后，浏览器索引页面的“待办”视图可按标记、路径和关键词筛选；点击结果即可查看源码上下文并跳到对应文件行。`todo-map` 命令仍可用于直接扫描项目源码，兼容既有使用方式。
 
 `todo-map` 会扫描源码文件中的 `TODO` 和 `FIXME`，按文件列出标记类别、路径、行号及所在行文本。可用重复的 `--marker` 参数追加团队自定义标记，默认标记仍会保留。终端表格适合直接查看，`--format json` 可输出机器可读报告；交互终端支持点击文件位置打开源码。离线 HTML 清单内嵌源码，点击文件与行号可展开对应文件并定位到该行。
 

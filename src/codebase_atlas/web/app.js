@@ -1,6 +1,6 @@
 (() => {
   const byId = (id) => document.getElementById(id);
-  const state = { index: null, classNames: new Set(), databaseMap: { models: [], relationships: [] }, databaseQuery: '', databaseModel: null, query: '', symbol: null, module: null, route: null, routesMethod: '', routesPath: '', view: 'impact', history: { request: 0, commitRequest: 0, path: '', start: null, end: null, commits: [], selectedHash: null }, filters: { package: 'all', fileType: 'all', kind: 'all', changed: false } };
+  const state = { index: null, classNames: new Set(), databaseMap: { models: [], relationships: [] }, databaseQuery: '', databaseModel: null, query: '', symbol: null, module: null, route: null, routesMethod: '', routesPath: '', view: 'impact', history: { request: 0, commitRequest: 0, path: '', start: null, end: null, commits: [], selectedHash: null }, todos: { items: [], sources: {}, selected: null, directory: 'all', file: '', marker: 'all', keyword: '' }, filters: { package: 'all', fileType: 'all', kind: 'all', changed: false } };
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const el = (tag, className, text) => {
@@ -49,6 +49,7 @@
     byId('map-view').hidden = view !== 'map';
     byId('database-view').hidden = view !== 'database';
     byId('routes-view').hidden = view !== 'routes';
+    byId('todos-view').hidden = view !== 'todos';
     byId('history-view').hidden = view !== 'history';
     if (view === 'map' && state.index) renderMap();
     if (view === 'database' && state.index) renderDatabaseMap();
@@ -56,7 +57,9 @@
       ? 'Select a symbol to trace where it is used'
       : view === 'map' ? 'Filter packages and select a module to explore dependencies'
         : view === 'database' ? 'Search tables and follow declared model relationships'
-          : view === 'routes' ? 'Select an endpoint to inspect its handler' : '查看提交记录、变更差异和代码行归属';
+          : view === 'routes' ? 'Select an endpoint to inspect its handler'
+            : view === 'todos' ? '按目录、文件、标记和关键词筛选代码待办'
+              : '查看提交记录、变更差异和代码行归属';
   }
 
   function historyDate(value) {
@@ -417,6 +420,141 @@
       row.classList.add('reference-marked');
       row.scrollIntoView({ behavior: 'smooth', block: 'center' });
       source.focus({ preventScroll: true });
+    }
+  }
+
+  function visibleTodos() {
+    const query = state.todos.keyword.trim().toLocaleLowerCase();
+    const file = state.todos.file.trim().toLocaleLowerCase();
+    return state.todos.items.filter((item) => {
+      const path = normalizedHistoryPath(item.source_path || item.path);
+      const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '.';
+      if (state.todos.directory !== 'all' && directory !== state.todos.directory && !directory.startsWith(`${state.todos.directory}/`)) return false;
+      if (file && !path.toLocaleLowerCase().includes(file)) return false;
+      if (state.todos.marker !== 'all' && item.marker !== state.todos.marker) return false;
+      if (query && !`${path} ${item.text || ''} ${item.context || ''}`.toLocaleLowerCase().includes(query)) return false;
+      return true;
+    });
+  }
+
+  function renderTodoDetail(item) {
+    const root = byId('todo-detail');
+    root.replaceChildren();
+    if (!item) {
+      root.append(el('div', 'todo-empty', state.todos.items.length
+        ? '当前筛选没有待办注释，请调整筛选条件。'
+        : '此索引没有找到 TODO、FIXME 或 HACK 注释。'));
+      return;
+    }
+
+    const path = normalizedHistoryPath(item.source_path || item.path);
+    const lineNumber = Number(item.lineno) || 1;
+    const heading = el('div', 'todo-detail-heading');
+    const title = el('div', 'todo-detail-title');
+    title.append(el('span', `todo-marker ${String(item.marker || '').toLowerCase()}`, item.marker || 'TODO'));
+    title.append(el('h3', '', `${path}:${lineNumber}`));
+    heading.append(title);
+    const historyButton = el('button', 'history-link', '查看文件历史');
+    historyButton.type = 'button';
+    historyButton.addEventListener('click', () => showHistory(path, lineNumber, lineNumber, `${item.marker || 'TODO'} 注释`));
+    heading.append(historyButton);
+    root.append(heading);
+    root.append(el('p', 'todo-comment', item.text || ''));
+    root.append(el('div', 'todo-context-label', `源码上下文 · 第 ${lineNumber} 行已标记`));
+
+    const sourceText = state.todos.sources[path]
+      ?? state.todos.sources[`./${path}`]
+      ?? item.context
+      ?? '';
+    const sourceLines = String(sourceText).replace(/\r\n/g, '\n').split('\n');
+    const sourceStart = state.todos.sources[path] !== undefined || state.todos.sources[`./${path}`] !== undefined
+      ? Math.max(1, lineNumber - 6)
+      : Math.max(1, Number(item.context_start) || lineNumber);
+    const sourceEnd = state.todos.sources[path] !== undefined || state.todos.sources[`./${path}`] !== undefined
+      ? Math.min(sourceLines.length, lineNumber + 6)
+      : sourceStart + sourceLines.length - 1;
+    const code = el('div', 'source-code todo-source-code');
+    code.tabIndex = 0;
+    code.setAttribute('aria-label', `${path} 第 ${lineNumber} 行源码上下文`);
+    for (let number = sourceStart; number <= sourceEnd; number += 1) {
+      const row = el('div', `code-line${number === lineNumber ? ' reference-marked' : ''}`);
+      row.dataset.line = String(number);
+      row.id = `todo-source-line-${number}`;
+      row.append(el('span', 'line-number', String(number)));
+      row.append(el('span', 'code-text', sourceLines[number - sourceStart] || ' '));
+      code.append(row);
+    }
+    root.append(code);
+    requestAnimationFrame(() => code.querySelector(`[data-line="${lineNumber}"]`)?.scrollIntoView({ block: 'center' }));
+  }
+
+  function renderTodos() {
+    const visible = visibleTodos();
+    byId('todo-result-count').textContent = `${visible.length.toLocaleString()} 条待办`;
+    byId('todo-export').disabled = visible.length === 0;
+    const selected = visible.find((item) => item.key === state.todos.selected) || visible[0] || null;
+    state.todos.selected = selected?.key || null;
+    const root = byId('todo-list');
+    root.replaceChildren();
+    if (!visible.length) {
+      root.append(el('div', 'todo-empty', state.todos.items.length ? '没有符合条件的待办。' : '索引中没有待办注释。'));
+    }
+    visible.forEach((item) => {
+      const path = normalizedHistoryPath(item.source_path || item.path);
+      const button = el('button', `todo-item${item.key === state.todos.selected ? ' active' : ''}`);
+      button.type = 'button';
+      button.setAttribute('aria-current', String(item.key === state.todos.selected));
+      button.append(el('span', `todo-marker ${String(item.marker || '').toLowerCase()}`, item.marker || 'TODO'));
+      button.append(el('span', 'todo-item-location', `${path}:${Number(item.lineno) || 1}`));
+      button.append(el('span', 'todo-item-text', item.text || ''));
+      button.addEventListener('click', () => {
+        state.todos.selected = item.key;
+        const hash = `#todo=${encodeURIComponent(JSON.stringify([path, Number(item.lineno) || 1, item.marker || 'TODO']))}`;
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${hash}`);
+        renderTodos();
+        setView('todos');
+      });
+      root.append(button);
+    });
+    renderTodoDetail(selected);
+  }
+
+  function exportTodosMarkdown() {
+    const items = visibleTodos();
+    if (!items.length) return;
+    const lines = ['# 代码待办清单', '', `筛选结果：${items.length} 条`, ''];
+    items.forEach((item) => {
+      const path = normalizedHistoryPath(item.source_path || item.path);
+      const lineNumber = Number(item.lineno) || 1;
+      const source = state.todos.sources[path] ?? item.context ?? '';
+      const sourceLines = String(source).replace(/\r\n/g, '\n').split('\n');
+      const start = state.todos.sources[path] !== undefined ? Math.max(1, lineNumber - 6) : Math.max(1, Number(item.context_start) || lineNumber);
+      const end = state.todos.sources[path] !== undefined ? Math.min(sourceLines.length, lineNumber + 6) : start + sourceLines.length - 1;
+      const context = sourceLines.slice(start - 1, end).join('\n');
+      lines.push(`- [ ] **${item.marker || 'TODO'}** ${item.text || ''} · [${path}:${lineNumber}](${path}#L${lineNumber})`);
+      if (context) lines.push('', '```text', context, '```');
+      lines.push('');
+    });
+    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' }));
+    const link = el('a');
+    link.href = url;
+    link.download = 'code-todos.md';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function openTodoHash() {
+    if (!window.location.hash.startsWith('#todo=')) return;
+    try {
+      const [path, line, marker] = JSON.parse(decodeURIComponent(window.location.hash.slice(6)));
+      const item = state.todos.items.find((candidate) => normalizedHistoryPath(candidate.source_path || candidate.path) === path
+        && Number(candidate.lineno) === Number(line) && candidate.marker === marker);
+      if (!item) return;
+      state.todos.selected = item.key;
+      setView('todos');
+      renderTodos();
+    } catch {
+      // Ignore an unrelated or malformed page fragment.
     }
   }
 
@@ -1290,6 +1428,14 @@
       routes: Array.isArray(index.routes) ? index.routes : [],
       changed_files: Array.isArray(index.changed_files) ? index.changed_files : [],
     };
+    const todoReport = index.todos || {};
+    state.todos.sources = Object.fromEntries(Object.entries(todoReport.sources || {})
+      .map(([path, source]) => [normalizedHistoryPath(path), source]));
+    state.todos.items = (Array.isArray(todoReport.items) ? todoReport.items : []).map((item, position) => ({
+      ...item,
+      source_path: normalizedHistoryPath(item.source_path || item.path),
+      key: `${normalizedHistoryPath(item.source_path || item.path)}:${item.lineno}:${item.marker}:${position}`,
+    }));
     state.classNames = new Set(state.index.symbols
       .filter((symbol) => symbol.kind === 'class')
       .map((symbol) => `${symbol.module}:${symbol.qualname || symbol.name}`));
@@ -1298,6 +1444,14 @@
     fillFilter(byId('kind-filter'), ['class', 'function', 'method', 'config', 'route', 'module'], '全部类型', {
       class: '类', function: '函数', method: '方法', config: '配置', route: '路由', module: '文件',
     });
+    const directories = new Set();
+    state.todos.items.forEach((item) => {
+      const parts = item.source_path.split('/');
+      if (parts.length === 1) directories.add('.');
+      else for (let depth = 1; depth < parts.length; depth += 1) directories.add(parts.slice(0, depth).join('/'));
+    });
+    fillFilter(byId('todo-directory-filter'), [...directories].sort(), '全部目录', { '.': '根目录' });
+    fillFilter(byId('todo-marker-filter'), [...new Set(state.todos.items.map((item) => item.marker).filter(Boolean))].sort(), '全部标记');
     const hasRevisionChanges = Boolean(index.git_revision)
       && (Array.isArray(index.changed_files) || state.index.modules.some((module) => Object.prototype.hasOwnProperty.call(module, 'changed')));
     byId('changed-filter-wrap').hidden = !hasRevisionChanges;
@@ -1325,6 +1479,8 @@
     renderDatabaseMap();
     renderRouteFilters();
     renderRoutes();
+    renderTodos();
+    openTodoHash();
     if (state.index.symbols.length) {
       const first = [...state.index.symbols].sort((a, b) => a.path.localeCompare(b.path) || a.lineno - b.lineno)[0];
       selectSymbol(first);
@@ -1359,6 +1515,23 @@
     state.routesPath = event.target.value;
     renderRoutes();
   });
+  byId('todo-directory-filter').addEventListener('change', (event) => {
+    state.todos.directory = event.target.value;
+    renderTodos();
+  });
+  byId('todo-file-filter').addEventListener('input', (event) => {
+    state.todos.file = event.target.value;
+    renderTodos();
+  });
+  byId('todo-marker-filter').addEventListener('change', (event) => {
+    state.todos.marker = event.target.value;
+    renderTodos();
+  });
+  byId('todo-keyword-filter').addEventListener('input', (event) => {
+    state.todos.keyword = event.target.value;
+    renderTodos();
+  });
+  byId('todo-export').addEventListener('click', exportTodosMarkdown);
   byId('symbol-location').addEventListener('click', () => {
     byId('source-code').scrollIntoView({ behavior: 'smooth', block: 'center' });
     byId('source-code').focus({ preventScroll: true });

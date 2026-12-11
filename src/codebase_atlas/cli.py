@@ -86,9 +86,12 @@ from atlas.symbol_calls import (
     render_text as render_symbol_calls_text,
 )
 from atlas.symbol_search import search as search_symbols
-from atlas.todo_map import scan_todos
+from atlas.todo_browser import filter_todos
+from atlas.todo_browser import scan_todos as scan_todo_browser
+from atlas.todo_map import scan_todos as scan_todo_map
 from atlas.todo_map.render import render_html as render_todo_map_html
 from atlas.todo_map.render import render_json as render_todo_map_json
+from atlas.todo_map.render import render_markdown as render_todo_map_markdown
 from atlas.todo_map.render import render_terminal as render_todo_map_terminal
 
 from . import __version__
@@ -307,11 +310,16 @@ def _parser() -> argparse.ArgumentParser:
         "--marker",
         action="append",
         metavar="标记",
-        help="追加自定义待办标记词，可重复指定；始终包含 TODO 和 FIXME",
+        help="追加自定义待办标记词，可重复指定；始终包含 TODO、FIXME 和 HACK",
     )
     todo_map_command.add_argument(
+        "--tag", action="append", metavar="标记", help="仅显示指定标记，可重复指定"
+    )
+    todo_map_command.add_argument("--path", help="仅显示路径包含此文本的待办")
+    todo_map_command.add_argument("--keyword", help="仅显示待办文本包含此关键词的结果")
+    todo_map_command.add_argument(
         "--format",
-        choices=("table", "json", "html"),
+        choices=("table", "json", "html", "markdown"),
         default="table",
         help="输出格式（默认：table）",
     )
@@ -319,6 +327,46 @@ def _parser() -> argparse.ArgumentParser:
         "--html",
         type=Path,
         help="同时生成离线 HTML 清单（默认：项目目录/.atlas/todo-map.html）",
+    )
+    todo_map_command.add_argument(
+        "--markdown", type=Path, help="将当前筛选结果另存为 Markdown 待办清单"
+    )
+
+    todo_browser_command = commands.add_parser(
+        "todo-browser", help="浏览 TODO、FIXME、HACK 注释并定位到源码"
+    )
+    todo_browser_command.add_argument("project", type=Path, help="源码项目目录")
+    todo_browser_command.add_argument(
+        "--marker",
+        action="append",
+        metavar="标记",
+        help="追加自定义待办标记词，可重复指定",
+    )
+    todo_browser_command.add_argument(
+        "--tag", action="append", metavar="标记", help="仅显示指定标记，可重复指定"
+    )
+    todo_browser_command.add_argument("--path", help="仅显示路径包含此文本的待办")
+    todo_browser_command.add_argument(
+        "--keyword", help="仅显示待办文本包含此关键词的结果"
+    )
+    todo_browser_command.add_argument(
+        "--atlas",
+        type=Path,
+        help="复用 scan 生成的 Atlas 目录或 index.json（默认：重新建立索引）",
+    )
+    todo_browser_command.add_argument(
+        "--format",
+        choices=("table", "json", "html", "markdown"),
+        default="table",
+        help="输出格式（默认：table）",
+    )
+    todo_browser_command.add_argument(
+        "--html",
+        type=Path,
+        help="同时生成离线 HTML 清单（默认：项目目录/.atlas/todo-browser.html）",
+    )
+    todo_browser_command.add_argument(
+        "--markdown", type=Path, help="将当前筛选结果另存为 Markdown 待办清单"
     )
 
     dead_code_command = commands.add_parser(
@@ -1048,32 +1096,75 @@ def main(argv: list[str] | None = None) -> int:
             print(f"\n已生成 {html_report}")
             print(f"已生成 {markdown_report}")
             return 0
-        if args.command == "todo-map":
-            report = scan_todos(
-                args.project, markers=["TODO", "FIXME", *(args.marker or [])]
+        if args.command in {"todo-map", "todo-browser"}:
+            is_browser = args.command == "todo-browser"
+            project = args.project.expanduser().resolve()
+            if is_browser:
+                index = None
+                if args.atlas is not None:
+                    atlas_path = args.atlas.expanduser().resolve()
+                    index_path = (
+                        atlas_path
+                        if atlas_path.is_file() or atlas_path.name == "index.json"
+                        else atlas_path / "index.json"
+                    )
+                    if not index_path.is_file():
+                        raise ValueError(
+                            f"索引文件不存在：{index_path}；请先运行 atlas scan。"
+                        )
+                    index = json.loads(index_path.read_text(encoding="utf-8"))
+                report = scan_todo_browser(
+                    project,
+                    markers=["TODO", "FIXME", "HACK", *(args.marker or [])],
+                    index=index,
+                )
+            else:
+                report = scan_todo_map(
+                    project,
+                    markers=["TODO", "FIXME", "HACK", *(args.marker or [])],
+                )
+            report = filter_todos(
+                report, tags=args.tag, path=args.path, keyword=args.keyword
             )
             html_output = args.html
             if args.format == "html" or html_output is not None:
-                html_output = html_output or args.project / ".atlas" / "todo-map.html"
+                default_name = "todo-browser.html" if is_browser else "todo-map.html"
+                html_output = html_output or project / ".atlas" / default_name
                 html_output = html_output.expanduser()
                 html_output.parent.mkdir(parents=True, exist_ok=True)
                 html_output.write_text(render_todo_map_html(report), encoding="utf-8")
+
+            markdown_output = args.markdown
+            if markdown_output is not None:
+                markdown_output = markdown_output.expanduser()
+                markdown_output.parent.mkdir(parents=True, exist_ok=True)
+                markdown_output.write_text(
+                    render_todo_map_markdown(report), encoding="utf-8"
+                )
 
             if args.format == "json":
                 print(render_todo_map_json(report), end="")
             elif args.format == "html":
                 print(f"已生成离线待办清单：{html_output}")
+            elif args.format == "markdown":
+                markdown = render_todo_map_markdown(report)
+                if markdown_output is None:
+                    print(markdown, end="")
+                else:
+                    print(f"已生成 Markdown 待办清单：{markdown_output}")
             else:
                 print(
                     render_todo_map_terminal(
                         report,
-                        source_root=args.project,
+                        source_root=project,
                         hyperlinks=sys.stdout.isatty(),
                     ),
                     end="",
                 )
                 if html_output is not None:
                     print(f"\n已生成离线待办清单：{html_output}")
+                if markdown_output is not None:
+                    print(f"已生成 Markdown 待办清单：{markdown_output}")
             return 0
         if args.command == "dead-code-candidates":
             project = args.project.expanduser().resolve()

@@ -78,10 +78,10 @@ def test_config_usage_cli_reports_static_reads_without_loading_project(
 
     for report in (first_stdout, first_report):
         assert "APP_PORT" in report
-        assert "5000" in report
-        assert "5010" in report
-        assert "字面量" in report
-        assert "未提供默认表达式" in report
+        assert "默认值：字面量：5000" in report
+        assert "默认值：字面量：'5010'" in report
+        assert "默认值：未提供默认表达式" in report
+        assert "默认值：默认表达式无法静态确认" in report
         assert "APP_TOKEN" not in report
         assert "PROCESS_ENV_VALUE_MUST_NOT_APPEAR" not in report
         assert "DOTENV_VALUE_MUST_NOT_APPEAR" not in report
@@ -121,9 +121,8 @@ def test_config_usage_cli_marks_defaults_and_dynamic_names(tmp_path: Path) -> No
     )
 
     assert "APP_TIMEOUT" in result.stdout
-    assert "默认表达式无法静态确认" in result.stdout
-    assert "未提供默认表达式" in result.stdout
+    assert "默认值：默认表达式无法静态确认" in result.stdout
     assert "dynamic_name" in result.stdout
-    assert "fallback" in result.stdout
-    assert "无法静态确定" in result.stdout or "动态" in result.stdout
+    assert "待人工确认的动态变量名" in result.stdout
+    assert "默认值：字面量：'fallback'" in result.stdout
     assert "dynamic_name" not in result.stdout.split("APP_TIMEOUT", 1)[0]

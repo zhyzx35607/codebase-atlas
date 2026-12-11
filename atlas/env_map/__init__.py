@@ -282,11 +282,10 @@ def analyze(project: str | Path) -> dict[str, Any]:
 
 
 def _default_text(use: dict[str, Any]) -> str:
-    if not use["has_default"]:
-        return "未提供默认表达式"
-    if use["default_value"] is not None:
-        return use["default_value"]
-    return use["default_status"]
+    status = use["default_status"]
+    if status == "字面量":
+        return f"{status}：{use['default_value']}"
+    return status
 
 
 def render_terminal(report: dict[str, Any]) -> str:

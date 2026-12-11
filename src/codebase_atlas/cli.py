@@ -377,7 +377,9 @@ def _parser() -> argparse.ArgumentParser:
     diagram_command.add_argument("--out", type=Path, help="将图表写入指定文件")
 
     architecture_diagram_command = commands.add_parser(
-        "architecture-diagram", help="从已有 Atlas 索引导出目录模块关系 Mermaid 图"
+        "architecture-diagram",
+        help="从已有 Atlas 索引导出目录模块关系 Mermaid 图并标注循环依赖",
+        description="从 scan 生成的索引导出可编辑的目录模块关系图。循环依赖会在节点和连线中标注。",
     )
     architecture_diagram_command.add_argument(
         "atlas", type=Path, help="scan 命令生成的 Atlas 目录或 index.json 文件"

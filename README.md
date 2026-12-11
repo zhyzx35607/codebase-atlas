@@ -143,30 +143,22 @@ uv run atlas diagram /tmp/atlas-architecture-demo --format mermaid --out /tmp/ar
 
 ## 导出可编辑的目录关系图
 
-`atlas architecture-diagram` 从 `scan` 生成的索引读取模块依赖，将模块按指定目录层级汇总为 Mermaid 图。图中的箭头表示依赖方向，循环依赖节点和连线会以红色标出，依赖边也会附上循环标记，方便在 Mermaid 兼容的文档中继续编辑和分享。`--depth` 默认值为 `1`，表示按项目根目录下的第一层目录汇总，根目录中的模块归入“项目根目录”节点。
+`atlas architecture-diagram` 从 `scan` 生成的索引目录或 `index.json` 读取模块依赖，并按目录层级汇总为 Mermaid 图。`--depth` 默认值为 `1`，表示按项目根目录下的第一层目录汇总；增大深度即可查看更细的目录关系。根目录中的模块归入“项目根目录”节点。箭头从引用方指向依赖项，循环依赖的节点和连线会以红色标出，边标签也会注明循环依赖及引用数量。
 
-为商店示例建立索引，并将第一层目录关系导出为 Mermaid 文件：
-
-```sh
-uv run atlas scan examples/architecture_demo --out /tmp/atlas-architecture-demo
-uv run atlas architecture-diagram /tmp/atlas-architecture-demo --depth 1 --out /tmp/architecture.mmd
-```
-
-可将 `/tmp/architecture.mmd` 粘贴到支持 Mermaid 的文档中继续编辑。若要查看更细的目录关系，可增大 `--depth`；也可以直接将索引文件路径传给命令：
+扫描内置示例并导出第一层目录关系图：
 
 ```sh
-uv run atlas architecture-diagram /tmp/atlas-architecture-demo/index.json --depth 2 --out /tmp/architecture-detailed.mmd
+uv run atlas scan examples/architecture_diagram/project --out .tmp/architecture-diagram-index
+uv run atlas architecture-diagram .tmp/architecture-diagram-index --depth 1 --out .tmp/architecture.mmd
 ```
 
-省略 `--out` 时，图表会写入索引目录下的 `architecture-diagram.mmd`。
-
-真实示例项目的 CLI 烟测已通过：扫描 `examples/architecture_diagram/project` 得到 6 个模块和 3 个符号，再按深度 2 导出包含 `backend/internal` 及双向循环依赖标记的 Mermaid 图。导出的 12 行文件通过 Mermaid 12.4.1 解析器校验。复现命令如下：
+将 `.tmp/architecture.mmd` 粘贴到支持 Mermaid 的文档中即可继续编辑和分享。把索引文件路径传给命令并将深度调为 `2`，可以展开 `backend/internal` 目录：
 
 ```sh
-smoke_dir=$(mktemp -d)
-PYTHONPATH=src python3 -m atlas scan examples/architecture_diagram/project --out "$smoke_dir/index"
-PYTHONPATH=src python3 -m atlas architecture-diagram "$smoke_dir/index" --depth 2 --out "$smoke_dir/architecture.mmd"
+uv run atlas architecture-diagram .tmp/architecture-diagram-index/index.json --depth 2 --out .tmp/architecture-detailed.mmd
 ```
+
+省略 `--out` 时，图表会写入索引目录下的 `architecture-diagram.mmd`。真实示例项目的 CLI 烟测已通过，扫描结果包含 6 个模块和 3 个符号；深度为 `2` 的图包含 `backend/internal` 及双向循环依赖标记，导出的 Mermaid 文件通过 Mermaid 12.4.1 解析器校验。
 
 ## 生成项目技术栈概览
 

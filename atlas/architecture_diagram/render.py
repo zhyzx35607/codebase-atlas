@@ -115,7 +115,7 @@ def render_mermaid(graph: dict[str, Any], directory_depth: int = 1) -> str:
         directory: f"directory_{index}"
         for index, directory in enumerate(sorted(member_counts))
     }
-    cyclic_modules, cyclic_edges = _cycle_info(edges)
+    cyclic_modules, cyclic_module_edges = _cycle_info(edges)
     cyclic_directories = {
         module_directories[module]
         for module in cyclic_modules
@@ -128,13 +128,23 @@ def render_mermaid(graph: dict[str, Any], directory_depth: int = 1) -> str:
         target = module_directories.get(edge["target"])
         if source is None or target is None:
             continue
-        cyclic = (edge["source"], edge["target"]) in cyclic_edges
+        cyclic = (edge["source"], edge["target"]) in cyclic_module_edges
         if source == target and not cyclic:
             continue
         key = (source, target)
         grouped = grouped_edges.setdefault(key, {"count": 0, "cyclic": False})
         grouped["count"] += edge.get("count", 1)
         grouped["cyclic"] = grouped["cyclic"] or cyclic
+
+    directory_graph_edges = [
+        {"source": source, "target": target}
+        for source, target in grouped_edges
+        if source != target
+    ]
+    cyclic_aggregate_directories, cyclic_aggregate_edges = _cycle_info(
+        directory_graph_edges
+    )
+    cyclic_directories.update(cyclic_aggregate_directories)
 
     lines = [
         "flowchart LR",
@@ -152,7 +162,7 @@ def render_mermaid(graph: dict[str, Any], directory_depth: int = 1) -> str:
     ):
         count = relationship["count"]
         label = f"{count} 项引用"
-        if relationship["cyclic"]:
+        if relationship["cyclic"] or (source, target) in cyclic_aggregate_edges:
             label = f"循环依赖，{label}"
             cyclic_edge_indexes.append(index)
         lines.append(

@@ -7,6 +7,29 @@ import subprocess
 import sys
 from pathlib import Path
 
+from atlas.architecture_diagram import render_mermaid
+
+
+def test_directory_cycles_created_by_aggregation_are_marked() -> None:
+    graph = {
+        "nodes": [
+            {"id": "alpha.first", "path": "alpha/first.py"},
+            {"id": "alpha.second", "path": "alpha/second.py"},
+            {"id": "beta.first", "path": "beta/first.py"},
+            {"id": "beta.second", "path": "beta/second.py"},
+        ],
+        "edges": [
+            {"source": "alpha.first", "target": "beta.first"},
+            {"source": "beta.second", "target": "alpha.second"},
+        ],
+    }
+
+    diagram = render_mermaid(graph)
+
+    assert "directory_0 -->|循环依赖，1 项引用| directory_1" in diagram
+    assert "directory_1 -->|循环依赖，1 项引用| directory_0" in diagram
+    assert "class directory_0,directory_1 cyclic;" in diagram
+
 
 def test_architecture_diagram_cli_exports_indexed_cycles_at_selected_depths(
     tmp_path: Path,
@@ -82,6 +105,28 @@ def test_architecture_diagram_cli_exports_indexed_cycles_at_selected_depths(
     for diagram in outputs.values():
         lines = [line.strip() for line in diagram.splitlines() if line.strip()]
         assert lines[0] == "flowchart LR"
+        node_ids = set(
+            re.findall(
+                r'^\s*([A-Za-z_][A-Za-z_0-9]*)\["[^\"]*"\]$',
+                diagram,
+                re.MULTILINE,
+            )
+        )
+        edge_ids = re.findall(
+            r"^\s*([A-Za-z_][A-Za-z_0-9]*) -->\|[^|]+\| "
+            r"([A-Za-z_][A-Za-z_0-9]*)$",
+            diagram,
+            re.MULTILINE,
+        )
+        assert node_ids
+        assert all(source in node_ids and target in node_ids for source, target in edge_ids)
+        class_ids = re.findall(r"^  class (.+) cyclic;$", diagram, re.MULTILINE)
+        assert all(set(class_line.split(",")) <= node_ids for class_line in class_ids)
+        styled_edges = {
+            int(index)
+            for index in re.findall(r"^  linkStyle (\d+) .+;$", diagram, re.MULTILINE)
+        }
+        assert styled_edges <= set(range(len(edge_ids)))
         patterns = (
             re.compile(r'[A-Za-z_][A-Za-z_0-9]*\["[^"]*"\]'),
             re.compile(

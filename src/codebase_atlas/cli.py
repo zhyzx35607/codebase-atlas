@@ -925,7 +925,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "scan":
             data = scan(args.project, args.out)
             print(
-                f"Indexed {len(data['modules'])} modules and {len(data['symbols'])} symbols into {args.out}"
+                f"已索引 {len(data['modules'])} 个模块和 {len(data['symbols'])} 个符号，输出目录：{args.out}"
             )
             return 0
         if args.command == "search":

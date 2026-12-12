@@ -1,40 +1,27 @@
 # Codebase Atlas：本地代码浏览与变更影响分析工具
 
-Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 Python 项目建立可点击的代码索引，也能扫描 Python 和 Rust 项目的模块依赖。你可以在浏览器中搜索模块、类和函数，查看源码与导入关系；给定两个 Git 版本或当前工作区后，还能直接看到变更符号、所属模块和静态可解析的直接调用者。
-
-索引和报告保存在指定的本地目录中，项目源码不会上传。
+Codebase Atlas 在本机扫描 Python 项目，生成可搜索、可跳转的代码索引。你可以用 `search` 在终端定位符号，用 `serve` 在浏览器查看源码、路由和依赖；也可以分析调用关系与 Git 变更影响。它还支持为 Python 和 Rust 项目生成模块依赖图。索引和报告保存在本地，项目源码不会上传。
 
 ## 功能亮点
 
-- 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
-- 使用 `api-route-map` 生成可离线搜索的 FastAPI 和 Flask 路由地图，查看 HTTP 方法、处理函数及可点击的源码行号。
-- 使用 `search` 按名称片段或字符顺序模糊查找函数、类、方法和文件；终端及浏览器结果都会显示类型、路径和行号。
-- 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
-- 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
-- 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
-- 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
-- 使用 `history file` 按路径查看 Git 提交时间、作者、说明和代码差异；也可生成离线报告，并用 `history view` 浏览文件、Python 类或函数的演进时间线。
-- 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
-- 使用 `module-reference` 为指定 Python 模块生成中文接口速查页，集中查看公开类、函数、参数和可跳转的源码位置。
-- 使用 `config-usage` 静态查询 Python 环境变量的读取位置与源码默认值，也可列出项目识别到的变量。
-- 使用 `change-impact` 读取 Git 差异，按符号汇总变更和调用者，并导出带源码行号定位的离线 HTML 报告。
-- 使用 `todo-browser` 从现有代码索引集中浏览 `TODO`、`FIXME`、`HACK` 等待办注释；可按标记、路径和关键词筛选，在 `serve` 页面查看上下文并跳到源码，也可导出 Markdown 清单。
+- **扫描与检索：** `scan` 为 Python 项目建立索引，`search` 可模糊查找函数、类、方法和文件；`serve` 提供可点击的本地源码浏览页面。
+- **理解项目结构：** 浏览模块依赖、架构概览和 FastAPI／Flask 路由；依赖图支持 Python 与 Rust 项目。
+- **评估变更影响：** 沿调用关系查找调用者，分析符号影响和代码审查风险，比较 Git 版本间的公开 API 变化。
+- **掌握代码演进与维护信息：** 查看 Git 历史和变更热点，查找环境变量、待办标记、数据库模型及模块接口。
+- **生成可复用资料：** 编排源码阅读路线，并导出可离线浏览的 HTML 报告、JSON 数据和 Mermaid 图。
 
 ## 安装与快速开始
 
-需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库中安装依赖，为 Python 项目建立索引并启动本地浏览器；也可直接为 Python 或 Rust 仓库生成模块依赖图：
+需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在仓库根目录运行以下命令即可安装开发依赖、索引本仓库、搜索符号并启动本地浏览服务：
 
 ```sh
-export TMPDIR="$PWD/.tmp"
-export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
 uv sync --dev
-uv run atlas scan ./project --out .atlas
+uv run atlas scan . --out .atlas
+uv run atlas search index_project --atlas .atlas
 uv run atlas serve .atlas
-uv run atlas graph --root ./project
-uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependency-map.html
 ```
 
-打开 `serve` 打印的本地地址，搜索函数或路由并选择结果即可查看源码。`graph` 会在项目的 `.atlas/` 目录生成 JSON 数据和可离线打开的 HTML 图谱。依赖和影响分析会显示直接导入者与已解析的调用者；无法静态确认的引用会单独标注。
+`serve` 默认在 `127.0.0.1:8000` 提供页面；打开终端打印的地址即可浏览源码。若要分析其他项目，将 `scan` 后的 `.` 换成目标目录，例如 `uv run atlas scan /path/to/project --out .atlas`。索引和报告均在本机生成；依赖或影响分析无法静态确认的引用会单独标注。
 
 如果只想快速确认变更影响功能已经可用，可直接运行仓库附带的真实 Git 示例（脚本会在临时目录创建提交，不使用 Mock）：
 

@@ -1,4 +1,5 @@
 import json
+import shlex
 from pathlib import Path
 
 import pytest
@@ -6,7 +7,7 @@ import pytest
 from codebase_atlas.cli import main
 
 
-def test_scan_and_diagram_exports_are_cli_ready(tmp_path):
+def test_scan_and_diagram_exports_are_cli_ready(tmp_path, capsys):
     project = tmp_path / "shop"
     (project / "shop").mkdir(parents=True)
     (project / "shop" / "__init__.py").write_text("", encoding="utf-8")
@@ -17,9 +18,18 @@ def test_scan_and_diagram_exports_are_cli_ready(tmp_path):
     (project / "shop" / "catalog.py").write_text(
         "def lookup():\n    return {'name': 'Atlas'}\n", encoding="utf-8"
     )
-    atlas = tmp_path / "atlas"
+    atlas = tmp_path / "atlas reader's output"
 
     assert main(["scan", str(project), "--out", str(atlas)]) == 0
+    scan_output = capsys.readouterr().out
+    next_step = next(
+        line for line in scan_output.splitlines() if line.startswith("下一步：")
+    )
+    assert shlex.split(next_step.removeprefix("下一步：")) == [
+        "atlas",
+        "serve",
+        str(atlas.resolve()),
+    ]
     index = json.loads((atlas / "index.json").read_text(encoding="utf-8"))
     assert len(index["architecture"]["edges"]) == 1
     assert all(

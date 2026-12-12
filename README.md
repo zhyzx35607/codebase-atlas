@@ -32,6 +32,23 @@ TMPDIR="$PWD/.tmp" UV_PROJECT_ENVIRONMENT="$PWD/.tmp/venv" \
 
 脚本会同时检查终端报告中的变更符号、调用者和模块摘要，以及 HTML 报告中的源码定位链接。
 
+## CLI 命令速查
+
+以下示例从仓库根目录运行。`atlas` 和 `codebase-atlas` 提供相同的命令。运行 `uv run atlas --help` 可列出子命令，在子命令后加 `--help` 可查看参数。
+
+| 用途 | 命令 |
+| --- | --- |
+| 建立和浏览索引 | [`scan`、`serve`](#安装与快速开始) 建立索引并启动浏览服务，[`search`](#模糊搜索函数类方法和文件) 按名称查找符号和文件 |
+| 理解项目结构 | [`architecture-report`](#生成项目技术栈概览) 查看技术栈和入口，[`module-reference`](#生成模块接口速查页) 查看模块的公开接口 |
+| 查看依赖关系 | [`graph`、`dependency-map`](#生成可点击的模块依赖图) 扫描项目并绘图，[`diagram`](#浏览架构图) 从索引导出模块图，[`architecture-diagram`](#导出可编辑的目录关系图) 按目录汇总依赖 |
+| 查看接口与数据模型 | [`routes`（别名 `api-route-map`）](#生成可搜索的-api-路由地图) 定位路由处理函数，[`api-catalog`](#生成-fastapi-接口目录) 生成 curl 示例，[`database-map`](#浏览数据库模型) 查看表和模型关系 |
+| 整理环境配置 | [`config-usage`、`env-map`](#查询-python-环境变量读取位置) 查询变量读取位置或生成清单，[`env-guide`](#生成环境配置指南和模板) 生成配置指南和模板 |
+| 维护代码 | [`todo-map`、`todo-browser`](#汇总代码待办标记) 查找待办标记，[`duplicates`](#查找重复代码片段) 对照重复代码，[`dead-code-candidates`](#审阅无调用者函数候选) 审阅无调用者的函数候选 |
+| 追踪调用与影响 | [`symbol-calls`](#查看直接调用关系) 查看调用方向，[`callers`](#查找-python-函数的调用者) 追踪上游调用链，[`impact`](#分析符号影响) 查找受影响的路由和相关测试 |
+| 查看 Git 历史 | [`history`](#浏览-git-历史) 查看文件、符号和提交，[`hotspots`](#查找近期变更热点) 查找频繁修改的文件，[`git-ownership`](#按-git-贡献记录查看模块维护者) 按贡献记录查找维护者 |
+| 审查 Git 改动 | [`change-impact`](#查看-git-改动影响) 定位改动涉及的函数和调用者，[`review`](#审查拉取请求) 按风险排列变更符号，[`api-diff`](#比较两个版本的公开接口) 比较公开接口 |
+| 编排源码阅读路线 | [`tour`](#编排源码阅读路线) 为符号或文件行添加讲解，调整阅读顺序并导出 HTML |
+
 ## 模糊搜索函数、类、方法和文件
 
 为目标项目建立索引后，可以在终端输入名称片段，或只记得按顺序出现的几个字符；搜索不区分大小写，并优先显示完整匹配和连续片段匹配。每项结果都包含类型、相对路径和定义行号。`--kind` 可将结果限制为类、函数、方法或文件，省略时会搜索所有类型；类型值支持 `class`、`function`、`method`、`file` 及对应的中文名称。
@@ -112,6 +129,16 @@ uv run atlas dead-code-candidates examples/dead_code_candidates/project --html /
 ```sh
 UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run python examples/dead_code_candidates/smoke.py
 ```
+
+## 查找重复代码片段
+
+`duplicates` 查找 Python 源码中连续重复的代码片段，在终端列出每处出现的文件和起止行号。`--min-tokens` 设置片段的最少词法单元数，默认值为 30。可重复使用 `--exclude` 排除多个目录。
+
+```sh
+uv run atlas duplicates examples/duplicate_blocks --min-tokens 30 --exclude excluded --html .atlas/duplicates.html
+```
+
+打开 `.atlas/duplicates.html` 可并排对照源码。示例中的 `orders/first.py` 和 `orders/second.py` 包含完全相同的片段，`layout/` 下的两个文件则展示了仅空白不同的重复片段。
 
 ## 浏览架构图
 
@@ -341,6 +368,32 @@ uv run atlas routes examples/route_map --format json
 
 `--path` 按路径片段筛选，`--method` 按 HTTP 方法筛选，`--tag` 和 `--group` 分别按标签和路由分组筛选。扫描范围是 Python 源码中可静态识别的 FastAPI 和 Flask 路由；动态表达式和路由工厂不会执行或推断。
 
+要在浏览器中从路由跟进函数调用，可以为 FastAPI 示例建立索引并启动浏览服务。
+
+```sh
+uv run atlas scan examples/fastapi_example --out .atlas/fastapi
+uv run atlas serve .atlas/fastapi
+```
+
+在“路由”视图中选择 `GET /api/items/{item_id}`，可查看处理函数 `get_item` 的源码，再从本地调用列表跳到 `catalog.py` 中的 `lookup_item`。
+
+要查看 Flask 蓝图如何为商品路由添加 `/api` 前缀，可以改用 Flask 示例。
+
+```sh
+uv run atlas scan examples/flask_example --out .atlas/flask
+uv run atlas serve .atlas/flask
+```
+
+## 生成 FastAPI 接口目录
+
+`api-catalog` 从 FastAPI 源码提取路径参数、查询参数和请求体字段，并为每个接口生成 curl 命令。`--root` 指定项目目录，`--base-url` 指定 curl 示例使用的服务地址。生成目录时无需启动服务。
+
+```sh
+uv run atlas api-catalog --root examples/api_catalog --base-url http://127.0.0.1:8000
+```
+
+命令将接口清单打印到终端，并默认在项目目录下写入 `api-catalog.html`。打开 `examples/api_catalog/api-catalog.html` 可查看 `GET /api/books/{book_id}` 的路径参数和 `POST /api/books` 的 JSON 请求示例。用 `--html` 可指定其他输出路径。
+
 ## 查询 Python 环境变量读取位置
 
 `config-usage` 静态识别 Python 中的 `os.getenv`、`os.environ.get` 和 `os.environ[...]`，输出读取方式、源码文件与行号，并说明默认值是源码明确写出、未提供还是无法静态判断。可以按变量名查询，也可以省略名称列出项目中识别到的变量。动态构造的变量名会单独标记，不会作为确定的配置项匹配。扫描只读取源码文本，不会导入或执行目标项目，也不会读取 `.env` 文件或当前进程的环境值。
@@ -361,6 +414,16 @@ APP_PORT
 ```
 
 省略 `--name` 可列出所有静态识别到的变量，并在“待人工确认的动态变量名”中单列示例的两个动态读取点。`--output` 可将中文清单保存到文件。原有 `env-map` 命令仍可生成可搜索的离线 HTML 与 Markdown 清单。
+
+## 生成环境配置指南和模板
+
+`env-guide` 按变量名汇总 Python 源码中的环境变量读取位置和字面量默认值，并单列运行时拼接的变量名。
+
+```sh
+uv run atlas env-guide examples/env_guide
+```
+
+默认输出目录是当前工作目录下的 `.atlas/env-guide/`，可用 `--output` 更改。打开 `index.html` 可看到 `ATLAS_LOG_LEVEL` 在 `settings.py` 中的两处读取及各自的默认值。同目录的 `.env.example` 为每个已识别的变量保留一行占位值，可按项目需要填写。
 
 ## 汇总代码待办标记
 
@@ -425,25 +488,6 @@ uv run atlas impact CheckoutService --root examples/impact_report/sample_app --f
 
 打开 `/tmp/impact.html`，可从结账服务跳转到接口、继承实现、定价依赖和测试。示例中还包含一个 Rust 函数供符号查询。
 
-也可以使用附带的迷你商店项目浏览模块和符号关系：
-
-```sh
-uv run atlas scan examples/mini_shop --out .atlas
-uv run atlas serve .atlas
-```
-
-请求由 `fastapi_example.main.get_item` 处理，它会调用 `fastapi_example.catalog.lookup_item`。在浏览器的“路由”视图中搜索 `/api/items/{item_id}` 并选择 `get_item`，即可查看其源码；选择本地调用列表中的 `lookup_item` 可打开辅助函数。
-
-Atlas 的浏览器索引也会识别示例中的 Flask 蓝图路由。可生成索引并启动本地浏览器：
-
-```sh
-curl -i http://127.0.0.1:8102/api/items/42
-uv run atlas scan examples/flask_example --out /tmp/flask-atlas
-uv run atlas serve /tmp/flask-atlas
-```
-
-Flask 请求由 `flask_example.app.get_item` 处理，并调用 `flask_example.catalog.lookup_item`；蓝图注册会添加 `/api` 前缀。交互式“路由”视图可从处理函数跳转至源码。
-
 ## 追踪符号影响
 
 `impact` 会为 Python 项目建立索引，并沿着静态解析出的调用者和被调用函数追踪影响。报告将符号链接到源码行，列出调用者可到达的 HTTP 路由，并查找覆盖目标符号或其邻近符号的测试文件。
@@ -455,7 +499,7 @@ uv run atlas impact examples/impact_explorer/sample_app --symbol CheckoutService
 
 使用 `--direction incoming` 仅追踪调用者，使用 `outgoing` 追踪被调用函数；还可通过 `--package`、`--file-type` 和 `--kind` 缩小范围，或用 `--changed` 选择相对索引 Git `HEAD` 发生变化的工作区文件。浏览器中的影响分析也支持这些筛选项，并提供可点击的调用者、被调用函数、受影响路由、相关测试和源码位置。
 
-也可以用内置迷你商店示例浏览模块和符号关系：
+要查看迷你商店的模块和符号关系，可在索引中搜索 `checkout`，查看它如何调用 `catalog.get_product` 和 `pricing.line_total`。
 
 ```sh
 uv run atlas scan examples/mini_shop --out .atlas

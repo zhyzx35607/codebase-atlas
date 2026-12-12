@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import sys
 from pathlib import Path
 
@@ -924,9 +925,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "scan":
             data = scan(args.project, args.out)
+            output_path = args.out.expanduser().resolve()
             print(
                 f"已索引 {len(data['modules'])} 个模块和 {len(data['symbols'])} 个符号，输出目录：{args.out}"
             )
+            print(f"下一步：atlas serve {shlex.quote(str(output_path))}")
             return 0
         if args.command == "search":
             atlas_path = args.atlas.expanduser().resolve()

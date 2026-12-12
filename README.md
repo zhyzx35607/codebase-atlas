@@ -364,7 +364,16 @@ uv run atlas routes examples/route_map --format json
 codebase-atlas config-usage examples/config_usage --name APP_PORT
 ```
 
-省略 `--name` 可列出所有静态识别到的变量；`--output` 可将中文清单保存到文件。原有 `env-map` 命令仍可生成可搜索的离线 HTML 与 Markdown 清单。
+命令列出示例中的三个读取点及源码默认值。
+
+```text
+APP_PORT
+  app.py:8  [os.getenv]  默认值：字面量：'8000'
+  settings.py:8  [os.environ.get]  默认值：字面量：'8080'
+  settings.py:13  [os.environ[]]  默认值：未提供默认表达式
+```
+
+省略 `--name` 可列出所有静态识别到的变量，并在“待人工确认的动态变量名”中单列示例的两个动态读取点。`--output` 可将中文清单保存到文件。原有 `env-map` 命令仍可生成可搜索的离线 HTML 与 Markdown 清单。
 
 ## 汇总代码待办标记
 

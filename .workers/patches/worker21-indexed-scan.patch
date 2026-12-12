@@ -1,0 +1,182 @@
+From 00aa0e9345fe46958b01c4f1df23995d870e496e Mon Sep 17 00:00:00 2001
+From: root <root@ser588584575943.local>
+Date: Sat, 12 Dec 2026 00:27:27 +0000
+Subject: [PATCH 1/2] =?UTF-8?q?=E6=B5=8B=E8=AF=95=EF=BC=9A=E8=A1=A5?=
+ =?UTF-8?q?=E5=85=85=E5=8A=A8=E6=80=81=E4=B8=8B=E6=A0=87=E4=B8=8E=E5=85=B3?=
+ =?UTF-8?q?=E9=94=AE=E5=AD=97=E9=BB=98=E8=AE=A4=E5=80=BC=E8=A6=86=E7=9B=96?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ tests/test_config_usage.py | 16 +++++++++++++---
+ 1 file changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/tests/test_config_usage.py b/tests/test_config_usage.py
+index cdd8207..157a7b3 100644
+--- a/tests/test_config_usage.py
++++ b/tests/test_config_usage.py
+@@ -13,7 +13,9 @@ def test_config_usage_reports_static_defaults_and_keeps_dynamic_names_separate(
+         'fallback = settings.get("APP_PORT", default_port)\n'
+         'required = operating_system.environ["APP_PORT"]\n'
+         'retry = operating_system.getenv("APP_RETRIES", -1)\n'
+-        'tenant = operating_system.getenv("APP_" + tenant_name)\n',
++        'tenant = operating_system.getenv("APP_" + tenant_name)\n'
++        'nullable = operating_system.environ.get(key="APP_NULL_DEFAULT", default=None)\n'
++        'dynamic_index = operating_system.environ[dynamic_env_name]\n',
+         encoding="utf-8",
+     )
+ 
+@@ -29,6 +31,14 @@ def test_config_usage_reports_static_defaults_and_keeps_dynamic_names_separate(
+     retry = filter_report(report, "APP_RETRIES")["variables"][0]["uses"][0]
+     assert retry["default_value"] == "-1"
+     assert retry["default_status"] == "字面量"
++    nullable = filter_report(report, "APP_NULL_DEFAULT")["variables"][0]["uses"][0]
++    assert nullable["access"] == "os.environ.get"
++    assert nullable["default_value"] == "None"
++    assert nullable["default_status"] == "字面量"
+     assert selected["dynamic"] == []
+-    assert report["dynamic"][0]["expression"] == "'APP_' + tenant_name"
+-    assert len(filter_report(report)["dynamic"]) == 1
++    dynamic = {use["expression"]: use for use in report["dynamic"]}
++    assert dynamic["'APP_' + tenant_name"]["access"] == "os.getenv"
++    assert dynamic["dynamic_env_name"]["access"] == "os.environ[]"
++    assert len(filter_report(report)["dynamic"]) == 2
++    assert filter_report(report, "dynamic_env_name")["variables"] == []
++    assert filter_report(report, "dynamic_env_name")["dynamic"] == []
+-- 
+2.43.0
+
+
+From e863163d2d4614de18502aaaa4d4ccc24295b044 Mon Sep 17 00:00:00 2001
+From: root <root@ser588584575943.local>
+Date: Sat, 12 Dec 2026 00:48:41 +0000
+Subject: [PATCH 2/2] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=EF=BC=9A=E5=A4=8D?=
+ =?UTF-8?q?=E7=94=A8=E9=A1=B9=E7=9B=AE=E7=B4=A2=E5=BC=95=E5=B9=B6=E5=BF=BD?=
+ =?UTF-8?q?=E7=95=A5=E7=8E=AF=E5=A2=83=E6=98=A0=E5=B0=84=E5=86=99=E5=85=A5?=
+ =?UTF-8?q?=E8=A1=A8=E8=BE=BE=E5=BC=8F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ atlas/config_usage/__init__.py | 13 +++++++++++--
+ atlas/env_map/__init__.py      | 19 ++++++++++++++++---
+ tests/test_config_usage.py     | 24 +++++++++++++++++++++++-
+ 3 files changed, 50 insertions(+), 6 deletions(-)
+
+diff --git a/atlas/config_usage/__init__.py b/atlas/config_usage/__init__.py
+index 8569f5f..d9f91a4 100644
+--- a/atlas/config_usage/__init__.py
++++ b/atlas/config_usage/__init__.py
+@@ -6,11 +6,20 @@ from pathlib import Path
+ from typing import Any
+ 
+ from atlas.env_map import analyze as _analyze_env_map
++from codebase_atlas.indexer import index_project
+ 
+ 
+-def analyze(project: str | Path) -> dict[str, Any]:
++def analyze(
++    project: str | Path, *, index: dict[str, Any] | None = None
++) -> dict[str, Any]:
+     """静态扫描项目环境变量读取，不导入或执行目标代码。"""
+-    return _analyze_env_map(project)
++    root = Path(project).expanduser().resolve()
++    if index is None:
++        index = index_project(root)
++    source_paths = {
++        module["path"] for module in index["modules"] if module["path"].endswith(".py")
++    }
++    return _analyze_env_map(root, source_paths=source_paths)
+ 
+ 
+ def filter_report(report: dict[str, Any], name: str | None = None) -> dict[str, Any]:
+diff --git a/atlas/env_map/__init__.py b/atlas/env_map/__init__.py
+index 9297589..ed313c9 100644
+--- a/atlas/env_map/__init__.py
++++ b/atlas/env_map/__init__.py
+@@ -234,6 +234,9 @@ class _EnvironmentCollector(ast.NodeVisitor):
+         self.generic_visit(node)
+ 
+     def visit_Subscript(self, node: ast.Subscript) -> None:
++        if not isinstance(node.ctx, ast.Load):
++            self.generic_visit(node)
++            return
+         value = node.value
+         is_environ = (
+             isinstance(value, ast.Attribute)
+@@ -245,7 +248,9 @@ class _EnvironmentCollector(ast.NodeVisitor):
+         self.generic_visit(node)
+ 
+ 
+-def analyze(project: str | Path) -> dict[str, Any]:
++def analyze(
++    project: str | Path, *, source_paths: set[str] | None = None
++) -> dict[str, Any]:
+     """Scan Python source statically for environment-variable reads."""
+     root = Path(project).expanduser().resolve()
+     if not root.is_dir():
+@@ -253,8 +258,16 @@ def analyze(project: str | Path) -> dict[str, Any]:
+ 
+     variables: dict[str, dict[str, Any]] = {}
+     dynamic: list[dict[str, Any]] = []
+-    for source_path in sorted(root.rglob("*.py")):
+-        relative = source_path.relative_to(root)
++    paths = (
++        sorted(root.rglob("*.py"))
++        if source_paths is None
++        else sorted(root / path for path in source_paths if Path(path).suffix == ".py")
++    )
++    for source_path in paths:
++        try:
++            relative = source_path.resolve().relative_to(root)
++        except ValueError:
++            continue
+         if any(part in _SKIP_DIRS for part in relative.parts):
+             continue
+         try:
+diff --git a/tests/test_config_usage.py b/tests/test_config_usage.py
+index 157a7b3..8ac656c 100644
+--- a/tests/test_config_usage.py
++++ b/tests/test_config_usage.py
+@@ -15,7 +15,9 @@ def test_config_usage_reports_static_defaults_and_keeps_dynamic_names_separate(
+         'retry = operating_system.getenv("APP_RETRIES", -1)\n'
+         'tenant = operating_system.getenv("APP_" + tenant_name)\n'
+         'nullable = operating_system.environ.get(key="APP_NULL_DEFAULT", default=None)\n'
+-        'dynamic_index = operating_system.environ[dynamic_env_name]\n',
++        "dynamic_index = operating_system.environ[dynamic_env_name]\n"
++        'operating_system.environ["APP_WRITTEN"] = "ignored"\n'
++        'del operating_system.environ["APP_REMOVED"]\n',
+         encoding="utf-8",
+     )
+ 
+@@ -40,5 +42,25 @@ def test_config_usage_reports_static_defaults_and_keeps_dynamic_names_separate(
+     assert dynamic["'APP_' + tenant_name"]["access"] == "os.getenv"
+     assert dynamic["dynamic_env_name"]["access"] == "os.environ[]"
+     assert len(filter_report(report)["dynamic"]) == 2
++    assert "APP_WRITTEN" not in {item["name"] for item in report["variables"]}
++    assert "APP_REMOVED" not in {item["name"] for item in report["variables"]}
+     assert filter_report(report, "dynamic_env_name")["variables"] == []
+     assert filter_report(report, "dynamic_env_name")["dynamic"] == []
++
++
++def test_config_usage_reads_only_python_files_from_the_given_index(
++    tmp_path: Path,
++) -> None:
++    (tmp_path / "indexed.py").write_text(
++        'import os\nvalue = os.getenv("INDEXED_SETTING")\n', encoding="utf-8"
++    )
++    (tmp_path / "unindexed.py").write_text(
++        'import os\nvalue = os.getenv("UNINDEXED_SETTING")\n', encoding="utf-8"
++    )
++
++    report = analyze(
++        tmp_path,
++        index={"modules": [{"path": "indexed.py"}]},
++    )
++
++    assert [variable["name"] for variable in report["variables"]] == ["INDEXED_SETTING"]
+-- 
+2.43.0
+

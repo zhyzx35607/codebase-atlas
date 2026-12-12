@@ -234,6 +234,9 @@ class _EnvironmentCollector(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Subscript(self, node: ast.Subscript) -> None:
+        if not isinstance(node.ctx, ast.Load):
+            self.generic_visit(node)
+            return
         value = node.value
         is_environ = (
             isinstance(value, ast.Attribute)
@@ -245,7 +248,9 @@ class _EnvironmentCollector(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def analyze(project: str | Path) -> dict[str, Any]:
+def analyze(
+    project: str | Path, *, source_paths: set[str] | None = None
+) -> dict[str, Any]:
     """Scan Python source statically for environment-variable reads."""
     root = Path(project).expanduser().resolve()
     if not root.is_dir():
@@ -253,8 +258,16 @@ def analyze(project: str | Path) -> dict[str, Any]:
 
     variables: dict[str, dict[str, Any]] = {}
     dynamic: list[dict[str, Any]] = []
-    for source_path in sorted(root.rglob("*.py")):
-        relative = source_path.relative_to(root)
+    paths = (
+        sorted(root.rglob("*.py"))
+        if source_paths is None
+        else sorted(root / path for path in source_paths if Path(path).suffix == ".py")
+    )
+    for source_path in paths:
+        try:
+            relative = source_path.resolve().relative_to(root)
+        except ValueError:
+            continue
         if any(part in _SKIP_DIRS for part in relative.parts):
             continue
         try:

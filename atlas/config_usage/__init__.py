@@ -6,11 +6,20 @@ from pathlib import Path
 from typing import Any
 
 from atlas.env_map import analyze as _analyze_env_map
+from codebase_atlas.indexer import index_project
 
 
-def analyze(project: str | Path) -> dict[str, Any]:
+def analyze(
+    project: str | Path, *, index: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """静态扫描项目环境变量读取，不导入或执行目标代码。"""
-    return _analyze_env_map(project)
+    root = Path(project).expanduser().resolve()
+    if index is None:
+        index = index_project(root)
+    source_paths = {
+        module["path"] for module in index["modules"] if module["path"].endswith(".py")
+    }
+    return _analyze_env_map(root, source_paths=source_paths)
 
 
 def filter_report(report: dict[str, Any], name: str | None = None) -> dict[str, Any]:

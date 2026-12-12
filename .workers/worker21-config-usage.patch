@@ -1,0 +1,49 @@
+From 93682b569bc88f8453b766c40e4d0cc4ebe72e9e Mon Sep 17 00:00:00 2001
+From: root <root@ser588584575943.local>
+Date: Sat, 12 Dec 2026 00:27:27 +0000
+Subject: [PATCH] =?UTF-8?q?test:=20=E8=A1=A5=E5=85=85=E5=8A=A8=E6=80=81?=
+ =?UTF-8?q?=E4=B8=8B=E6=A0=87=E4=B8=8E=E5=85=B3=E9=94=AE=E5=AD=97=E9=BB=98?=
+ =?UTF-8?q?=E8=AE=A4=E5=80=BC=E8=A6=86=E7=9B=96?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ tests/test_config_usage.py | 16 +++++++++++++---
+ 1 file changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/tests/test_config_usage.py b/tests/test_config_usage.py
+index cdd8207..157a7b3 100644
+--- a/tests/test_config_usage.py
++++ b/tests/test_config_usage.py
+@@ -13,7 +13,9 @@ def test_config_usage_reports_static_defaults_and_keeps_dynamic_names_separate(
+         'fallback = settings.get("APP_PORT", default_port)\n'
+         'required = operating_system.environ["APP_PORT"]\n'
+         'retry = operating_system.getenv("APP_RETRIES", -1)\n'
+-        'tenant = operating_system.getenv("APP_" + tenant_name)\n',
++        'tenant = operating_system.getenv("APP_" + tenant_name)\n'
++        'nullable = operating_system.environ.get(key="APP_NULL_DEFAULT", default=None)\n'
++        'dynamic_index = operating_system.environ[dynamic_env_name]\n',
+         encoding="utf-8",
+     )
+ 
+@@ -29,6 +31,14 @@ def test_config_usage_reports_static_defaults_and_keeps_dynamic_names_separate(
+     retry = filter_report(report, "APP_RETRIES")["variables"][0]["uses"][0]
+     assert retry["default_value"] == "-1"
+     assert retry["default_status"] == "字面量"
++    nullable = filter_report(report, "APP_NULL_DEFAULT")["variables"][0]["uses"][0]
++    assert nullable["access"] == "os.environ.get"
++    assert nullable["default_value"] == "None"
++    assert nullable["default_status"] == "字面量"
+     assert selected["dynamic"] == []
+-    assert report["dynamic"][0]["expression"] == "'APP_' + tenant_name"
+-    assert len(filter_report(report)["dynamic"]) == 1
++    dynamic = {use["expression"]: use for use in report["dynamic"]}
++    assert dynamic["'APP_' + tenant_name"]["access"] == "os.getenv"
++    assert dynamic["dynamic_env_name"]["access"] == "os.environ[]"
++    assert len(filter_report(report)["dynamic"]) == 2
++    assert filter_report(report, "dynamic_env_name")["variables"] == []
++    assert filter_report(report, "dynamic_env_name")["dynamic"] == []
+-- 
+2.43.0
+

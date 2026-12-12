@@ -126,3 +126,60 @@ def test_config_usage_cli_marks_defaults_and_dynamic_names(tmp_path: Path) -> No
     assert "待人工确认的动态变量名" in result.stdout
     assert "默认值：字面量：'fallback'" in result.stdout
     assert "dynamic_name" not in result.stdout.split("APP_TIMEOUT", 1)[0]
+
+
+def test_config_usage_cli_lists_dynamic_subscripts_but_filters_only_static_names(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "sample_project"
+    project.mkdir()
+    source = textwrap.dedent(
+        """\
+        import os
+
+        setting = os.environ.get(key="APP_NULL_DEFAULT", default=None)
+        required = os.environ[requested_name]
+        """
+    )
+    (project / "settings.py").write_text(source, encoding="utf-8")
+    source_root = str(Path(__file__).resolve().parents[1] / "src")
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = os.pathsep.join(
+        part for part in (source_root, environment.get("PYTHONPATH", "")) if part
+    )
+
+    def run_config_usage(*arguments: str) -> str:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "codebase_atlas",
+                "config-usage",
+                str(project),
+                *arguments,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=environment,
+        )
+        return result.stdout
+
+    all_output = run_config_usage()
+    setting_output = run_config_usage("--name", "APP_NULL_DEFAULT")
+    dynamic_name_output = run_config_usage("--name", "requested_name")
+
+    assert "APP_NULL_DEFAULT" in all_output
+    assert "settings.py:3" in all_output
+    assert "默认值：字面量：None" in all_output
+    assert "待人工确认的动态变量名（1 处）" in all_output
+    assert "settings.py:4  [os.environ[]] requested_name" in all_output
+
+    assert "APP_NULL_DEFAULT" in setting_output
+    assert "settings.py:3" in setting_output
+    assert "默认值：字面量：None" in setting_output
+    assert "待人工确认的动态变量名" not in setting_output
+    assert "requested_name" not in setting_output
+
+    assert "未找到环境变量“requested_name”的确定读取位置。" in dynamic_name_output
+    assert "待人工确认的动态变量名" not in dynamic_name_output

@@ -1,0 +1,119 @@
+From d952d6c699305ce16dc60ec2212e14c91fac2a12 Mon Sep 17 00:00:00 2001
+From: root <root@ser588584575943.local>
+Date: Sat, 12 Dec 2026 00:36:39 +0000
+Subject: [PATCH] =?UTF-8?q?test:=20=E5=AE=8C=E5=96=84=E9=85=8D=E7=BD=AE?=
+ =?UTF-8?q?=E8=AF=BB=E5=8F=96=E5=91=BD=E4=BB=A4=E9=9B=86=E6=88=90=E9=AA=8C?=
+ =?UTF-8?q?=E8=AF=81=E4=B8=8E=E4=B8=AD=E6=96=87=E7=A4=BA=E4=BE=8B?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ README.md                      | 11 ++++++-
+ tests/test_config_usage.py     |  2 +-
+ tests/test_config_usage_cli.py | 57 ++++++++++++++++++++++++++++++++++
+ 3 files changed, 68 insertions(+), 2 deletions(-)
+
+diff --git a/README.md b/README.md
+index 0b37912..06566fd 100644
+--- a/README.md
++++ b/README.md
+@@ -364,7 +364,16 @@ uv run atlas routes examples/route_map --format json
+ codebase-atlas config-usage examples/config_usage --name APP_PORT
+ ```
+ 
+-省略 `--name` 可列出所有静态识别到的变量；`--output` 可将中文清单保存到文件。原有 `env-map` 命令仍可生成可搜索的离线 HTML 与 Markdown 清单。
++命令列出示例中的三个读取点及源码默认值。
++
++```text
++APP_PORT
++  app.py:8  [os.getenv]  默认值：字面量：'8000'
++  settings.py:8  [os.environ.get]  默认值：字面量：'8080'
++  settings.py:13  [os.environ[]]  默认值：未提供默认表达式
++```
++
++省略 `--name` 可列出所有静态识别到的变量，并在“待人工确认的动态变量名”中单列示例的两个动态读取点。`--output` 可将中文清单保存到文件。原有 `env-map` 命令仍可生成可搜索的离线 HTML 与 Markdown 清单。
+ 
+ ## 汇总代码待办标记
+ 
+diff --git a/tests/test_config_usage.py b/tests/test_config_usage.py
+index 157a7b3..fb4b6ff 100644
+--- a/tests/test_config_usage.py
++++ b/tests/test_config_usage.py
+@@ -15,7 +15,7 @@ def test_config_usage_reports_static_defaults_and_keeps_dynamic_names_separate(
+         'retry = operating_system.getenv("APP_RETRIES", -1)\n'
+         'tenant = operating_system.getenv("APP_" + tenant_name)\n'
+         'nullable = operating_system.environ.get(key="APP_NULL_DEFAULT", default=None)\n'
+-        'dynamic_index = operating_system.environ[dynamic_env_name]\n',
++        "dynamic_index = operating_system.environ[dynamic_env_name]\n",
+         encoding="utf-8",
+     )
+ 
+diff --git a/tests/test_config_usage_cli.py b/tests/test_config_usage_cli.py
+index bfa2864..bbcd3c0 100644
+--- a/tests/test_config_usage_cli.py
++++ b/tests/test_config_usage_cli.py
+@@ -126,3 +126,60 @@ def test_config_usage_cli_marks_defaults_and_dynamic_names(tmp_path: Path) -> No
+     assert "待人工确认的动态变量名" in result.stdout
+     assert "默认值：字面量：'fallback'" in result.stdout
+     assert "dynamic_name" not in result.stdout.split("APP_TIMEOUT", 1)[0]
++
++
++def test_config_usage_cli_lists_dynamic_subscripts_but_filters_only_static_names(
++    tmp_path: Path,
++) -> None:
++    project = tmp_path / "sample_project"
++    project.mkdir()
++    source = textwrap.dedent(
++        """\
++        import os
++
++        setting = os.environ.get(key="APP_NULL_DEFAULT", default=None)
++        required = os.environ[requested_name]
++        """
++    )
++    (project / "settings.py").write_text(source, encoding="utf-8")
++    source_root = str(Path(__file__).resolve().parents[1] / "src")
++    environment = os.environ.copy()
++    environment["PYTHONPATH"] = os.pathsep.join(
++        part for part in (source_root, environment.get("PYTHONPATH", "")) if part
++    )
++
++    def run_config_usage(*arguments: str) -> str:
++        result = subprocess.run(
++            [
++                sys.executable,
++                "-m",
++                "codebase_atlas",
++                "config-usage",
++                str(project),
++                *arguments,
++            ],
++            check=True,
++            capture_output=True,
++            text=True,
++            env=environment,
++        )
++        return result.stdout
++
++    all_output = run_config_usage()
++    setting_output = run_config_usage("--name", "APP_NULL_DEFAULT")
++    dynamic_name_output = run_config_usage("--name", "requested_name")
++
++    assert "APP_NULL_DEFAULT" in all_output
++    assert "settings.py:3" in all_output
++    assert "默认值：字面量：None" in all_output
++    assert "待人工确认的动态变量名（1 处）" in all_output
++    assert "settings.py:4  [os.environ[]] requested_name" in all_output
++
++    assert "APP_NULL_DEFAULT" in setting_output
++    assert "settings.py:3" in setting_output
++    assert "默认值：字面量：None" in setting_output
++    assert "待人工确认的动态变量名" not in setting_output
++    assert "requested_name" not in setting_output
++
++    assert "未找到环境变量“requested_name”的确定读取位置。" in dynamic_name_output
++    assert "待人工确认的动态变量名" not in dynamic_name_output
+-- 
+2.43.0
+

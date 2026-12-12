@@ -1833,14 +1833,8 @@ def _git_context(project: Path) -> tuple[str | None, list[dict[str, str]]]:
     return revision_result.stdout.strip() or None, changed
 
 
-def index_project(root: str | Path) -> dict[str, Any]:
-    """Build an in-memory Atlas index for CLI views that do not need to write files."""
-    from .database_map import extract_database_map
-
-    project = Path(root).expanduser().resolve()
-    if not project.is_dir():
-        raise ValueError(f"project directory does not exist: {project}")
-
+def project_source_files(project: Path) -> list[Path]:
+    """List indexable files without reading contents or inspecting Git state."""
     source_files: list[Path] = []
     for directory, child_directories, filenames in os.walk(project):
         child_directories[:] = sorted(
@@ -1849,10 +1843,21 @@ def index_project(root: str | Path) -> dict[str, Any]:
         source_files.extend(
             path
             for filename in filenames
-            if (path := Path(directory) / filename).is_file()
-            and path.suffix in {".py", ".rs"}
+            if (path := Path(directory) / filename).suffix in {".py", ".rs"}
+            and path.is_file()
         )
-    source_files.sort()
+    return sorted(source_files)
+
+
+def index_project(root: str | Path) -> dict[str, Any]:
+    """Build an in-memory Atlas index for CLI views that do not need to write files."""
+    from .database_map import extract_database_map
+
+    project = Path(root).expanduser().resolve()
+    if not project.is_dir():
+        raise ValueError(f"project directory does not exist: {project}")
+
+    source_files = project_source_files(project)
     library_roots = set()
     for path in source_files:
         relative = path.relative_to(project)

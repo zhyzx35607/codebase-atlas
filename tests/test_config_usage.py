@@ -1,4 +1,5 @@
 from pathlib import Path
+from unittest.mock import patch
 
 from atlas.config_usage import analyze, filter_report
 
@@ -64,6 +65,18 @@ def test_config_usage_reads_only_python_files_from_the_given_index(
     )
 
     assert [variable["name"] for variable in report["variables"]] == ["INDEXED_SETTING"]
+
+
+def test_config_usage_avoids_git_and_links_to_dotenv(tmp_path: Path) -> None:
+    (tmp_path / "settings.py").write_text('import os\nos.getenv("APP_PORT")\n')
+    (tmp_path / ".env").write_text('import os\nos.getenv("ENV_DECOY")\n')
+    (tmp_path / "alias.py").symlink_to(".env")
+
+    with patch("subprocess.run") as run:
+        report = analyze(tmp_path)
+
+    run.assert_not_called()
+    assert [item["name"] for item in report["variables"]] == ["APP_PORT"]
 
 
 def test_config_usage_distinguishes_explicit_none_and_missing_default(

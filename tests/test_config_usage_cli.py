@@ -103,6 +103,7 @@ def test_config_usage_cli_marks_defaults_and_dynamic_names(tmp_path: Path) -> No
         value = os.getenv("APP_TIMEOUT", timeout_default)
         dynamic_name = "APP_" + suffix
         dynamic_value = os.environ.get(dynamic_name, "fallback")
+        token = os.getenv("APP_TOKEN", "redaction-fixture")
         """
     )
     (project / "settings.py").write_text(source, encoding="utf-8")
@@ -125,6 +126,8 @@ def test_config_usage_cli_marks_defaults_and_dynamic_names(tmp_path: Path) -> No
     assert "dynamic_name" in result.stdout
     assert "待人工确认的动态变量名" in result.stdout
     assert "默认值：字面量：'fallback'" in result.stdout
+    assert "默认值：敏感字面量已隐藏" in result.stdout
+    assert "redaction-fixture" not in result.stdout
     assert "dynamic_name" not in result.stdout.split("APP_TIMEOUT", 1)[0]
 
 

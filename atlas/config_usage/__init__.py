@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from atlas.env_map import analyze as _analyze_env_map
-from codebase_atlas.indexer import index_project
+from codebase_atlas.indexer import project_source_files
 
 
 def analyze(
@@ -15,10 +15,13 @@ def analyze(
     """静态扫描项目环境变量读取，不导入或执行目标代码。"""
     root = Path(project).expanduser().resolve()
     if index is None:
-        index = index_project(root)
-    source_paths = {
-        module["path"] for module in index["modules"] if module["path"].endswith(".py")
-    }
+        source_paths = {
+            path.relative_to(root).as_posix()
+            for path in project_source_files(root)
+            if path.suffix == ".py"
+        }
+    else:
+        source_paths = {module["path"] for module in index["modules"]}
     return _analyze_env_map(root, source_paths=source_paths)
 
 

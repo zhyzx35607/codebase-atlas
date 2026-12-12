@@ -16,3 +16,8 @@ def required_port() -> str:
 def read_prefixed(suffix: str) -> str | None:
     """拼接后的变量名依赖运行时参数，不能静态确定。"""
     return os.environ.get(f"APP_{suffix}", "动态默认值")
+
+
+def timeout(fallback: str) -> str:
+    """调用者提供默认值，静态扫描不能确定它的内容。"""
+    return os.getenv("APP_TIMEOUT", fallback)

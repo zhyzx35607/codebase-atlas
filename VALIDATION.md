@@ -1,5 +1,79 @@
 # Validation record
 
+<a id="config-usage"></a>
+
+## 2026-12-12 环境变量读取位置与默认值
+
+在仓库根目录运行安装后的 CLI。以下是终端实际输出，未合并同名变量的不同读取点。
+
+```text
+$ uv run codebase-atlas config-usage examples/config_usage
+环境变量源码清单：config_usage
+仅扫描 Python 源码，不读取 `.env` 或进程环境值。敏感默认值内容会隐藏。
+
+APP_PORT
+  app.py:8  [os.getenv]  默认值：字面量：'8000'
+  settings.py:8  [os.environ.get]  默认值：字面量：'8080'
+  settings.py:13  [os.environ[]]  默认值：未提供默认表达式
+
+APP_TIMEOUT
+  settings.py:23  [os.getenv]  默认值：默认表达式无法静态确认
+
+待人工确认的动态变量名（2 处）
+  app.py:13  [os.getenv] name  默认值：未提供默认表达式
+  settings.py:18  [os.environ.get] f'APP_{suffix}'  默认值：字面量：'动态默认值'
+
+$ uv run codebase-atlas config-usage examples/config_usage --name APP_PORT
+环境变量源码清单：config_usage
+仅扫描 Python 源码，不读取 `.env` 或进程环境值。敏感默认值内容会隐藏。
+
+APP_PORT
+  app.py:8  [os.getenv]  默认值：字面量：'8000'
+  settings.py:8  [os.environ.get]  默认值：字面量：'8080'
+  settings.py:13  [os.environ[]]  默认值：未提供默认表达式
+
+$ uv run codebase-atlas config-usage examples/config_usage --name APP_TIMEOUT
+环境变量源码清单：config_usage
+仅扫描 Python 源码，不读取 `.env` 或进程环境值。敏感默认值内容会隐藏。
+
+APP_TIMEOUT
+  settings.py:23  [os.getenv]  默认值：默认表达式无法静态确认
+
+$ uv run codebase-atlas config-usage examples/config_usage --name APP_UNKNOWN
+未找到环境变量“APP_UNKNOWN”的确定读取位置。
+```
+
+全量命令加 `--output .tmp/config-validation/report.txt` 后，用 `cmp` 对比保存的文件和不带 `--output` 的标准输出，逐字节相同。按名结果不含动态名称，也不会把动态名称猜成 `APP_UNKNOWN`。
+
+### 不执行目标源码，不打开 `.env`
+
+在 Linux 上执行 `uv sync --locked --dev` 后，用临时 Git 仓库验证。将可解析的诱饵写入受 Git 跟踪的 `.env`，只更改时间戳，并创建指向它的 `alias.py`。目标源码一旦执行就会创建标记并报错。直接跟踪已安装的 CLI 和子进程，避免把安装工具的文件操作算入扫描。
+
+```sh
+set -eu
+work=$(mktemp -d)
+project=$work/probe
+mkdir "$project"
+git -C "$project" init -q
+printf 'import os\nDECOY = os.getenv("ENV_DECOY")\n' > "$project/.env"
+git -C "$project" add -f .env
+git -C "$project" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm init
+touch -d '2001-01-01' "$project/.env"
+ln -s .env "$project/alias.py"
+printf 'import os\nfrom pathlib import Path\nPath(__file__).parent.joinpath("marker").touch()\nraise RuntimeError()\nport = os.getenv("APP_PORT", "8000")\n' > "$project/settings.py"
+for value in first second; do
+  APP_PORT=$value strace -f -e trace=open,openat,openat2 -o "$work/$value.log" \
+    .venv/bin/codebase-atlas config-usage "$project" > "$work/$value.txt"
+  test ! -e "$project/marker"
+  grep -cE '"([^"]*/)?settings\.py"' "$work/$value.log"
+  if grep -E '"([^"]*/)?(\.env|alias\.py)"' "$work/$value.log"; then exit 1; fi
+  if grep -E 'ENV_DECOY|first|second' "$work/$value.txt"; then exit 1; fi
+done
+cmp "$work/first.txt" "$work/second.txt"
+```
+
+两次均成功，`settings.py` 每次打开 1 次，`.env` 和 `alias.py` 均为 0 次；未创建 `marker`，两份报告完全相同。唯一读取点为 `settings.py:5  [os.getenv]  默认值：字面量：'8000'`。另运行 `uv run python scripts/smoke_env_guide.py` 通过，CLI 回归测试也确认 `APP_TOKEN` 的测试字面量被隐藏。
+
 ## 2026-12-11 文件历史 CLI 实跑记录
 
 使用 `examples/history_view/setup_git.sh` 在 `/tmp/atlas-file-history-cli.NJ6Rge` 创建独立的真实 Git 仓库，并通过已安装的 `atlas` 正式命令查询 `src/catalog.py`。以下命令将 UV 缓存和 Python 环境放在仓库之外。

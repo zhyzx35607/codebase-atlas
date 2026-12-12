@@ -358,10 +358,11 @@ uv run atlas routes examples/route_map --format json
 
 `config-usage` 静态识别 Python 中的 `os.getenv`、`os.environ.get` 和 `os.environ[...]`，输出读取方式、源码文件与行号，并说明默认值是源码明确写出、未提供还是无法静态判断。可以按变量名查询，也可以省略名称列出项目中识别到的变量。动态构造的变量名会单独标记，不会作为确定的配置项匹配。扫描只读取源码文本，不会导入或执行目标项目，也不会读取 `.env` 文件或当前进程的环境值。
 
-运行本地示例，查询 `APP_PORT` 的所有读取点：
+从仓库根目录运行示例。第一条命令列出所有读取点，第二条只查名称完全匹配的 `APP_PORT`：
 
 ```sh
-codebase-atlas config-usage examples/config_usage --name APP_PORT
+uv run codebase-atlas config-usage examples/config_usage
+uv run codebase-atlas config-usage examples/config_usage --name APP_PORT
 ```
 
 命令列出示例中的三个读取点及源码默认值。
@@ -373,7 +374,9 @@ APP_PORT
   settings.py:13  [os.environ[]]  默认值：未提供默认表达式
 ```
 
-省略 `--name` 可列出所有静态识别到的变量，并在“待人工确认的动态变量名”中单列示例的两个动态读取点。`--output` 可将中文清单保存到文件。原有 `env-map` 命令仍可生成可搜索的离线 HTML 与 Markdown 清单。
+同一个变量可以有不同的默认值，请按读取点核对。显式写出的 `None` 属于字面量，和省略默认参数不同。示例中的 `APP_TIMEOUT` 使用参数 `fallback`，因此显示“默认表达式无法静态确认”。敏感变量的字面量默认值会隐藏。
+
+全量清单会把 `name` 和 `f'APP_{suffix}'` 单列为待人工确认的动态变量名，按名查询不会猜测它们的值。加上 `--output report.txt` 可保存中文清单。参见[示例说明](examples/config_usage/README.md)和[实跑记录](VALIDATION.md#config-usage)。原有 `env-map` 命令仍可生成可搜索的离线 HTML 与 Markdown 清单。
 
 ## 汇总代码待办标记
 

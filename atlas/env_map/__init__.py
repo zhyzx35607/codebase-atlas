@@ -264,6 +264,8 @@ def analyze(
         else sorted(root / path for path in source_paths if Path(path).suffix == ".py")
     )
     for source_path in paths:
+        if source_path.is_symlink():
+            continue
         try:
             relative = source_path.resolve().relative_to(root)
         except ValueError:

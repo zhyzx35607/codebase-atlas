@@ -2,13 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
-    branches: [main]
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,6 +16,9 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --locked --dev
       - run: uv run pytest
+      - name: 标注失败的测试名
+        if: failure() && hashFiles('.pytest_cache/v/cache/lastfailed') != ''
+        run: jq -r 'keys[] | split("[")[0] | "::error::" + .' .pytest_cache/v/cache/lastfailed
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv build

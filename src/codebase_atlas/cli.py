@@ -142,6 +142,21 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
     def format_usage(self) -> str:
         return super().format_usage().replace("usage: ", "用法：", 1)
 
+    def error(self, message: str) -> None:
+        missing_prefix = "the following arguments are required: "
+        choice_marker = ": invalid choice: "
+        choices_marker = " (choose from "
+        if message.startswith(missing_prefix):
+            message = f"缺少必填参数：{message[len(missing_prefix) :]}"
+        elif message.startswith("argument ") and choice_marker in message:
+            argument, details = message[len("argument ") :].split(choice_marker, 1)
+            value, separator, choices = details.partition(choices_marker)
+            if separator and choices.endswith(")"):
+                message = f"参数 {argument} 的值无效：{value}。可选值：{choices[:-1]}"
+
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: 错误：{message}\n")
+
 
 def _parser() -> argparse.ArgumentParser:
     parser = _ChineseArgumentParser(

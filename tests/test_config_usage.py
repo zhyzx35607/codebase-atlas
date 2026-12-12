@@ -64,3 +64,47 @@ def test_config_usage_reads_only_python_files_from_the_given_index(
     )
 
     assert [variable["name"] for variable in report["variables"]] == ["INDEXED_SETTING"]
+
+
+def test_config_usage_distinguishes_explicit_none_and_missing_default(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "settings.py").write_text(
+        "import os as operating_system\n"
+        "from os import environ as environment\n"
+        "from os import getenv as read_setting\n"
+        "alias = operating_system.environ\n"
+        'database_url = operating_system.getenv(key="DATABASE_URL", default=None)\n'
+        'timeout = environment.get("WORKER_TIMEOUT", default=None)\n'
+        'region = alias["DEPLOYMENT_REGION"]\n'
+        'worker_count = read_setting("WORKER_COUNT")\n'
+        'tenant = environment.get(f"APP_{tenant_name}", "fallback")\n',
+        encoding="utf-8",
+    )
+
+    report = analyze(tmp_path)
+    uses = {variable["name"]: variable["uses"][0] for variable in report["variables"]}
+
+    assert uses["DATABASE_URL"]["access"] == "os.getenv"
+    assert uses["DATABASE_URL"]["has_default"] is True
+    assert uses["DATABASE_URL"]["default_value"] == "None"
+    assert uses["DATABASE_URL"]["default_status"] == "字面量"
+
+    assert uses["WORKER_TIMEOUT"]["access"] == "environ.get"
+    assert uses["WORKER_TIMEOUT"]["has_default"] is True
+    assert uses["WORKER_TIMEOUT"]["default_value"] == "None"
+    assert uses["WORKER_TIMEOUT"]["default_status"] == "字面量"
+
+    assert uses["DEPLOYMENT_REGION"]["access"] == "os.environ[]"
+    assert uses["WORKER_COUNT"]["access"] == "getenv"
+    assert uses["WORKER_COUNT"]["has_default"] is False
+    assert uses["WORKER_COUNT"]["default_value"] is None
+    assert uses["WORKER_COUNT"]["default_status"] == "未提供默认表达式"
+
+    assert len(report["dynamic"]) == 1
+    dynamic = report["dynamic"][0]
+    assert dynamic["access"] == "environ.get"
+    assert "tenant_name" in dynamic["expression"]
+    assert dynamic["has_default"] is True
+    assert dynamic["default_value"] == "'fallback'"
+    assert dynamic["default_status"] == "字面量"

@@ -40,14 +40,21 @@ def _read_lines(root: Path, source_path: str | Path) -> tuple[str, list[str]]:
 
 def _excerpt(
     root: Path, source_path: str | Path, start_line: int, end_line: int
-) -> tuple[str, str]:
+) -> tuple[str, str, str]:
     relative, lines = _read_lines(root, source_path)
     if start_line < 1 or end_line < start_line or end_line > len(lines):
         raise ValueError(
             f"行范围无效：{relative}:{start_line}-{end_line}；文件共 {len(lines)} 行"
         )
     text = "".join(lines[start_line - 1 : end_line])
-    return text, hashlib.sha256(text.encode("utf-8")).hexdigest()
+    context = "".join(lines[max(0, start_line - 3) : start_line - 1])
+    context += "\0"
+    context += "".join(lines[end_line : min(len(lines), end_line + 2)])
+    return (
+        text,
+        hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        hashlib.sha256(context.encode("utf-8")).hexdigest(),
+    )
 
 
 def _slug(name: str) -> str:
@@ -125,7 +132,9 @@ def _append_step(
     if not explanation.strip():
         raise ValueError("请填写这一步的简体中文说明")
     relative = _safe_source_path(root, source_path)[1]
-    excerpt, fingerprint = _excerpt(root, relative, start_line, end_line)
+    excerpt, fingerprint, context_fingerprint = _excerpt(
+        root, relative, start_line, end_line
+    )
     tour = load_tour(tour_path)
     step = {
         "id": _next_step_id(tour),
@@ -141,6 +150,8 @@ def _append_step(
             "sha256": fingerprint,
         },
     }
+    if source_type == "range":
+        step["source"]["context_sha256"] = context_fingerprint
     if not excerpt:
         raise ValueError("源码摘录不能为空")
     tour["steps"].append(step)

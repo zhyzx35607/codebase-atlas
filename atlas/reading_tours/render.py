@@ -51,6 +51,13 @@ def _current_excerpt(
     digest = hashlib.sha256(excerpt.encode("utf-8")).hexdigest()
     if digest != source.get("sha256"):
         return None, "源码位置可能已变更，请维护该步骤。当前代码未显示，以免误导。"
+    if source.get("type") == "range" and source.get("context_sha256"):
+        context = "".join(lines[max(0, start - 3) : start - 1])
+        context += "\0"
+        context += "".join(lines[end : min(len(lines), end + 2)])
+        context_digest = hashlib.sha256(context.encode("utf-8")).hexdigest()
+        if context_digest != source["context_sha256"]:
+            return None, "源码周边上下文已变化；源码位置可能已变更，请维护该步骤。"
     return excerpt, None
 
 

@@ -7,6 +7,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 ## 功能亮点
 
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
+- 使用 `tour` 将类、函数和文件行范围编排成带讲解的源码阅读路线，并导出可离线打开的 HTML。
 - 使用 `api-route-map` 生成可离线搜索的 FastAPI 和 Flask 路由地图，查看 HTTP 方法、处理函数及可点击的源码行号。
 - 使用 `search` 按名称片段或字符顺序模糊查找函数、类、方法和文件；终端及浏览器结果都会显示类型、路径和行号。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
@@ -22,19 +23,25 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 
 ## 安装与快速开始
 
-需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库中安装依赖，为 Python 项目建立索引并启动本地浏览器；也可直接为 Python 或 Rust 仓库生成模块依赖图：
+需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在仓库根目录执行 `uv sync --dev`，即可安装项目及开发依赖，并通过 `uv run atlas` 使用命令行工具。下面使用仓库自带的 Python 示例建立索引并启动本地浏览器：
 
 ```sh
 export TMPDIR="$PWD/.tmp"
+mkdir -p "$TMPDIR"
 export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
 uv sync --dev
-uv run atlas scan ./project --out .atlas
+uv run atlas scan examples/reading_tours/project --out .atlas
 uv run atlas serve .atlas
-uv run atlas graph --root ./project
+```
+
+打开 `serve` 打印的本地地址，搜索函数或路由并选择结果即可查看源码。按 `Ctrl+C` 停止服务后，还可为 Python 或 Rust 仓库生成模块依赖图：
+
+```sh
+uv run atlas graph --root examples/dependency_map/project
 uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependency-map.html
 ```
 
-打开 `serve` 打印的本地地址，搜索函数或路由并选择结果即可查看源码。`graph` 会在项目的 `.atlas/` 目录生成 JSON 数据和可离线打开的 HTML 图谱。依赖和影响分析会显示直接导入者与已解析的调用者；无法静态确认的引用会单独标注。
+`graph` 会在项目的 `.atlas/` 目录生成 JSON 数据和可离线打开的 HTML 图谱。依赖和影响分析会显示直接导入者与已解析的调用者；无法静态确认的引用会单独标注。若只想离线体验，可直接运行[源码阅读路线的一键体验](#编排源码阅读路线)，无需启动服务。
 
 如果只想快速确认变更影响功能已经可用，可直接运行仓库附带的真实 Git 示例（脚本会在临时目录创建提交，不使用 Mock）：
 
@@ -61,17 +68,26 @@ uv run atlas search idxprj --kind function --atlas .atlas --limit 10
 
 ## 编排源码阅读路线
 
-`atlas tour` 可把关键类、函数或文件行范围排成有讲解的项目入门路线。步骤和说明保存在项目内的 JSON 文件中，适合版本管理；导出的 HTML 自包含，可离线打开，按顺序查看导航、源码摘录、路径和行号。若导出时发现源码位置已失效，报告会明确标出需要维护的步骤，而不会静默换成附近的代码。
+`atlas tour` 可把关键类、函数或文件行范围排成有讲解的项目入门路线。步骤和说明默认保存在项目内的 JSON 文件中，适合版本管理；导出的 HTML 自包含，可离线打开，按顺序查看导航、源码摘录、路径和行号。若导出时发现文件缺失、符号位置变化或源码校验失败，报告会明确标出需要维护的步骤，而不会静默换成附近的代码。
 
-用仓库中的小型图书馆项目创建一条最简路线；在仓库根目录运行：
+**一键体验：** 在仓库根目录一次执行下面的完整命令块，先安装依赖，再用小型图书馆项目创建三步路线：先读 `Library` 类，再读 `load_library` 函数，最后读程序入口的第 21 至 25 行。路线 JSON 和 HTML 都写入临时目录，不会改动示例项目：
 
 ```sh
-uv run atlas tour create examples/reading_tours/project quickstart
-uv run atlas tour add examples/reading_tours/project quickstart --symbol Library --explanation '先了解图书馆的核心类。'
-uv run atlas tour export examples/reading_tours/project quickstart
+uv sync --dev
+project=examples/reading_tours/project
+output_dir="$(mktemp -d)"
+tour="$output_dir/quickstart.json"
+html="$output_dir/quickstart.html"
+uv run atlas tour create "$project" quickstart --out "$tour"
+uv run atlas tour add "$project" "$tour" --symbol Library --explanation '先看核心类：它保存书名，并提供检索入口。'
+uv run atlas tour add "$project" "$tour" --symbol load_library --explanation '再看数据入口：它读取书名并构造 Library。'
+uv run atlas tour add "$project" "$tour" --file reading_app.py --start 21 --end 25 --explanation '最后看程序入口，跟踪前两步如何串起来。'
+uv run atlas tour list "$project" "$tour"
+uv run atlas tour export "$project" "$tour" --out "$html"
+printf '离线阅读页：%s\n' "$html"
 ```
 
-HTML 默认写入 `examples/reading_tours/project/reading_tours/quickstart.html`。可以用 `atlas tour move` 调整步骤顺序，用 `atlas tour edit` 修改说明，用 `atlas tour remove` 删除步骤；包含多步路线的示例和更多操作见[源码阅读路线示例](examples/reading_tours/README.md)。
+用浏览器打开命令打印的 HTML 文件，即可离线跟读。若希望将路线纳入项目版本管理，省略 `create --out` 并使用路线名称即可把 JSON 保存到项目的 `reading_tours/` 目录；HTML 默认与路线 JSON 同名。可以用 `atlas tour move` 调整步骤顺序，用 `atlas tour edit` 修改说明，用 `atlas tour remove` 删除步骤。`edit` 不会刷新源码定位；失效步骤需核对当前源码后删除、重新添加并恢复顺序，再重新导出。具体命令见[源码阅读路线示例](examples/reading_tours/README.md)。
 
 ## 查找 Python 函数的调用者
 

@@ -73,6 +73,133 @@ def test_tour_add_cli_disambiguates_symbols_with_path_filter(tmp_path: Path) -> 
     assert tour["steps"][0]["source"]["path"] == "beta.py"
 
 
+def test_tour_cli_creates_maintains_and_exports_offline_reading_route(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "orders_project"
+    project.mkdir()
+    source = """\
+def parse_order(raw):
+    return {"id": raw, "accepted": True}
+
+class OrderService:
+    def submit(self, raw):
+        return parse_order(raw)
+
+def format_receipt(order):
+    return f"Order {order['id']}"
+
+def tour_checkpoint():
+    return "TOUR_RANGE_ORIGINAL_SENTINEL"
+"""
+    source_path = project / "orders.py"
+    source_path.write_text(source, encoding="utf-8")
+    range_start = source.splitlines().index("def tour_checkpoint():") + 1
+    range_end = range_start + 1
+
+    _atlas("scan", str(project), "--out", str(project / ".atlas"))
+    _atlas("tour", "create", str(project), "getting-started")
+    _atlas(
+        "tour",
+        "add",
+        str(project),
+        "getting-started",
+        "--symbol",
+        "parse_order",
+        "--explanation",
+        "从这个函数看懂订单入口。",
+    )
+    _atlas(
+        "tour",
+        "add",
+        str(project),
+        "getting-started",
+        "--symbol",
+        "OrderService",
+        "--explanation",
+        "接着看负责提交订单的核心类。",
+    )
+    for explanation in ("最后查看源码中的行范围。", "这个临时步骤将被移除。"):
+        _atlas(
+            "tour",
+            "add",
+            str(project),
+            "getting-started",
+            "--file",
+            "orders.py",
+            "--start",
+            str(range_start),
+            "--end",
+            str(range_end),
+            "--explanation",
+            explanation,
+        )
+
+    _atlas("tour", "move", str(project), "getting-started", "2", "--to", "1")
+    _atlas(
+        "tour",
+        "edit",
+        str(project),
+        "getting-started",
+        "2",
+        "--explanation",
+        "更新后的订单入口讲解。",
+    )
+    _atlas("tour", "remove", str(project), "getting-started", "4")
+    listed = _atlas("tour", "list", str(project), "getting-started")
+
+    tour_path = project / "reading_tours" / "getting-started.json"
+    tour = json.loads(tour_path.read_text(encoding="utf-8"))
+    steps = tour["steps"]
+    range_source = steps[2]["source"]
+    assert len(steps) == 3
+    assert [step["title"] for step in steps[:2]] == ["OrderService", "parse_order"]
+    assert steps[1]["explanation"] == "更新后的订单入口讲解。"
+    assert steps[2]["explanation"] == "最后查看源码中的行范围。"
+    assert range_source["type"] == "range"
+    assert range_source["path"] == "orders.py"
+    assert range_source["start_line"] == range_start
+    assert range_source["end_line"] == range_end
+    assert len(range_source["sha256"]) == 64
+    assert "临时步骤将被移除" not in tour_path.read_text(encoding="utf-8")
+    assert "OrderService" in listed.stdout and "parse_order" in listed.stdout
+
+    exported = tmp_path / "getting-started.html"
+    _atlas(
+        "tour",
+        "export",
+        str(project),
+        "getting-started",
+        "--out",
+        str(exported),
+    )
+    html = exported.read_text(encoding="utf-8")
+    assert "OrderService" in html and "parse_order" in html
+    assert "TOUR_RANGE_ORIGINAL_SENTINEL" in html
+    assert "更新后的订单入口讲解。" in html
+    assert "最后查看源码中的行范围。" in html
+    assert f"orders.py:{range_start}-{range_end}" in html
+    assert '<script src="http' not in html and 'href="https://' not in html
+
+    source_path.write_text(
+        source.replace("TOUR_RANGE_ORIGINAL_SENTINEL", "TOUR_RANGE_CHANGED_SENTINEL"),
+        encoding="utf-8",
+    )
+    _atlas(
+        "tour",
+        "export",
+        str(project),
+        "getting-started",
+        "--out",
+        str(exported),
+    )
+    stale_html = exported.read_text(encoding="utf-8")
+    assert "源码位置可能已变更，请维护该步骤" in stale_html
+    assert "TOUR_RANGE_ORIGINAL_SENTINEL" not in stale_html
+    assert "TOUR_RANGE_CHANGED_SENTINEL" not in stale_html
+    assert "parse_order" in stale_html
+
+
 def test_tour_export_hides_symbol_after_its_indexed_range_changes(
     tmp_path: Path,
 ) -> None:

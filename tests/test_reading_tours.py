@@ -1,11 +1,20 @@
 from __future__ import annotations
 
-import os
+import json
 import subprocess
-import sys
 from pathlib import Path
 
-from atlas.reading_tours import add_range_step, create_tour, export_html
+from atlas.reading_tours import (
+    add_range_step,
+    add_symbol_step,
+    create_tour,
+    export_html,
+    list_tours,
+    load_tour,
+    move_step,
+    remove_step,
+    update_step,
+)
 
 
 def test_offline_reading_route_embeds_file_commit_history_and_diffs(
@@ -45,10 +54,10 @@ def test_offline_reading_route_embeds_file_commit_history_and_diffs(
     assert "return &quot;v1&quot;" in page and "return &quot;v2&quot;" in page
 
 
-def test_tour_cli_creates_maintains_and_exports_offline_reading_route(
+def test_reading_tour_api_tracks_symbols_ranges_and_stale_locations(
     tmp_path: Path,
 ) -> None:
-    project = tmp_path / "sample_project"
+    project = tmp_path / "api_project"
     project.mkdir()
     source = """\
 def parse_order(raw):
@@ -74,123 +83,97 @@ def tour_checkpoint():
     )
     range_end = range_start + 1
 
-    environment = os.environ.copy()
-    source_root = str(Path(__file__).resolve().parents[1] / "src")
-    environment["PYTHONPATH"] = os.pathsep.join(
-        part for part in (source_root, environment.get("PYTHONPATH", "")) if part
+    tour_path = create_tour(project, "订单流程")
+    function_step = add_symbol_step(
+        project, tour_path, "parse_order", "从函数了解订单入口。"
+    )
+    class_step = add_symbol_step(
+        project, tour_path, "OrderService", "查看负责订单提交的类。"
+    )
+    removed_step = add_range_step(
+        project, tour_path, "orders.py", range_start, range_end, "待移除步骤。"
+    )
+    range_step = add_range_step(
+        project, tour_path, "orders.py", range_start, range_end, "检查关键行范围。"
     )
 
-    def atlas(*args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [sys.executable, "-m", "codebase_atlas", *args],
-            check=True,
-            capture_output=True,
-            text=True,
-            env=environment,
-        )
+    move_step(tour_path, class_step["id"], 1)
+    update_step(tour_path, function_step["id"], explanation="更新后的入口讲解。")
+    remove_step(tour_path, removed_step["id"])
 
-    atlas("scan", str(project), "--out", str(project / ".atlas"))
-    atlas("tour", "create", str(project), "getting-started")
-    atlas(
-        "tour",
-        "add",
-        str(project),
-        "getting-started",
-        "--symbol",
-        "parse_order",
-        "--explanation",
-        "从这个函数看懂订单入口。",
-    )
-    atlas(
-        "tour",
-        "add",
-        str(project),
-        "getting-started",
-        "--symbol",
-        "OrderService",
-        "--explanation",
-        "接着看负责提交订单的核心类。",
-    )
-    atlas(
-        "tour",
-        "add",
-        str(project),
-        "getting-started",
-        "--file",
-        "orders.py",
-        "--start",
-        str(range_start),
-        "--end",
-        str(range_end),
-        "--explanation",
-        "最后查看源码中的行范围。",
-    )
-    atlas(
-        "tour",
-        "add",
-        str(project),
-        "getting-started",
-        "--file",
-        "orders.py",
-        "--start",
-        str(range_start),
-        "--end",
-        str(range_end),
-        "--explanation",
-        "这个临时步骤将被移除。",
-    )
+    tour = load_tour(tour_path)
+    assert [step["id"] for step in tour["steps"]] == [
+        class_step["id"],
+        function_step["id"],
+        range_step["id"],
+    ]
+    assert tour["steps"][1]["explanation"] == "更新后的入口讲解。"
+    assert [item["step_count"] for item in list_tours(project)] == [3]
+    assert function_step["source"]["type"] == "symbol"
+    assert class_step["source"]["type"] == "symbol"
+    assert range_step["source"]["type"] == "range"
+    assert range_step["source"]["path"] == "orders.py"
+    assert range_step["source"]["start_line"] == range_start
+    assert range_step["source"]["end_line"] == range_end
 
-    atlas("tour", "move", str(project), "getting-started", "2", "--to", "1")
-    atlas(
-        "tour",
-        "edit",
-        str(project),
-        "getting-started",
-        "2",
-        "--explanation",
-        "更新后的订单入口讲解。",
-    )
-    atlas("tour", "remove", str(project), "getting-started", "4")
-    listed = atlas("tour", "list", str(project), "getting-started")
+    output = export_html(project, tour_path, tmp_path / "orders.html")
+    page = output.read_text(encoding="utf-8")
+    assert "OrderService" in page and "parse_order" in page
+    assert "更新后的入口讲解。" in page
+    assert "检查关键行范围。" in page
+    assert "TOUR_RANGE_ORIGINAL_SENTINEL" in page
+    assert f"orders.py:{range_start}-{range_end}" in page
+    assert '<script src="http' not in page and 'href="https://' not in page
 
-    tour_path = project / "reading_tours" / "getting-started.json"
-    saved_tour = tour_path.read_text(encoding="utf-8")
-    assert saved_tour.index("OrderService") < saved_tour.index("parse_order")
-    assert "更新后的订单入口讲解。" in saved_tour
-    assert "临时步骤将被移除" not in saved_tour
-    assert "OrderService" in listed.stdout and "parse_order" in listed.stdout
-
-    exported = tmp_path / "getting-started.html"
-    atlas(
-        "tour",
-        "export",
-        str(project),
-        "getting-started",
-        "--out",
-        str(exported),
+    source_path.write_text(
+        source.replace("TOUR_RANGE_ORIGINAL_SENTINEL", "TOUR_RANGE_CHANGED_SENTINEL"),
+        encoding="utf-8",
     )
-    html = exported.read_text(encoding="utf-8")
-    assert "OrderService" in html and "parse_order" in html
-    assert "更新后的订单入口讲解。" in html
-    assert "最后查看源码中的行范围。" in html
-    assert f"orders.py:{range_start}" in html
-    assert "TOUR_RANGE_ORIGINAL_SENTINEL" in html
-    assert '<script src="http' not in html and 'href="https://' not in html
-
-    changed_source = source.replace(
-        "TOUR_RANGE_ORIGINAL_SENTINEL", "TOUR_RANGE_CHANGED_SENTINEL"
-    )
-    source_path.write_text(changed_source, encoding="utf-8")
-    atlas(
-        "tour",
-        "export",
-        str(project),
-        "getting-started",
-        "--out",
-        str(exported),
-    )
-    stale_html = exported.read_text(encoding="utf-8")
+    stale_page = export_html(project, tour_path, tmp_path / "orders-stale.html")
+    stale_html = stale_page.read_text(encoding="utf-8")
     assert "源码位置可能已变更，请维护该步骤" in stale_html
     assert "TOUR_RANGE_ORIGINAL_SENTINEL" not in stale_html
     assert "TOUR_RANGE_CHANGED_SENTINEL" not in stale_html
     assert "parse_order" in stale_html
+
+
+def test_range_context_rejects_duplicate_line_insertion_and_supports_legacy_tours(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "context_project"
+    project.mkdir()
+    source_path = project / "worker.py"
+    excerpt = 'checkpoint = "TOUR_CONTEXT_SENTINEL"\n'
+    source = "before = True\n" + excerpt * 2 + "after = True\n"
+    source_path.write_text(source, encoding="utf-8")
+    tour_path = create_tour(project, "范围上下文")
+    add_range_step(project, tour_path, "worker.py", 2, 2, "核对重复代码的位置。")
+    tour = load_tour(tour_path)
+    assert len(tour["steps"][0]["source"]["context_sha256"]) == 64
+
+    output = tmp_path / "context.html"
+    page = export_html(project, tour_path, output).read_text(encoding="utf-8")
+    assert "TOUR_CONTEXT_SENTINEL" in page
+
+    changed_source = source.replace(excerpt, excerpt * 2, 1)
+    assert changed_source.splitlines()[1] == source.splitlines()[1]
+    source_path.write_text(changed_source, encoding="utf-8")
+    page = export_html(project, tour_path, output).read_text(encoding="utf-8")
+    assert "源码周边上下文已变化" in page
+    assert "需要维护此步骤" in page
+    assert "TOUR_CONTEXT_SENTINEL" not in page
+
+    del tour["steps"][0]["source"]["context_sha256"]
+    tour_path.write_text(json.dumps(tour, ensure_ascii=False), encoding="utf-8")
+    page = export_html(project, tour_path, output).read_text(encoding="utf-8")
+    assert "TOUR_CONTEXT_SENTINEL" in page
+    assert "需要维护此步骤" not in page
+
+    source_path.write_text(
+        changed_source.replace("TOUR_CONTEXT_SENTINEL", "TOUR_CONTEXT_CHANGED", 1),
+        encoding="utf-8",
+    )
+    page = export_html(project, tour_path, output).read_text(encoding="utf-8")
+    assert "源码位置可能已变更，请维护该步骤" in page
+    assert "TOUR_CONTEXT_SENTINEL" not in page
+    assert "TOUR_CONTEXT_CHANGED" not in page

@@ -111,20 +111,26 @@ python examples/symbol_calls/smoke.py
 
 ## 审阅无调用者函数候选
 
-`dead-code-candidates` 会利用 Python 代码索引和静态调用关系，列出当前未发现可解析的项目内直接调用者的函数，并在报告中提供文件路径、行号和符号名称。HTML 清单可浏览并跳转到源码，CSV 文件可用于筛选和维护者规划清理工作。`__all__` 中声明的导出函数、导出类及其方法和已识别的路由处理函数会附带审阅标记；扫描范围目前限于 Python 函数。
+`atlas dead-code-candidates` 每次扫描指定项目当前的 Python 源码快照，列出未发现可静态解析的项目内直接调用者的函数和方法。HTML 清单显示符号名称，点击文件路径和行号可查看定义。CSV 清单便于筛选，包含符号名、相对路径、定义行号、扫描状态、审阅标记和限定名。
+
+默认的两份报告位于项目目录下的 `.atlas/dead-code-candidates.html` 和 `.atlas/dead-code-candidates.csv`。可分别用 `--html` 和 `--csv` 指定输出位置。
 
 ```sh
 uv run atlas dead-code-candidates examples/dead_code_candidates/project --html /tmp/dead-code-candidates.html --csv /tmp/dead-code-candidates.csv
 ```
 
-省略 `--html` 或 `--csv` 时，对应文件会写入项目目录下的 `.atlas/dead-code-candidates.html` 或 `.atlas/dead-code-candidates.csv`。CSV 包含符号名、相对路径、定义行号、扫描状态、审阅标记和限定名。
+示例会列出遗留函数 `legacy_cache_key`，以及两个公开入口 `plugin_hook` 和 `PluginExtension.handle_event`。后两项带有 `__all__ 公开导出` 标记，因为示例通过 `__all__` 导出了函数 `plugin_hook` 和类 `PluginExtension`。已识别的路由处理函数也会带有审阅标记。决定是否删除候选前，请检查动态调用、反射、插件注册、框架入口及项目外调用方，这些用法可能无法通过项目内的静态调用关系发现。
 
-“未发现调用者”只是静态扫描结果，不代表函数确定可以删除。动态调用、反射、插件机制、外部消费者和公开入口可能不会形成可解析的项目内调用边；请逐条查看源码并确认函数用途后再决定是否清理。
-
-仓库附带的原创示例覆盖有调用者的普通函数、历史遗留候选和 `__all__` 公开扩展入口。安装开发版本后运行冒烟脚本，会调用真实 CLI 并核对候选、源码行号、HTML 跳转及 CSV 导出：
+安装开发版本后，可运行示例的冒烟测试，核对真实 CLI 的候选结果、源码行号及 HTML/CSV 导出。
 
 ```sh
 UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run python examples/dead_code_candidates/smoke.py
+```
+
+若当前开发环境已安装 Playwright 和 Chromium，可加上 `--browser`，在浏览器中检查 HTML 报告的源码跳转。
+
+```sh
+UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run python examples/dead_code_candidates/smoke.py --browser
 ```
 
 ## 浏览架构图

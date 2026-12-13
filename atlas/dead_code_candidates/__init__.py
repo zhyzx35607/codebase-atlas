@@ -35,6 +35,18 @@ def analyze(project: str | Path) -> dict[str, Any]:
         and reference.get("resolved")
         and reference.get("to")
     }
+    called_class_scopes = {
+        (all_symbols[symbol_id]["module"], all_symbols[symbol_id]["qualname"])
+        for symbol_id in called
+        if symbol_id in all_symbols and all_symbols[symbol_id].get("kind") == "class"
+    }
+    called.update(
+        symbol_id
+        for symbol_id, symbol in symbols.items()
+        if symbol["name"] in {"__init__", "__new__"}
+        and (symbol["module"], symbol["qualname"].rpartition(".")[0])
+        in called_class_scopes
+    )
 
     exported: set[str] = set()
     exported_classes: set[tuple[str, str]] = set()
@@ -57,6 +69,8 @@ def analyze(project: str | Path) -> dict[str, Any]:
                 if symbol.get("kind") == "function" and symbol.get("qualname") == name:
                     exported.add(symbol["id"])
             for imported in module.get("imports", []):
+                if imported.get("scope") is not None:
+                    continue
                 local_name = imported.get("alias") or imported.get("name")
                 imported_symbol = all_symbols.get(imported.get("symbol"))
                 if local_name == name and imported_symbol:
@@ -70,14 +84,7 @@ def analyze(project: str | Path) -> dict[str, Any]:
     for symbol in symbols.values():
         parent_qualname = symbol["qualname"].rpartition(".")[0]
         parent_class = (symbol["module"], parent_qualname)
-        if parent_class in class_scopes and any(
-            symbol["module"] == class_module
-            and (
-                parent_qualname == class_qualname
-                or parent_qualname.startswith(f"{class_qualname}.")
-            )
-            for class_module, class_qualname in exported_classes
-        ):
+        if parent_class in exported_classes:
             exported.add(symbol["id"])
 
     routed: dict[str, list[dict[str, Any]]] = {}

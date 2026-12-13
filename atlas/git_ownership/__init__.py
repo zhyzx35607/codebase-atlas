@@ -175,7 +175,10 @@ def render_text(report: dict[str, Any]) -> str:
 
 def render_html(report: dict[str, Any]) -> str:
     """渲染带目录筛选和本地源码链接的独立 HTML 报告。"""
-    esc = lambda value: html.escape(str(value), quote=True)
+
+    def esc(value: object) -> str:
+        return html.escape(str(value), quote=True)
+
     module_options = ['<option value="">全部目录</option>']
     sections = []
     project = Path(report["project"])

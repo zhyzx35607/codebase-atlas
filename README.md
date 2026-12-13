@@ -63,18 +63,15 @@ uv run atlas search idxprj --kind function --atlas .atlas --limit 10
 
 `atlas tour` 可把关键类、函数或文件行范围排成有讲解的项目入门路线。步骤和说明保存在项目内的 JSON 文件中，适合版本管理；导出的 HTML 自包含，可离线打开，按顺序查看导航、源码摘录、路径和行号。若导出时发现源码位置已失效，报告会明确标出需要维护的步骤，而不会静默换成附近的代码。
 
-仓库中的小型图书馆示例依次介绍核心类、读取函数和程序入口；在仓库根目录运行：
+用仓库中的小型图书馆项目创建一条最简路线；在仓库根目录运行：
 
 ```sh
-uv run atlas tour create examples/reading_tours/project project-entry
-uv run atlas tour add examples/reading_tours/project project-entry --symbol Library --explanation '先看核心类：它保存书名，并负责按关键词筛选。'
-uv run atlas tour add examples/reading_tours/project project-entry --symbol load_library --explanation '再看数据入口：它读取文本文件并构造 Library。'
-uv run atlas tour add examples/reading_tours/project project-entry --file reading_app.py --start 21 --end 25 --explanation '最后从程序入口跟踪调用顺序，观察前两步如何串起来。'
-uv run atlas tour list examples/reading_tours/project project-entry
-uv run atlas tour export examples/reading_tours/project project-entry
+uv run atlas tour create examples/reading_tours/project quickstart
+uv run atlas tour add examples/reading_tours/project quickstart --symbol Library --explanation '先了解图书馆的核心类。'
+uv run atlas tour export examples/reading_tours/project quickstart
 ```
 
-HTML 默认写入 `examples/reading_tours/project/reading_tours/project-entry.html`。可以用 `atlas tour move` 调整步骤顺序，用 `atlas tour edit` 修改说明，用 `atlas tour remove` 删除步骤；路线示例和更多操作见[源码阅读路线示例](examples/reading_tours/README.md)。
+HTML 默认写入 `examples/reading_tours/project/reading_tours/quickstart.html`。可以用 `atlas tour move` 调整步骤顺序，用 `atlas tour edit` 修改说明，用 `atlas tour remove` 删除步骤；包含多步路线的示例和更多操作见[源码阅读路线示例](examples/reading_tours/README.md)。
 
 ## 查找 Python 函数的调用者
 

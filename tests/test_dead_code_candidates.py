@@ -4,6 +4,8 @@ import csv
 import io
 from pathlib import Path
 
+import pytest
+
 from atlas.dead_code_candidates import analyze
 from codebase_atlas.cli import main
 
@@ -82,3 +84,23 @@ def test_cli_exports_unreferenced_and_public_entrypoint_candidates(
     assert method_row["path"] == public_method["path"]
     assert int(method_row["line"]) == public_method["line"]
     assert "__all__ 公开导出" in method_row["review_flags"]
+
+
+def test_cli_refuses_to_overwrite_python_source(tmp_path: Path) -> None:
+    source_path = PROJECT / "sample_service" / "orphan.py"
+    original_source = source_path.read_text(encoding="utf-8")
+
+    with pytest.raises(SystemExit) as result:
+        main(
+            [
+                "dead-code-candidates",
+                str(PROJECT),
+                "--html",
+                str(tmp_path / "review.html"),
+                "--csv",
+                str(source_path),
+            ]
+        )
+
+    assert result.value.code == 2
+    assert source_path.read_text(encoding="utf-8") == original_source

@@ -1221,6 +1221,16 @@ def main(argv: list[str] | None = None) -> int:
                 and os.path.samefile(html_output, csv_output)
             ):
                 raise ValueError("HTML 和 CSV 输出路径不能指向同一文件。")
+            source_output = next(
+                (
+                    output
+                    for output in (html_output, csv_output)
+                    if output.suffix == ".py" and output.is_file()
+                ),
+                None,
+            )
+            if source_output is not None:
+                raise ValueError(f"报告输出路径不能覆盖 Python 源文件：{source_output}")
 
             report = analyze_dead_code_candidates(project)
             html_output.parent.mkdir(parents=True, exist_ok=True)

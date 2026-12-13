@@ -66,10 +66,9 @@ def main() -> None:
         assert "legacy_cache_key" in by_symbol, "应列出已知无调用者函数"
         assert "plugin_hook" in by_symbol, "公开入口也应列出供审阅"
         assert "handle_event" in by_symbol, "公开类方法也应列出供审阅"
-        assert "__all__ 公开导出" in by_symbol["plugin_hook"]["review_flags"]
-        assert "__all__ 公开导出" in by_symbol["handle_event"]["review_flags"]
-        assert by_symbol["plugin_hook"]["status"] == "未发现调用者"
-        assert by_symbol["handle_event"]["status"] == "未发现调用者"
+        for public_name in ("plugin_hook", "handle_event"):
+            assert "__all__ 公开导出" in by_symbol[public_name]["review_flags"]
+            assert by_symbol[public_name]["status"] == "未发现调用者"
 
         for name, path, fragment in (
             ("legacy_cache_key", "sample_service/orphan.py", "def legacy_cache_key("),
@@ -80,6 +79,9 @@ def main() -> None:
             line = source_line(path, fragment)
             assert row["path"] == path
             assert int(row["line"]) == line
+            assert row["status"] == "未发现调用者"
+            if name in ("plugin_hook", "handle_event"):
+                assert "__all__ 公开导出" in row["review_flags"]
 
         document = html_path.read_text(encoding="utf-8")
         assert 'href="candidates.csv"' in document, "HTML 报告应链接 CSV 导出"
@@ -103,6 +105,7 @@ def main() -> None:
         ):
             line = source_line(path, fragment)
             anchor = f"source-{list(by_symbol).index(name)}"
+            source_uri = (PROJECT / path).resolve().as_uri() + f"#L{line}"
             source_text = (
                 (PROJECT / path).read_text(encoding="utf-8").splitlines()[line - 1]
             )
@@ -118,7 +121,9 @@ def main() -> None:
             assert re.search(highlighted_line, document), (
                 f"HTML 报告未突出显示对应定义行：{path}:{line}"
             )
-            assert "打开原始文件" in document, "源码上下文应提供原文件链接"
+            assert f'href="{html.escape(source_uri, quote=True)}"' in document, (
+                f"HTML 报告缺少原始源码 URI 和行号：{source_uri}"
+            )
         assert "legacy_cache_key" in document
         assert "plugin_hook" in document
         assert "handle_event" in document

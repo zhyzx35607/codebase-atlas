@@ -166,6 +166,8 @@ def render_html(report: dict[str, Any], csv_path: Path | None = None) -> str:
     csv_link = ""
     if csv_path is not None:
         csv_name = quote(csv_path.as_posix(), safe="/..")
+        if csv_name.startswith("//"):
+            csv_name = f"%2F{csv_name[1:]}"
         csv_link = (
             f'<a class="export" href="{html.escape(csv_name, quote=True)}">下载 CSV</a>'
         )

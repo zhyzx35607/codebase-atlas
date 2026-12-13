@@ -1205,7 +1205,6 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "dead-code-candidates":
             project = args.project.expanduser().resolve()
-            report = analyze_dead_code_candidates(project)
             html_output = (
                 args.html.expanduser().resolve()
                 if args.html is not None
@@ -1216,6 +1215,14 @@ def main(argv: list[str] | None = None) -> int:
                 if args.csv is not None
                 else project / ".atlas" / "dead-code-candidates.csv"
             )
+            if html_output == csv_output or (
+                html_output.exists()
+                and csv_output.exists()
+                and os.path.samefile(html_output, csv_output)
+            ):
+                raise ValueError("HTML 和 CSV 输出路径不能指向同一文件。")
+
+            report = analyze_dead_code_candidates(project)
             html_output.parent.mkdir(parents=True, exist_ok=True)
             csv_output.parent.mkdir(parents=True, exist_ok=True)
             csv_output.write_text(

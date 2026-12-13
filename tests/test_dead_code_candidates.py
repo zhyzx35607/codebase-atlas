@@ -46,7 +46,19 @@ def test_cli_exports_unreferenced_and_public_entrypoint_candidates(
         for item in report["candidates"]
         if item["qualname"] == "PluginExtension.handle_event"
     )
+    orphan_source_line = next(
+        number
+        for number, line in enumerate(
+            (PROJECT / "sample_service" / "orphan.py")
+            .read_text(encoding="utf-8")
+            .splitlines(),
+            1,
+        )
+        if line.startswith("def legacy_cache_key(")
+    )
     assert orphan["status"] == "未发现调用者"
+    assert orphan["path"] == "sample_service/orphan.py"
+    assert orphan["line"] == orphan_source_line
     assert orphan["review_flags"] == []
     assert public["status"] == "未发现调用者"
     assert "__all__ 公开导出" in public["review_flags"]
@@ -66,3 +78,7 @@ def test_cli_exports_unreferenced_and_public_entrypoint_candidates(
     assert int(csv_by_symbol["legacy_cache_key"]["line"]) == orphan["line"]
     assert csv_by_symbol["legacy_cache_key"]["status"] == "未发现调用者"
     assert "__all__ 公开导出" in csv_by_symbol["plugin_hook"]["review_flags"]
+    method_row = csv_by_symbol["handle_event"]
+    assert method_row["path"] == public_method["path"]
+    assert int(method_row["line"]) == public_method["line"]
+    assert "__all__ 公开导出" in method_row["review_flags"]

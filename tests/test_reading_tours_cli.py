@@ -180,6 +180,12 @@ def tour_checkpoint():
     assert "最后查看源码中的行范围。" in html
     assert f"orders.py:{range_start}-{range_end}" in html
     assert '<script src="http' not in html and 'href="https://' not in html
+    main_html = html.split("<main>", 1)[1].split("</main>", 1)[0]
+    assert main_html.index("<h2>OrderService</h2>") < main_html.index(
+        "<h2>parse_order</h2>"
+    )
+    assert "这个临时步骤将被移除。" not in main_html
+    assert "<link " not in html.lower() and "@import" not in html.lower()
 
     source_path.write_text(
         source.replace("TOUR_RANGE_ORIGINAL_SENTINEL", "TOUR_RANGE_CHANGED_SENTINEL"),
@@ -198,6 +204,11 @@ def tour_checkpoint():
     assert "TOUR_RANGE_ORIGINAL_SENTINEL" not in stale_html
     assert "TOUR_RANGE_CHANGED_SENTINEL" not in stale_html
     assert "parse_order" in stale_html
+    stale_main_html = stale_html.split("<main>", 1)[1].split("</main>", 1)[0]
+    assert stale_main_html.index("<h2>OrderService</h2>") < stale_main_html.index(
+        "<h2>parse_order</h2>"
+    )
+    assert "这个临时步骤将被移除。" not in stale_main_html
 
 
 def test_tour_export_hides_symbol_after_its_indexed_range_changes(

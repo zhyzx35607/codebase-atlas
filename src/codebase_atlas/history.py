@@ -287,15 +287,48 @@ class GitHistory:
     ) -> dict[str, Any]:
         """Return one file's patch, including both paths when it was renamed."""
         try:
+            return self.file_patch_by_repo_path(
+                revision,
+                self._path(path),
+                previous_repo_path=previous_repo_path,
+            )
+        except (HistoryError, ValueError) as error:
+            return {"available": False, "reason": str(error), "patch": ""}
+
+    def file_patch_by_repo_path(
+        self,
+        revision: str,
+        repo_path: str,
+        *,
+        previous_repo_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Return one file patch when its Git path is outside the scanned project."""
+        try:
             full_hash = self._run(
                 "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"
             ).strip()
-            repo_path = self._path(path)
-            pathspecs = [f":(literal){repo_path}"]
+            normalized_repo_path = repo_path.replace("\\", "/")
+            path = PurePosixPath(normalized_repo_path)
+            if (
+                not normalized_repo_path
+                or path.is_absolute()
+                or any(
+                    part in {"", ".", ".."} for part in normalized_repo_path.split("/")
+                )
+            ):
+                raise HistoryError("Use a repository-relative file path without '..'.")
+            normalized_repo_path = path.as_posix()
+            pathspecs = [f":(literal){normalized_repo_path}"]
             if previous_repo_path is not None:
-                previous_path = PurePosixPath(previous_repo_path.replace("\\", "/"))
-                if previous_path.is_absolute() or any(
-                    part in {"", ".", ".."} for part in previous_path.parts
+                normalized_previous_path = previous_repo_path.replace("\\", "/")
+                previous_path = PurePosixPath(normalized_previous_path)
+                if (
+                    not normalized_previous_path
+                    or previous_path.is_absolute()
+                    or any(
+                        part in {"", ".", ".."}
+                        for part in normalized_previous_path.split("/")
+                    )
                 ):
                     raise HistoryError("Use a repository-relative previous file path.")
                 pathspecs.append(f":(literal){previous_path.as_posix()}")

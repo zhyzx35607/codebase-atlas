@@ -6,6 +6,9 @@ import os
 import sys
 from pathlib import Path
 
+from atlas.affected import analyze as analyze_affected
+from atlas.affected import render_json as render_affected_json
+from atlas.affected import render_terminal as render_affected_terminal
 from atlas.api_diff import compare as compare_api_versions
 from atlas.api_diff import render_markdown as render_api_diff_markdown
 from atlas.api_route_map import (
@@ -110,7 +113,7 @@ from .api_catalog import (
 from .database_map_render import render_html as render_database_map_html
 from .database_map_render import render_mermaid as render_database_map_mermaid
 from .history import GitHistory
-from .indexer import index_project, scan
+from .indexer import incremental_index, index_project, scan
 from .review_risk import analyze
 from .review_risk.render import (
     render_checklist,
@@ -164,6 +167,37 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path(".atlas"),
         help="索引输出目录（默认：.atlas）",
+    )
+
+    incremental_command = commands.add_parser(
+        "incremental-index", help="根据已有索引更新新增或修改的源文件"
+    )
+    incremental_command.add_argument("project", type=Path, help="要更新的项目目录")
+    incremental_command.add_argument(
+        "--atlas",
+        type=Path,
+        default=Path(".atlas"),
+        help="已有 Atlas 目录或 index.json 文件（默认：.atlas）",
+    )
+    incremental_command.add_argument(
+        "--force", action="store_true", help="强制重新解析所有源文件"
+    )
+
+    affected_command = commands.add_parser(
+        "affected", help="查看最近一次增量索引涉及的文件和符号"
+    )
+    affected_command.add_argument("project", type=Path, help="项目目录")
+    affected_command.add_argument(
+        "--atlas",
+        type=Path,
+        default=Path(".atlas"),
+        help="已有 Atlas 目录或 index.json 文件（默认：.atlas）",
+    )
+    affected_command.add_argument(
+        "--format",
+        choices=("table", "json"),
+        default="table",
+        help="输出格式（默认：table）",
     )
 
     search_command = commands.add_parser(
@@ -929,6 +963,39 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"Indexed {len(data['modules'])} modules and {len(data['symbols'])} symbols into {args.out}"
             )
+            return 0
+        if args.command == "incremental-index":
+            data = incremental_index(args.project, args.atlas, force=args.force)
+            summary = data.get("incremental", data)
+            print(
+                "增量索引已更新："
+                f"更新 {summary.get('updated', 0)}，"
+                f"跳过 {summary.get('skipped', 0)}，"
+                f"失败 {summary.get('failed', 0)}，"
+                f"删除 {summary.get('deleted', 0)}"
+            )
+            status_labels = {
+                "added": "新增",
+                "modified": "修改",
+                "deleted": "删除",
+                "failed": "失败",
+            }
+            for item in summary.get("changed_file_details", []):
+                if isinstance(item, dict):
+                    status = status_labels.get(
+                        str(item.get("status", "modified")),
+                        str(item.get("status", "修改")),
+                    )
+                    print(f"{status} {item.get('path', '')}")
+                else:
+                    print(str(item))
+            return 0
+        if args.command == "affected":
+            report = analyze_affected(args.project, atlas=args.atlas)
+            if args.format == "json":
+                print(render_affected_json(report), end="")
+            else:
+                print(render_affected_terminal(report), end="")
             return 0
         if args.command == "search":
             atlas_path = args.atlas.expanduser().resolve()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import io
 import json
 import os
@@ -9,6 +10,7 @@ import shutil
 import subprocess
 import tokenize
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +31,54 @@ SKIP_DIRECTORIES = {
     "node_modules",
     "venv",
 }
+
+
+def _content_hash(contents: bytes) -> str:
+    """Return the stable fingerprint used to decide whether a file changed."""
+    return hashlib.sha256(contents).hexdigest()
+
+
+def _source_files(project: Path) -> list[Path]:
+    """Enumerate indexable source files with the same rules as ``index_project``."""
+    source_files: list[Path] = []
+    for directory, child_directories, filenames in os.walk(project):
+        child_directories[:] = sorted(
+            name for name in child_directories if name not in SKIP_DIRECTORIES
+        )
+        source_files.extend(
+            path
+            for filename in filenames
+            if (path := Path(directory) / filename).is_file()
+            and path.suffix in {".py", ".rs"}
+        )
+    source_files.sort()
+    return source_files
+
+
+def _module_for_source(
+    path: Path,
+    project: Path,
+    contents: bytes,
+    library_roots: set[str],
+) -> dict[str, Any]:
+    """Parse one source path using the same module naming rules as a full scan."""
+    relative = path.relative_to(project)
+    if path.suffix == ".py":
+        module = parse_module(relative, _module_name(relative, project.name), contents)
+    else:
+        crate_root = _rust_crate_root(relative, project.name)
+        module = parse_rust_module(
+            relative,
+            _rust_module_name(
+                relative,
+                project.name,
+                has_library_root=crate_root in library_roots,
+            ),
+            crate_root,
+            contents,
+        )
+    module["content_hash"] = _content_hash(contents)
+    return module
 
 
 def _module_name(relative_path: Path, root_name: str) -> str:
@@ -1841,18 +1891,7 @@ def index_project(root: str | Path) -> dict[str, Any]:
     if not project.is_dir():
         raise ValueError(f"project directory does not exist: {project}")
 
-    source_files: list[Path] = []
-    for directory, child_directories, filenames in os.walk(project):
-        child_directories[:] = sorted(
-            name for name in child_directories if name not in SKIP_DIRECTORIES
-        )
-        source_files.extend(
-            path
-            for filename in filenames
-            if (path := Path(directory) / filename).is_file()
-            and path.suffix in {".py", ".rs"}
-        )
-    source_files.sort()
+    source_files = _source_files(project)
     library_roots = set()
     for path in source_files:
         relative = path.relative_to(project)
@@ -1864,26 +1903,8 @@ def index_project(root: str | Path) -> dict[str, Any]:
             library_roots.add(_rust_crate_root(relative, project.name))
     modules = []
     for path in source_files:
-        relative = path.relative_to(project)
         contents = path.read_bytes()
-        if path.suffix == ".py":
-            modules.append(
-                parse_module(relative, _module_name(relative, project.name), contents)
-            )
-        else:
-            crate_root = _rust_crate_root(relative, project.name)
-            modules.append(
-                parse_rust_module(
-                    relative,
-                    _rust_module_name(
-                        relative,
-                        project.name,
-                        has_library_root=crate_root in library_roots,
-                    ),
-                    crate_root,
-                    contents,
-                )
-            )
+        modules.append(_module_for_source(path, project, contents, library_roots))
     symbols = _resolve_index(modules)
     references = [reference for module in modules for reference in module["references"]]
     revision, changed_files = _git_context(project)
@@ -1906,6 +1927,353 @@ def index_project(root: str | Path) -> dict[str, Any]:
             "project": project.name,
         },
     }
+
+
+def _normalise_source_path(path: object) -> str:
+    """Normalise serialized paths before comparing them with filesystem paths."""
+    return str(path or "").replace("\\", "/").lstrip("./")
+
+
+def _incremental_failure_module(
+    path: Path,
+    project: Path,
+    contents: bytes,
+    error: Exception,
+    library_roots: set[str],
+) -> dict[str, Any]:
+    """Build a visible module record when an unexpected parser error occurs."""
+    relative = path.relative_to(project)
+    if path.suffix == ".py":
+        module_name = _module_name(relative, project.name)
+        language: str | None = None
+    else:
+        crate_root = _rust_crate_root(relative, project.name)
+        module_name = _rust_module_name(
+            relative,
+            project.name,
+            has_library_root=crate_root in library_roots,
+        )
+        language = "rust"
+    record: dict[str, Any] = {
+        "id": module_name,
+        "name": module_name,
+        "path": relative.as_posix(),
+        "imports": [],
+        "symbols": [],
+        "references": [],
+        "error": f"{type(error).__name__}: {error}",
+        "content_hash": _content_hash(contents),
+    }
+    if language:
+        record["language"] = language
+    return record
+
+
+def _read_atlas_index(atlas: str | Path) -> tuple[Path, Path, dict[str, Any]]:
+    """Resolve an Atlas directory or JSON file and load its serialized index."""
+    atlas_path = Path(atlas).expanduser().resolve()
+    if atlas_path.is_dir():
+        index_path = atlas_path / "index.json"
+        output = atlas_path
+    elif atlas_path.suffix.lower() == ".json" or atlas_path.name == "index.json":
+        index_path = atlas_path
+        output = atlas_path.parent
+    else:
+        raise ValueError(f"Atlas directory or index.json does not exist: {atlas_path}")
+    try:
+        serialized = json.loads(index_path.read_text(encoding="utf-8"))
+    except FileNotFoundError as error:
+        raise FileNotFoundError(f"Atlas index does not exist: {index_path}") from error
+    except json.JSONDecodeError as error:
+        raise ValueError(f"Atlas index is not valid JSON: {index_path}") from error
+    if not isinstance(serialized, dict):
+        raise TypeError(f"Atlas index must contain a JSON object: {index_path}")
+    if not isinstance(serialized.get("modules"), list):
+        raise TypeError(f"Atlas index has no modules list: {index_path}")
+    return index_path, output, serialized
+
+
+def _write_incremental_artifacts(
+    index_path: Path, output: Path, project: Path, data: dict[str, Any]
+) -> None:
+    """Refresh small Atlas sidecar files after updating ``index.json``."""
+    # These artifacts are useful to an existing offline Atlas, while keeping
+    # failures in optional renderers from preventing the index itself being
+    # persisted.
+    try:
+        (output / "source_root.txt").write_text(
+            f"{data['source_root']}\n", encoding="utf-8"
+        )
+    except (OSError, KeyError):
+        pass
+    try:
+        (output / "database_map.json").write_text(
+            json.dumps(data["database_map"], indent=2) + "\n", encoding="utf-8"
+        )
+    except (OSError, KeyError, TypeError):
+        pass
+
+    try:
+        from .architecture import build_graph
+        from .architecture.render import render_html, render_mermaid, render_svg
+
+        architecture = build_graph(data)
+        data["architecture"] = architecture
+        for extension, render in (
+            ("html", render_html),
+            ("svg", render_svg),
+            ("mmd", render_mermaid),
+        ):
+            contents = (
+                render_html(architecture, source_root=data["source_root"])
+                if extension == "html"
+                else render(architecture)
+            )
+            (output / f"architecture.{extension}").write_text(
+                contents, encoding="utf-8"
+            )
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+
+    try:
+        from .database_map_render import render_html as render_database_map_html
+        from .database_map_render import render_mermaid as render_database_map_mermaid
+
+        for extension, contents in (
+            (
+                "html",
+                render_database_map_html(data["database_map"], data["source_root"]),
+            ),
+            ("mmd", render_database_map_mermaid(data["database_map"])),
+        ):
+            (output / f"database_map.{extension}").write_text(
+                contents, encoding="utf-8"
+            )
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+
+
+def incremental_index(
+    root: str | Path,
+    atlas: str | Path,
+    *,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Update an existing Atlas index by reparsing only changed source files.
+
+    ``atlas`` may name either an Atlas directory or its ``index.json`` file.
+    File fingerprints are stored on each module during a full scan. Older
+    indexes without fingerprints are safely upgraded by reparsing those
+    modules once. A parse failure leaves an existing valid module untouched so
+    callers can continue using the last known-good symbol graph.
+    """
+    from .database_map import extract_database_map
+
+    project = Path(root).expanduser().resolve()
+    if not project.is_dir():
+        raise ValueError(f"project directory does not exist: {project}")
+    index_path, output, data = _read_atlas_index(atlas)
+
+    existing_modules: list[dict[str, Any]] = [
+        module for module in data["modules"] if isinstance(module, dict)
+    ]
+    existing_by_path: dict[str, dict[str, Any]] = {}
+    for module in existing_modules:
+        path = _normalise_source_path(module.get("path"))
+        if path:
+            existing_by_path.setdefault(path, module)
+
+    source_files = _source_files(project)
+    library_roots = {
+        _rust_crate_root(path.relative_to(project), project.name)
+        for path in source_files
+        if path.suffix == ".rs" and path.stem == "lib" and path.parent.name == "src"
+    }
+    current_paths = {
+        path.relative_to(project).as_posix(): path for path in source_files
+    }
+    modules: list[dict[str, Any]] = []
+    failed_files: list[str] = []
+    deleted_files = sorted(set(existing_by_path) - set(current_paths))
+    changed_paths: list[str] = []
+    changed_status: dict[str, str] = {path: "deleted" for path in deleted_files}
+    updated = skipped = failed = 0
+
+    for relative_path, path in current_paths.items():
+        old = existing_by_path.get(relative_path)
+        try:
+            contents = path.read_bytes()
+            fingerprint = _content_hash(contents)
+        except OSError as error:
+            failed += 1
+            failed_files.append(relative_path)
+            changed_paths.append(relative_path)
+            changed_status[relative_path] = "modified" if old else "added"
+            if old is not None:
+                module = dict(old)
+            else:
+                module = _incremental_failure_module(
+                    path, project, b"", error, library_roots
+                )
+            modules.append(module)
+            continue
+
+        changed = force or old is None or old.get("content_hash") != fingerprint
+        if not changed:
+            module = dict(old)
+            skipped += 1
+            modules.append(module)
+            continue
+
+        status = "added" if old is None else "modified"
+        changed_paths.append(relative_path)
+        changed_status[relative_path] = status
+        try:
+            module = _module_for_source(path, project, contents, library_roots)
+        except (OSError, SyntaxError, TypeError, UnicodeError, ValueError) as error:
+            module = _incremental_failure_module(
+                path, project, contents, error, library_roots
+            )
+
+        if module.get("error"):
+            failed += 1
+            failed_files.append(relative_path)
+            # Keep a last known-good record when reparsing an existing module
+            # fails. New files retain their parse-error record for visibility.
+            if old is not None and not old.get("error"):
+                module = dict(old)
+            elif old is not None and old.get("error"):
+                # Refresh an already-erroring module so its message and hash
+                # correspond to the latest source.
+                module["content_hash"] = fingerprint
+        else:
+            updated += 1
+        modules.append(module)
+
+    # Keep module order deterministic and discard stale records for deleted
+    # files. The resolver below rebuilds all flattened symbol/reference edges.
+    modules.sort(key=lambda module: _normalise_source_path(module.get("path")))
+    for module in modules:
+        module.setdefault("id", module.get("name") or module.get("path", ""))
+        module.setdefault("name", module["id"])
+        module["path"] = _normalise_source_path(module.get("path"))
+        module.setdefault("imports", [])
+        module.setdefault("symbols", [])
+        module.setdefault("references", [])
+        module["package"] = module["name"].split(".", 1)[0]
+
+    symbols = _resolve_index(modules)
+    references = [
+        reference for module in modules for reference in module.get("references", [])
+    ]
+
+    revision, git_changed_files = _git_context(project)
+    revision = revision or data.get("git_revision")
+    git_changed_by_path = {
+        _normalise_source_path(item.get("path")): item.get("status")
+        for item in git_changed_files
+        if isinstance(item, dict) and item.get("path")
+    }
+    for module in modules:
+        module["change_status"] = git_changed_by_path.get(module["path"])
+        module["changed"] = module["change_status"] is not None
+
+    for path in deleted_files:
+        if path not in changed_paths:
+            changed_paths.append(path)
+    changed_paths = sorted(set(changed_paths))
+    changed_file_details = [
+        {"path": path, "status": changed_status.get(path, "modified")}
+        for path in changed_paths
+    ]
+
+    try:
+        routes = extract_routes(project, modules)
+    except (OSError, TypeError, ValueError, KeyError, AttributeError):
+        routes = data.get("routes", [])
+    try:
+        database_map = {
+            **extract_database_map(project),
+            "project": project.name,
+        }
+    except (OSError, TypeError, ValueError, KeyError, AttributeError):
+        database_map = data.get("database_map", {"project": project.name})
+
+    summary: dict[str, Any] = {
+        "updated": updated,
+        "skipped": skipped,
+        "failed": failed,
+        "deleted": len(deleted_files),
+        "changed_files": changed_paths,
+        "failed_files": sorted(set(failed_files)),
+        "deleted_files": deleted_files,
+        "changed_file_details": changed_file_details,
+    }
+    data.update(
+        {
+            "version": data.get("version", 1),
+            "root": project.name,
+            "git_revision": revision,
+            # Incremental callers need paths changed since the saved index.
+            # Git's status records remain available under git_changed_files.
+            "changed_files": changed_paths,
+            "git_changed_files": git_changed_files,
+            "modules": modules,
+            "symbols": symbols,
+            "references": references,
+            "routes": routes,
+            "database_map": database_map,
+            "incremental": summary,
+            "last_incremental_update": datetime.now(timezone.utc)
+            .isoformat()
+            .replace("+00:00", "Z"),
+        }
+    )
+    # Flat aliases keep the API convenient for scripts and the CLI while the
+    # nested summary remains stable for consumers that prefer namespacing.
+    data.update(
+        {
+            "updated": updated,
+            "skipped": skipped,
+            "failed": failed,
+            "deleted": len(deleted_files),
+            "failed_files": summary["failed_files"],
+            "deleted_files": deleted_files,
+            "changed_file_details": changed_file_details,
+            "incremental_changed_files": changed_paths,
+        }
+    )
+    data["source_root"] = Path(os.path.relpath(project, output)).as_posix()
+
+    # Refresh TODO and architecture snapshots when their optional providers
+    # are available. Existing data remains usable if either provider fails.
+    try:
+        from atlas.todo_browser import scan_todos
+
+        todos = scan_todos(project, index=data)
+        todos.pop("sources", None)
+        data["todos"] = todos
+    except (OSError, TypeError, ValueError, KeyError, AttributeError, ImportError):
+        data.setdefault("todos", data.get("todos", {}))
+    try:
+        from .architecture import build_graph
+
+        data["architecture"] = build_graph(data)
+    except (OSError, TypeError, ValueError, KeyError, AttributeError, ImportError):
+        data.setdefault("architecture", data.get("architecture", {}))
+
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = index_path.with_name(f".{index_path.name}.tmp")
+    temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(index_path)
+    _write_incremental_artifacts(index_path, output, project, data)
+    return data
+
+
+# Compatibility names used by integrations that called the update operation
+# before it was given a single public API name.
+incremental_scan = incremental_index
+update_index = incremental_index
 
 
 def scan(root: str | Path, out: str | Path) -> dict[str, Any]:

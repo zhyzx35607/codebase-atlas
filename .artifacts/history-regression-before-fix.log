@@ -1,0 +1,43 @@
+被测生产代码提交：6b9d1d657ec93b4a36e5b33ab5160f3c472f6376
+说明：保留原生产代码，加入本次回归测试；使用 CI 日志中的 Z 时间输入，不伪造 Git 版本。
+$ git archive 6b9d1d657ec93b4a36e5b33ab5160f3c472f6376 src | tar -x -C /tmp/atlas-history-regression-fX3a4J
+$ cp tests/test_file_history_cli.py /tmp/atlas-history-regression-fX3a4J/tests/test_file_history_cli.py
+$ PYTHONPATH=/tmp/atlas-history-regression-fX3a4J/src uv run python -c "import codebase_atlas.history; print(codebase_atlas.history.__file__)"
+/tmp/atlas-history-regression-fX3a4J/src/codebase_atlas/history.py
+$ PYTHONPATH=/tmp/atlas-history-regression-fX3a4J/src uv run pytest /tmp/atlas-history-regression-fX3a4J/tests/test_file_history_cli.py -k test_records_normalize_git_timestamps
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0
+rootdir: /tmp/atlas-history-regression-fX3a4J/tests
+collected 2 items / 1 deselected / 1 selected
+
+../../../tmp/atlas-history-regression-fX3a4J/tests/test_file_history_cli.py . [100%]
+
+=================================== FAILURES ===================================
+_ FileHistoryCliSmokeTest.test_records_normalize_git_timestamps (timestamp='2024-02-03T12:30:00Z') _
+
+self = <test_file_history_cli.FileHistoryCliSmokeTest testMethod=test_records_normalize_git_timestamps>
+
+    def test_records_normalize_git_timestamps(self) -> None:
+        for timestamp, expected in (
+            ("2024-02-03T12:30:00Z", "2024-02-03T12:30:00+00:00"),
+            ("2024-02-03T12:30:00+00:00", "2024-02-03T12:30:00+00:00"),
+            ("2024-02-03T12:30:00+08:00", "2024-02-03T12:30:00+08:00"),
+            ("invalid-date", "invalid-date"),
+        ):
+            with self.subTest(timestamp=timestamp):
+                output = "\x1f".join(
+                    ["a" * 40, "a" * 7, "调整时间格式", "Atlas 测试作者", timestamp]
+                )
+>               self.assertEqual(GitHistory._records(output)[0]["date"], expected)
+E               AssertionError: '2024-02-03T12:30:00Z' != '2024-02-03T12:30:00+00:00'
+E               - 2024-02-03T12:30:00Z
+E               ?                    ^
+E               + 2024-02-03T12:30:00+00:00
+E               ?                    ^^^^^^
+
+/tmp/atlas-history-regression-fX3a4J/tests/test_file_history_cli.py:42: AssertionError
+=========================== short test summary info ============================
+SUBFAILED(timestamp='2024-02-03T12:30:00Z') ../../../tmp/atlas-history-regression-fX3a4J/tests/test_file_history_cli.py::FileHistoryCliSmokeTest::test_records_normalize_git_timestamps
+================== 1 failed, 1 passed, 1 deselected in 4.38s ===================
+
+退出码：1（预期为 1，证明原生产代码不满足稳定日期契约）

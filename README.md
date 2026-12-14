@@ -520,3 +520,32 @@ uv run ruff check .
 uv run ruff format --check .
 uv build
 ```
+
+## 本轮 CI 根因与验证记录
+
+本轮修复对应的失败提交为 `6b9d1d657ec93b4a36e5b33ab5160f3c472f6376`。CI 运行 `49353545758`、作业 `151881062640` 在 `uv sync --dev` 成功后执行 `uv run pytest`，收集 85 项测试，结果为 84 通过、1 失败，退出码为 1。完整的 352 行、28,458 字节日志保存在
+`.artifacts/ci-failure-run-49353545758-job-151881062640.log`；其 SHA-256 为
+`8af82232fe33cc3eb7f97bf4e08a8a28ede92bc314ec30f06e119b45fc7055e9`。
+
+失败断言是 `tests/test_file_history_cli.py::FileHistoryCliSmokeTest::test_limit_metadata_and_selected_commit_diff`：期望
+`2024-02-03T12:30:00+00:00`，实际得到 `2024-02-03T12:30:00Z`。源码根因在 `src/codebase_atlas/history.py`：Git `%aI` 的 UTC 输出在不同 Git 版本中可能使用 `Z` 或 `+00:00`，旧代码把日期原样放入 JSON，因而把工具版本差异暴露给稳定 API。生产代码现在在 `_records()` 入口将日期解析为 ISO-8601，并把 UTC 统一为 `+00:00`；无法解析的异常值仍原样保留。
+
+原提交的精确回归复现命令和失败输出记录在 `.artifacts/history-regression-before-fix.log`。核心命令如下（使用原提交的生产代码和新增的 `Z` 输入回归测试，预期退出码为 1）：
+
+```sh
+git archive 6b9d1d657ec93b4a36e5b33ab5160f3c472f6376 src | tar -x -C /tmp/atlas-history-regression
+PYTHONPATH=/tmp/atlas-history-regression/src uv run pytest \
+  /tmp/atlas-history-regression/tests/test_file_history_cli.py \
+  -k test_records_normalize_git_timestamps
+```
+
+修复后新增的回归断言覆盖 `Z`、数字 UTC 偏移、非零偏移和不可解析日期；既有 CLI 失败测试保持不变。临时示例仓库烟测由正式安装的 `atlas` CLI 执行：
+
+```sh
+uv run python scripts/smoke_current_pytest_recovery.py
+```
+
+该脚本打印完整的 `scan`、`search` 命令、标准输出、标准错误和退出码；两个正式命令均为退出码 0，并验证符号
+`recover_current_pytest_root_cause` 位于 `src/recovery.py:1`。完整输出保存在 `.artifacts/cli-smoke.log`。
+
+本地严格按 `.github/workflows/ci.yml` 顺序执行 `uv sync --dev`、`uv run pytest`、上述 CLI smoke、`uv run ruff check .`、`uv run ruff format --check .` 和 `uv build`；逐条退出码与输出保存在 `.artifacts/local-ci.log`。提交前还执行了差异空白检查及脱敏/密钥扫描，扫描结果保存在 `.artifacts/secret-scan.log`。

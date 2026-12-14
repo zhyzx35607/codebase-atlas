@@ -544,7 +544,9 @@ def _parser() -> argparse.ArgumentParser:
         dest="history_command", required=True
     )
     file_history = history_commands.add_parser(
-        "file", help="查看文件提交历史和变更差异"
+        "file",
+        help="查看文件提交历史和变更差异（时间统一为 ISO-8601）",
+        description="查看文件历史及差异；日期采用 ISO-8601 数字时区偏移，UTC 统一为 +00:00。",
     )
     file_history.add_argument("path", help="仓库内的相对文件路径")
     file_history.add_argument("--repo", type=Path, required=True, help="Git 仓库目录")

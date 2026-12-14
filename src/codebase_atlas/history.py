@@ -85,6 +85,14 @@ class GitHistory:
         return f"{project_prefix}/{path.as_posix()}"
 
     @staticmethod
+    def _normalize_commit_date(value: str) -> str:
+        normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+        try:
+            return datetime.fromisoformat(normalized).isoformat()
+        except ValueError:
+            return value
+
+    @staticmethod
     def _records(output: str) -> list[dict[str, str]]:
         commits = []
         for line in output.splitlines():
@@ -98,7 +106,7 @@ class GitHistory:
                     "short_hash": short_hash,
                     "subject": subject,
                     "author": author,
-                    "date": date,
+                    "date": GitHistory._normalize_commit_date(date),
                 }
             )
         return commits

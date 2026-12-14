@@ -8,7 +8,6 @@ import os
 import re
 import shlex
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
@@ -66,12 +65,9 @@ def main() -> int:
         raise SystemExit("请先将 TMPDIR 设为仓库外的专用临时目录")
 
     environment = os.environ.copy()
-    environment["PYTHONPATH"] = os.pathsep.join(
-        part for part in (str(ROOT / "src"), environment.get("PYTHONPATH", "")) if part
-    )
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     environment["PYTHONUTF8"] = "1"
-    cli = [sys.executable, "-m", "codebase_atlas"]
+    cli = ["atlas"]
 
     with tempfile.TemporaryDirectory(
         prefix="atlas-code-reading-", dir=tmpdir

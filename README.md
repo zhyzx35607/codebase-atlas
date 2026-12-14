@@ -22,21 +22,43 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 
 ## 安装与快速开始
 
-需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库中安装依赖，为 Python 项目建立索引并启动本地浏览器；也可直接为 Python 或 Rust 仓库生成模块依赖图：
+需要 Python 3.10 或更新版本、Git，并安装 [uv](https://docs.astral.sh/uv/)。在仓库根目录安装依赖，并运行一条端到端验证命令。它会在临时目录创建示例 Git 仓库，调用已安装的 `atlas` 命令完成索引、符号搜索、源码阅读路线导出及内容核对：
 
 ```sh
 : "${TMPDIR:?请先将 TMPDIR 设为仓库外的专用临时目录}"
 mkdir -p "$TMPDIR"
-export UV_PROJECT_ENVIRONMENT="$TMPDIR/atlas-venv"
-export UV_CACHE_DIR="$TMPDIR/atlas-uv-cache"
+recovery_dir="$(mktemp -d "$TMPDIR/atlas-quickstart.XXXXXX")"
+export UV_PROJECT_ENVIRONMENT="$recovery_dir/venv"
+export UV_CACHE_DIR="$recovery_dir/uv-cache"
+export PYTHONDONTWRITEBYTECODE=1
+printf '本次验证目录：%s\n' "$recovery_dir"
 uv sync --locked --dev
-uv run atlas scan ./project --out .atlas
-uv run atlas serve .atlas
-uv run atlas graph --root ./project
-uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependency-map.html
+uv run python scripts/smoke_code_reading_recovery.py
 ```
 
-打开 `serve` 打印的本地地址，搜索函数或路由并选择结果即可查看源码。`graph` 会在项目的 `.atlas/` 目录生成 JSON 数据和可离线打开的 HTML 图谱。依赖和影响分析会显示直接导入者与已解析的调用者；无法静态确认的引用会单独标注。
+烟测成功时最后一行应为：
+
+```text
+代码阅读恢复冒烟通过：扫描、符号定位、函数/类/行范围、中文讲解、源码摘录及 Git 历史均正常。
+```
+
+此前的输出会展示各次 `atlas` 命令的退出码、`orders.py` 源码位置及阅读路线核验结果。若要浏览自己的项目，可另行建立索引并启动本地服务：
+
+```sh
+uv run atlas scan /path/to/your/project --out "$recovery_dir/index"
+uv run atlas serve "$recovery_dir/index"
+```
+
+服务会在终端显示本地地址并保持运行；在浏览器中打开该地址，按 `Ctrl-C` 停止服务。索引、依赖图和影响分析均保存在指定的本地目录中，无法静态确认的引用会单独标注。
+
+确认不再使用本次虚拟环境和索引后，可在同一终端清理本次目录；若安装或烟测中断，也可先清理它再重跑。不要删除整个 `TMPDIR`：
+
+```sh
+unset UV_PROJECT_ENVIRONMENT UV_CACHE_DIR PYTHONDONTWRITEBYTECODE
+rm -rf -- "$recovery_dir"
+```
+
+若安装遇到网络下载超时，可先运行 `export UV_HTTP_TIMEOUT=180`，再重试 `uv sync --locked --dev`；若提示找不到 `atlas`，请确认安装命令以退出码 `0` 完成，并通过 `uv run` 启动 CLI。若临时目录不可写，请将 `TMPDIR` 改为仓库外的可写目录后重试。
 
 如果只想快速确认变更影响功能已经可用，可直接运行仓库附带的真实 Git 示例（脚本会在临时目录创建提交，不使用 Mock）：
 
@@ -58,7 +80,7 @@ uv run atlas search idxprj --kind function --atlas .atlas --limit 10
 
 `--atlas` 可指定索引目录或 `index.json` 文件，默认使用当前目录下的 `.atlas`。在浏览器中运行 `uv run atlas serve .atlas`，阅读页面左侧的搜索框可模糊查找代码，并用“符号类型”筛选；结果会显示类型、路径和行号。点击函数、类或方法可查看符号详情及定义源码，点击文件结果可打开该文件对应的源码位置。
 
-仓库级端到端烟测会从实际源码建立索引，执行 CLI 搜索，并验证离线阅读页的源码导航；运行 `uv run pytest -q tests/test_symbol_search_smoke.py` 即可复查，全程使用真实索引而不依赖 Mock。
+仓库级端到端烟测会从实际源码建立索引、执行 CLI 搜索，并启动本地 HTTP 服务验证阅读页的源码导航；运行 `uv run pytest -q tests/test_symbol_search_smoke.py` 即可复查，全程使用真实索引而不依赖 Mock。
 
 ## 编排源码阅读路线
 
@@ -521,21 +543,22 @@ recovery_dir="$(mktemp -d "$TMPDIR/atlas-recovery.XXXXXX")"
 export UV_PROJECT_ENVIRONMENT="$recovery_dir/venv"
 export UV_CACHE_DIR="$recovery_dir/uv-cache"
 export UV_LOCKED=1
+export PYTHONDONTWRITEBYTECODE=1
 printf '本次验证目录：%s\n' "$recovery_dir"
 uv sync --locked --dev
 uv run atlas --help
-uv run pytest
-uv run ruff check .
-uv run ruff format --check .
+uv run pytest --basetemp "$recovery_dir/pytest-temp" -p no:cacheprovider
+uv run ruff check --cache-dir "$recovery_dir/ruff-cache" .
+uv run ruff format --check --cache-dir "$recovery_dir/ruff-cache" .
 uv run python scripts/smoke_code_reading_recovery.py
 uv build --out-dir "$recovery_dir/dist"
 ```
 
-预期各命令均以退出码 `0` 完成：正式 `atlas` 入口显示帮助，pytest 显示通过汇总，Ruff 两项检查通过，代码阅读烟测输出通过摘要，并在本次临时目录的 `dist/` 下生成源码归档与 wheel。烟测使用真实临时项目、正式 CLI 和离线 HTML 报告，不启动 HTTP 服务或浏览器；其项目及报告也位于 `TMPDIR` 内。
+预期各命令均以退出码 `0` 完成：正式 `atlas` 入口显示帮助，pytest 显示通过汇总，Ruff 两项检查通过，代码阅读烟测输出上方所示的通过摘要，并在本次临时目录的 `dist/` 下生成源码归档与 wheel。虚拟环境、uv/Ruff 缓存、pytest 临时目录、构建产物及烟测创建的 Git 项目和离线 HTML 报告均位于 `TMPDIR` 下；烟测使用真实项目和正式 CLI，不启动 HTTP 服务或浏览器。
 
 若安装因网络下载超时中断，可在同一终端设置 `UV_HTTP_TIMEOUT=180` 后重试 `uv sync --locked --dev`；`--locked` 不会修改 `uv.lock`。若安装或验证仍中断，仅清理本次打印的临时目录，再重新运行上述命令；成功后也可这样清理。不要删除整个 `TMPDIR` 或清空共享缓存：
 
 ```sh
-unset UV_PROJECT_ENVIRONMENT UV_CACHE_DIR UV_LOCKED
+unset UV_PROJECT_ENVIRONMENT UV_CACHE_DIR UV_LOCKED PYTHONDONTWRITEBYTECODE
 rm -rf -- "$recovery_dir"
 ```

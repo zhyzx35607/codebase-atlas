@@ -41,6 +41,21 @@ def _public_change(change: dict[str, str], prefix: str) -> dict[str, str]:
     return result
 
 
+def _public_renames(changes: list[dict[str, str]], prefix: str) -> list[dict[str, str]]:
+    return [
+        {
+            "from": public_change["previous_path"],
+            "to": public_change["path"],
+        }
+        for public_change in (_public_change(change, prefix) for change in changes)
+        if "previous_path" in public_change
+    ]
+
+
+def _public_files(files: list[str], prefix: str) -> list[str]:
+    return [_project_path(path, prefix) or path for path in files]
+
+
 def _patch_fields(patch: str) -> dict[str, Any]:
     return {
         "patch": patch,
@@ -137,18 +152,9 @@ def _selected_file_commit(
                 "revision": revision,
             }
 
-        project_path = _project_path(tracked_path, prefix)
-        if project_path is None:
-            return {
-                "available": False,
-                "reason": "无法将 Git 文件路径映射到项目目录。",
-                "project": project,
-                "path": path,
-                "revision": revision,
-            }
-        patch_result = history.file_patch(
+        patch_result = history.file_patch_by_repo_path(
             full_hash,
-            project_path,
+            tracked_path,
             previous_repo_path=selected_change.get("previous_path"),
         )
         if not patch_result.get("available"):
@@ -180,16 +186,11 @@ def _selected_file_commit(
             **metadata[0],
             "path": path,
             "changes": [change],
-            "files": [selected_change["path"]],
+            "files": [change["path"]],
             **_patch_fields(str(patch_result.get("patch", ""))),
         }
         if "previous_path" in selected_change:
-            commit["renames"] = [
-                {
-                    "from": selected_change["previous_path"],
-                    "to": selected_change["path"],
-                }
-            ]
+            commit["renames"] = _public_renames([selected_change], prefix)
         return {
             "available": True,
             "project": project,
@@ -244,20 +245,21 @@ def analyze(
             None,
         )
         if change is not None:
-            project_path = _project_path(tracked_path, prefix)
-            if project_path is not None:
-                patch_result = history.file_patch(
-                    entry["hash"],
-                    project_path,
-                    previous_repo_path=change.get("previous_path"),
-                )
-                if patch_result.get("available"):
-                    patch = str(patch_result.get("patch", ""))
+            patch_result = history.file_patch_by_repo_path(
+                entry["hash"],
+                tracked_path,
+                previous_repo_path=change.get("previous_path"),
+            )
+            if patch_result.get("available"):
+                patch = str(patch_result.get("patch", ""))
 
+        public_changes = [_public_change(change, prefix)] if change is not None else []
         commit_entry = {
             **entry,
             "path": path,
-            "changes": [_public_change(change, prefix)] if change is not None else [],
+            "changes": public_changes,
+            "files": _public_files(entry.get("files", []), prefix),
+            "renames": _public_renames(entry.get("changes", []), prefix),
             **_patch_fields(patch),
         }
         commits.append(commit_entry)

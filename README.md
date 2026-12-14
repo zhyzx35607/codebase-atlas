@@ -59,6 +59,8 @@ uv run atlas search idxprj --kind function --atlas .atlas --limit 10
 
 仓库级端到端烟测会从实际源码建立索引，执行 CLI 搜索，并通过本地 HTTP 服务验证阅读页的源码导航；运行 `uv run pytest -q tests/test_symbol_search_smoke.py` 即可复查，全程使用真实索引而不依赖 Mock。
 
+也可运行 `uv run python scripts/smoke_current_pytest_recovery.py`，在临时示例仓库中通过正式 CLI 建立索引、查询已知函数，并核对输出的源码路径和定义行号。该烟测不会调用业务层替代入口，也不会触及文件历史功能。
+
 ## 编排源码阅读路线
 
 `atlas tour` 可把关键类、函数或文件行范围排成有讲解的项目入门路线。步骤和说明保存在项目内的 JSON 文件中，适合版本管理；导出的 HTML 自包含，可离线打开，按顺序查看导航、源码摘录、路径和行号。若导出时发现源码位置已失效，报告会明确标出需要维护的步骤，而不会静默换成附近的代码。

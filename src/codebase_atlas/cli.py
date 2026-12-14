@@ -518,6 +518,21 @@ def _parser() -> argparse.ArgumentParser:
         help="离线 HTML 输出路径（默认：仓库/.atlas/module-graph.html）",
     )
 
+    module_deps_command = commands.add_parser(
+        "module-deps", help="查询指定模块的直接依赖并可导出 Mermaid 图"
+    )
+    module_deps_command.add_argument("project", type=Path, help="要扫描的项目目录")
+    module_deps_command.add_argument(
+        "module", help="模块 ID 或项目相对路径，例如 sample_store.checkout"
+    )
+    module_deps_command.add_argument(
+        "--format",
+        choices=("text", "mermaid"),
+        default="text",
+        help="输出格式（默认：text）",
+    )
+    module_deps_command.add_argument("--out", type=Path, help="输出文件路径")
+
     dependency_map_command = commands.add_parser(
         "dependency-map", help="扫描项目并生成可点击的模块依赖图"
     )
@@ -1453,6 +1468,51 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"JSON：{json_output.resolve()}")
             print(f"离线 HTML：{html_output.resolve()}")
+            return 0
+        if args.command == "module-deps":
+            from atlas.module_graph import (
+                analyze as analyze_module_graph,
+            )
+            from atlas.module_graph import (
+                direct_dependencies,
+            )
+            from atlas.module_graph.render import render_mermaid
+
+            root = args.project.expanduser().resolve()
+            graph = analyze_module_graph(root)
+            result = direct_dependencies(graph, args.module)
+            if args.format == "mermaid":
+                contents = render_mermaid(result)
+            else:
+                module = result["module"]
+                dependencies = result["dependencies"]
+                lines = [
+                    f"模块：{module['id']}（{module['path']}）",
+                    f"直接依赖（{len(dependencies)}）：",
+                ]
+                kind_names = {"import": "导入", "call": "调用"}
+                for item in dependencies:
+                    target = item["module"]
+                    edge = item["edge"]
+                    kinds = "、".join(
+                        kind_names.get(kind, kind) for kind in edge["kinds"]
+                    )
+                    lines.append(
+                        f"  {target['id']}（{target['path']}；{kinds}，"
+                        f"{edge['count']} 处）"
+                    )
+                if not dependencies:
+                    lines.append("  （无已解析的项目内直接依赖）")
+                contents = "\n".join(lines) + "\n"
+
+            if args.out is not None:
+                output = args.out.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(contents, encoding="utf-8")
+                label = "Mermaid 图" if args.format == "mermaid" else "查询结果"
+                print(f"已写入{label}：{output.resolve()}")
+            else:
+                print(contents, end="")
             return 0
         if args.command == "dependency-map":
             from atlas.dependency_map import analyze as analyze_dependency_map

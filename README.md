@@ -7,6 +7,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 ## 功能亮点
 
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
+- 使用 `incremental-index` 在首次扫描后只更新新增或修改的文件，处理删除文件，并在解析失败后保留可用的旧索引以便重试。
 - 使用 `api-route-map` 生成可离线搜索的 FastAPI 和 Flask 路由地图，查看 HTTP 方法、处理函数及可点击的源码行号。
 - 使用 `search` 按名称片段或字符顺序模糊查找函数、类、方法和文件；终端及浏览器结果都会显示类型、路径和行号。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
@@ -44,6 +45,36 @@ TMPDIR="$PWD/.tmp" UV_PROJECT_ENVIRONMENT="$PWD/.tmp/venv" \
 ```
 
 脚本会同时检查终端报告中的变更符号、调用者和模块摘要，以及 HTML 报告中的源码定位链接。
+
+## 冷启动与增量索引
+
+第一次为项目建立浏览器索引时使用 `scan`。它会读取项目源码，并将完整索引写入 `--out` 指定的目录。后续运行 `incremental-index`，Atlas 会读取已有的 `index.json` 和 Git 版本，只重新解析新增或修改的文件，移除已删除文件，再更新依赖关系。
+
+```sh
+uv run atlas scan /path/to/project --out /path/to/project/.atlas
+uv run atlas incremental-index /path/to/project --atlas /path/to/project/.atlas
+```
+
+增量命令会输出 `updated`、`skipped`、`failed` 和 `deleted` 的摘要，并逐行列出本次变化文件。索引会保存这些计数，以及 `changed_files`、`git_revision` 和 `last_incremental_update`。`changed_files` 是相对路径列表；`changed_file_details` 另存每个路径的状态（`added`、`modified` 或 `deleted`），供后续影响查询使用。没有变化的文件会计入 `skipped`，因此可以安全地重复运行命令。
+
+单个文件解析失败时，Atlas 不会用不完整解析结果覆盖已有的有效记录。已有文件继续使用上一次成功解析的记录，失败路径会列入 `failed`；新增文件会保留解析错误记录并列入 `failed`。修复源码后再次运行同一条 `incremental-index` 命令即可重试，其他文件的成功更新和删除记录仍会保留。
+
+## 查询最近受影响的文件和符号
+
+`affected` 根据增量索引摘要列出最近发生变化的文件，以及这些文件中可解析的符号、类型和源码行号。终端格式适合快速查看，JSON 格式便于脚本或评审工具继续处理。
+
+```sh
+uv run atlas affected /path/to/project --atlas /path/to/project/.atlas
+uv run atlas affected /path/to/project --atlas /path/to/project/.atlas --format json
+```
+
+JSON 结果包含项目路径、`changed_files` 和 `symbols`，解析失败的文件会列在 `failed_files`。每个文件记录相对路径及变化状态；每个符号记录 `id`、限定名、类型、相对路径和定义行号。查询直接读取现有索引中的增量摘要，不会修改索引。
+
+仓库附带的真实 Git 冒烟脚本会创建临时项目，依次执行首次扫描、增量更新和 `affected --format json`，并检查变更文件、受影响符号和源码行号：
+
+```sh
+uv run python scripts/smoke_incremental_index.py
+```
 
 ## 模糊搜索函数、类、方法和文件
 

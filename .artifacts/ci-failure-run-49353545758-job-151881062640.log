@@ -1,0 +1,352 @@
+﻿2026-12-14T17:54:34.5716003Z Current runner version: '2.338.2'
+2026-12-14T17:54:34.5750842Z ##[group]Runner Image Provisioner
+2026-12-14T17:54:34.5751839Z Hosted Compute Agent
+2026-12-14T17:54:34.5752547Z Version: 20261111.635
+2026-12-14T17:54:34.5753205Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-14T17:54:34.5754028Z Build Date: 2026-11-11T01:49:01Z
+2026-12-14T17:54:34.5754810Z Worker ID: {b39389ca-73ce-4255-8fdf-0fb611482640}
+2026-12-14T17:54:34.5755921Z Region: westcentralus
+2026-12-14T17:54:34.5756618Z Cloud: Azure
+2026-12-14T17:54:34.5757206Z ##[endgroup]
+2026-12-14T17:54:34.5758759Z ##[group]Operating System
+2026-12-14T17:54:34.5759528Z Ubuntu
+2026-12-14T17:54:34.5760193Z 26.04.1
+2026-12-14T17:54:34.5760928Z LTS
+2026-12-14T17:54:34.5761499Z ##[endgroup]
+2026-12-14T17:54:34.5762091Z ##[group]Runner Image
+2026-12-14T17:54:34.5762787Z Image: ubuntu-26.04
+2026-12-14T17:54:34.5763415Z Version: 20261129.15.1
+2026-12-14T17:54:34.5764777Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-14T17:54:34.5766702Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-14T17:54:34.5767775Z ##[endgroup]
+2026-12-14T17:54:34.5769101Z ##[group]GITHUB_TOKEN Permissions
+2026-12-14T17:54:34.5771348Z Contents: read
+2026-12-14T17:54:34.5772010Z Metadata: read
+2026-12-14T17:54:34.5773005Z Packages: read
+2026-12-14T17:54:34.5773622Z ##[endgroup]
+2026-12-14T17:54:34.5776244Z Secret source: Actions
+2026-12-14T17:54:34.5777462Z Cache mode: write
+2026-12-14T17:54:34.5778394Z Prepare workflow directory
+2026-12-14T17:54:34.6126692Z Prepare all required actions
+2026-12-14T17:54:34.6198481Z Getting action download info
+2026-12-14T17:54:35.0270705Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-14T17:54:35.1331820Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-12-14T17:54:35.2323478Z Download action repository 'astral-sh/setup-uv@v5' (SHA:d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86)
+2026-12-14T17:54:35.9411495Z Complete job name: test
+2026-12-14T17:54:36.0468263Z ##[group]Run actions/checkout@v4
+2026-12-14T17:54:36.0469687Z with:
+2026-12-14T17:54:36.0470569Z   repository: zhyzx35607/codebase-atlas
+2026-12-14T17:54:36.0479745Z   token: ***
+2026-12-14T17:54:36.0480615Z   ssh-strict: true
+2026-12-14T17:54:36.0481500Z   ssh-user: git
+2026-12-14T17:54:36.0482402Z   persist-credentials: true
+2026-12-14T17:54:36.0483397Z   clean: true
+2026-12-14T17:54:36.0484309Z   sparse-checkout-cone-mode: true
+2026-12-14T17:54:36.0485518Z   fetch-depth: 1
+2026-12-14T17:54:36.0486406Z   fetch-tags: false
+2026-12-14T17:54:36.0487323Z   show-progress: true
+2026-12-14T17:54:36.0488240Z   lfs: false
+2026-12-14T17:54:36.0489138Z   submodules: false
+2026-12-14T17:54:36.0490055Z   set-safe-directory: true
+2026-12-14T17:54:36.0491088Z   allow-unsafe-pr-checkout: false
+2026-12-14T17:54:36.0492450Z ##[endgroup]
+2026-12-14T17:54:36.3736883Z Syncing repository: zhyzx35607/codebase-atlas
+2026-12-14T17:54:36.3740030Z ##[group]Getting Git version info
+2026-12-14T17:54:36.3741660Z Working directory is '/home/runner/work/codebase-atlas/codebase-atlas'
+2026-12-14T17:54:36.3743848Z [command]/usr/bin/git version
+2026-12-14T17:54:36.3781611Z git version 2.56.1
+2026-12-14T17:54:36.3805688Z ##[endgroup]
+2026-12-14T17:54:36.3821665Z Temporarily overriding HOME='/home/runner/work/_temp/310b7b00-7561-4027-9561-e444e6e48656' before making global git config changes
+2026-12-14T17:54:36.3827190Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-14T17:54:36.3830824Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/codebase-atlas/codebase-atlas
+2026-12-14T17:54:36.3937100Z Deleting the contents of '/home/runner/work/codebase-atlas/codebase-atlas'
+2026-12-14T17:54:36.3947892Z ##[group]Initializing the repository
+2026-12-14T17:54:36.3950484Z [command]/usr/bin/git init /home/runner/work/codebase-atlas/codebase-atlas
+2026-12-14T17:54:36.4083934Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-14T17:54:36.4087958Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-14T17:54:36.4091536Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-14T17:54:36.4094386Z hint: call:
+2026-12-14T17:54:36.4096401Z hint:
+2026-12-14T17:54:36.4098510Z hint: 	git config --global init.defaultBranch <name>
+2026-12-14T17:54:36.4100918Z hint:
+2026-12-14T17:54:36.4103183Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-14T17:54:36.4106893Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-14T17:54:36.4109757Z hint:
+2026-12-14T17:54:36.4111370Z hint: 	git branch -m <name>
+2026-12-14T17:54:36.4113417Z hint:
+2026-12-14T17:54:36.4115616Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-14T17:54:36.4119335Z Initialized empty Git repository in /home/runner/work/codebase-atlas/codebase-atlas/.git/
+2026-12-14T17:54:36.4131905Z [command]/usr/bin/git remote add origin https://github.com/zhyzx35607/codebase-atlas
+2026-12-14T17:54:36.4175323Z ##[endgroup]
+2026-12-14T17:54:36.4178043Z ##[group]Disabling automatic garbage collection
+2026-12-14T17:54:36.4179496Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-14T17:54:36.4226212Z ##[endgroup]
+2026-12-14T17:54:36.4228848Z ##[group]Setting up auth
+2026-12-14T17:54:36.4232954Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-14T17:54:36.4280495Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-14T17:54:36.4854105Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-14T17:54:36.4900428Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-14T17:54:36.5171675Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-14T17:54:36.5209691Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-14T17:54:36.5507330Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-14T17:54:36.5548204Z ##[endgroup]
+2026-12-14T17:54:36.5549798Z ##[group]Fetching the repository
+2026-12-14T17:54:36.5559002Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +6b9d1d657ec93b4a36e5b33ab5160f3c472f6376:refs/remotes/origin/ai/auto-20280319-atlas-current-pytest-rootcause
+2026-12-14T17:54:37.1981941Z From https://github.com/zhyzx35607/codebase-atlas
+2026-12-14T17:54:37.1986345Z  * [new ref]         6b9d1d657ec93b4a36e5b33ab5160f3c472f6376 -> origin/ai/auto-20280319-atlas-current-pytest-rootcause
+2026-12-14T17:54:37.1994402Z ##[endgroup]
+2026-12-14T17:54:37.1997266Z ##[group]Determining the checkout info
+2026-12-14T17:54:37.2000400Z ##[endgroup]
+2026-12-14T17:54:37.2002092Z [command]/usr/bin/git sparse-checkout disable
+2026-12-14T17:54:37.2060442Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-14T17:54:37.2092922Z ##[group]Checking out the ref
+2026-12-14T17:54:37.2099166Z [command]/usr/bin/git checkout --progress --force -B ai/auto-20280319-atlas-current-pytest-rootcause refs/remotes/origin/ai/auto-20280319-atlas-current-pytest-rootcause
+2026-12-14T17:54:37.2398224Z Switched to a new branch 'ai/auto-20280319-atlas-current-pytest-rootcause'
+2026-12-14T17:54:37.2423559Z branch 'ai/auto-20280319-atlas-current-pytest-rootcause' set up to track 'origin/ai/auto-20280319-atlas-current-pytest-rootcause'.
+2026-12-14T17:54:37.2431196Z ##[endgroup]
+2026-12-14T17:54:37.2480839Z [command]/usr/bin/git log -1 --format=%H
+2026-12-14T17:54:37.2505979Z 6b9d1d657ec93b4a36e5b33ab5160f3c472f6376
+2026-12-14T17:54:37.2947260Z ##[group]Run actions/setup-python@v5
+2026-12-14T17:54:37.2948600Z with:
+2026-12-14T17:54:37.2949433Z   python-version: 3.12
+2026-12-14T17:54:37.2950336Z   check-latest: false
+2026-12-14T17:54:37.2958957Z   token: ***
+2026-12-14T17:54:37.2959827Z   update-environment: true
+2026-12-14T17:54:37.2960794Z   allow-prereleases: false
+2026-12-14T17:54:37.2961733Z   freethreaded: false
+2026-12-14T17:54:37.2962584Z ##[endgroup]
+2026-12-14T17:54:37.4337127Z ##[group]Installed versions
+2026-12-14T17:54:37.4518059Z (node:2488) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-14T17:54:37.4522667Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-14T17:54:37.4525754Z Successfully set up CPython (3.12.16)
+2026-12-14T17:54:37.4528651Z ##[endgroup]
+2026-12-14T17:54:37.4822386Z ##[group]Run astral-sh/setup-uv@v5
+2026-12-14T17:54:37.4824617Z with:
+2026-12-14T17:54:37.4838984Z   github-token: ***
+2026-12-14T17:54:37.4840556Z   enable-cache: auto
+2026-12-14T17:54:37.4842421Z   cache-dependency-glob: **/uv.lock
+**/requirements*.txt
+
+2026-12-14T17:54:37.4844584Z   prune-cache: true
+2026-12-14T17:54:37.4845896Z   ignore-nothing-to-cache: false
+2026-12-14T17:54:37.4847781Z   ignore-empty-workdir: false
+2026-12-14T17:54:37.4849387Z env:
+2026-12-14T17:54:37.4850749Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-14T17:54:37.4852771Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-14T17:54:37.4855936Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-14T17:54:37.4858504Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-14T17:54:37.4861080Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-14T17:54:37.4863709Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-14T17:54:37.4865500Z ##[endgroup]
+2026-12-14T17:54:37.7026542Z (node:2496) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-14T17:54:37.7031205Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-14T17:54:38.1517454Z Downloading uv from "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-unknown-linux-gnu.tar.gz" ...
+2026-12-14T17:54:38.6240093Z [command]/usr/bin/tar xz --warning=no-unknown-keyword --overwrite -C /home/runner/work/_temp/c9558ade-fd03-40a9-b324-ffe6d65d9e2b -f /home/runner/work/_temp/1f1f1eb4-5310-4726-8e93-ab7543f8ec3f
+2026-12-14T17:54:38.8674818Z Added /home/runner/.local/bin to the path
+2026-12-14T17:54:38.8678342Z Added /opt/hostedtoolcache/uv/0.13.15/x86_64 to the path
+2026-12-14T17:54:38.8689389Z Set UV_CACHE_DIR to /home/runner/work/_temp/setup-uv-cache
+2026-12-14T17:54:38.8689929Z Successfully installed uv version 0.13.15
+2026-12-14T17:54:38.8690558Z Searching files using cache dependency glob: **/uv.lock,**/requirements*.txt
+2026-12-14T17:54:38.9013350Z /home/runner/work/codebase-atlas/codebase-atlas/examples/architecture_report/project/requirements.txt
+2026-12-14T17:54:38.9087135Z /home/runner/work/codebase-atlas/codebase-atlas/examples/database_map/requirements.txt
+2026-12-14T17:54:38.9302881Z /home/runner/work/codebase-atlas/codebase-atlas/examples/route_map/requirements.txt
+2026-12-14T17:54:38.9441522Z /home/runner/work/codebase-atlas/codebase-atlas/uv.lock
+2026-12-14T17:54:38.9449341Z Found 4 files to hash.
+2026-12-14T17:54:39.7080131Z Trying to restore uv cache from GitHub Actions cache with key: setup-uv-1-x86_64-unknown-linux-gnu-3.12.16-b44c19f1f11af5de246cda64a0b7522a5606517601e4bb289f6611cdac746ab1
+2026-12-14T17:54:39.9117720Z Cache hit for: setup-uv-1-x86_64-unknown-linux-gnu-3.12.16-b44c19f1f11af5de246cda64a0b7522a5606517601e4bb289f6611cdac746ab1
+2026-12-14T17:54:39.9224012Z (node:2496) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-14T17:54:40.2444018Z Received 112299 of 112299 (100.0%), 0.8 MBs/sec
+2026-12-14T17:54:40.2445197Z Cache Size: ~0 MB (112299 B)
+2026-12-14T17:54:40.2471992Z [command]/usr/bin/tar -xf /home/runner/work/_temp/c7ac7921-de3c-4aa9-a302-06a81f257ea5/cache.tzst -P -C /home/runner/work/codebase-atlas/codebase-atlas --use-compress-program unzstd
+2026-12-14T17:54:40.2561355Z Cache restored successfully
+2026-12-14T17:54:40.2568080Z uv cache restored from GitHub Actions cache with key: setup-uv-1-x86_64-unknown-linux-gnu-3.12.16-b44c19f1f11af5de246cda64a0b7522a5606517601e4bb289f6611cdac746ab1
+2026-12-14T17:54:40.2743247Z ##[group]Run uv sync --dev
+2026-12-14T17:54:40.2743614Z [36;1muv sync --dev[0m
+2026-12-14T17:54:40.2782411Z shell: /usr/bin/bash -e {0}
+2026-12-14T17:54:40.2782698Z env:
+2026-12-14T17:54:40.2783002Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-14T17:54:40.2783495Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-14T17:54:40.2783936Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-14T17:54:40.2784341Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-14T17:54:40.2784757Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-14T17:54:40.2785581Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-14T17:54:40.2785970Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2026-12-14T17:54:40.2786305Z ##[endgroup]
+2026-12-14T17:54:40.2941699Z Using CPython 3.12.16 interpreter at: /opt/hostedtoolcache/Python/3.12.16/x64/bin/python3
+2026-12-14T17:54:40.2942598Z Creating virtual environment at: .venv
+2026-12-14T17:54:40.2959221Z Resolved 11 packages in 0.69ms
+2026-12-14T17:54:40.2978826Z    Building codebase-atlas @ file:///home/runner/work/codebase-atlas/codebase-atlas
+2026-12-14T17:54:40.4316824Z Downloading pygments (1.2MiB)
+2026-12-14T17:54:40.4319393Z Downloading ruff (10.2MiB)
+2026-12-14T17:54:40.5132952Z  Downloaded pygments
+2026-12-14T17:54:40.6116708Z  Downloaded ruff
+2026-12-14T17:54:41.3545725Z       Built codebase-atlas @ file:///home/runner/work/codebase-atlas/codebase-atlas
+2026-12-14T17:54:41.3557703Z Prepared 7 packages in 1.05s
+2026-12-14T17:54:41.3648946Z Installed 7 packages in 9ms
+2026-12-14T17:54:41.3649851Z  + codebase-atlas==1.0.0 (from file:///home/runner/work/codebase-atlas/codebase-atlas)
+2026-12-14T17:54:41.3650602Z  + iniconfig==2.3.1
+2026-12-14T17:54:41.3650992Z  + packaging==26.4
+2026-12-14T17:54:41.3651347Z  + pluggy==1.7.0
+2026-12-14T17:54:41.3651706Z  + pygments==2.21.0
+2026-12-14T17:54:41.3651973Z  + pytest==9.2.0
+2026-12-14T17:54:41.3652212Z  + ruff==0.17.6
+2026-12-14T17:54:41.3769237Z ##[group]Run uv run pytest
+2026-12-14T17:54:41.3769556Z [36;1muv run pytest[0m
+2026-12-14T17:54:41.3803131Z shell: /usr/bin/bash -e {0}
+2026-12-14T17:54:41.3803393Z env:
+2026-12-14T17:54:41.3803677Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-14T17:54:41.3804165Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-14T17:54:41.3804616Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-14T17:54:41.3805208Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-14T17:54:41.3805626Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-14T17:54:41.3806030Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-14T17:54:41.3806425Z   UV_CACHE_DIR: /home/runner/work/_temp/setup-uv-cache
+2026-12-14T17:54:41.3806746Z ##[endgroup]
+2026-12-14T17:54:43.0552893Z ============================= test session starts ==============================
+2026-12-14T17:54:43.0553845Z platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0
+2026-12-14T17:54:43.0554539Z rootdir: /home/runner/work/codebase-atlas/codebase-atlas
+2026-12-14T17:54:43.0555321Z configfile: pyproject.toml
+2026-12-14T17:54:43.0555828Z testpaths: tests, atlas/endpoint_explorer/tests
+2026-12-14T17:54:43.0556708Z collected 85 items
+2026-12-14T17:54:43.0556923Z 
+2026-12-14T17:54:43.1167858Z tests/test_api_catalog.py ......                                         [  7%]
+2026-12-14T17:54:43.3740459Z tests/test_api_diff_cli.py ..                                            [  9%]
+2026-12-14T17:54:44.0465679Z tests/test_api_route_map_cli.py ...                                      [ 12%]
+2026-12-14T17:54:44.1050065Z tests/test_architecture.py ......                                        [ 20%]
+2026-12-14T17:54:44.2106813Z tests/test_architecture_cli.py .....                                     [ 25%]
+2026-12-14T17:54:44.7459704Z tests/test_architecture_diagram_cli.py ...                               [ 29%]
+2026-12-14T17:54:44.8434395Z tests/test_architecture_report_cli.py .                                  [ 30%]
+2026-12-14T17:54:44.9515634Z tests/test_callers.py ....                                               [ 35%]
+2026-12-14T17:54:45.0817526Z tests/test_change_hotspots_smoke.py .                                    [ 36%]
+2026-12-14T17:54:45.5686098Z tests/test_change_impact.py ...                                          [ 40%]
+2026-12-14T17:54:45.5760158Z tests/test_config_usage.py ..                                            [ 42%]
+2026-12-14T17:54:46.1197281Z tests/test_config_usage_cli.py ...                                       [ 45%]
+2026-12-14T17:54:46.1241231Z tests/test_database_map.py ..                                            [ 48%]
+2026-12-14T17:54:46.1540046Z tests/test_dead_code_candidates.py .                                     [ 49%]
+2026-12-14T17:54:46.2467490Z tests/test_dependency_map_cli.py .                                       [ 50%]
+2026-12-14T17:54:46.2625524Z tests/test_duplicate_blocks_cli.py .                                     [ 51%]
+2026-12-14T17:54:46.3504228Z tests/test_env_map_cli.py .                                              [ 52%]
+2026-12-14T17:54:46.4359360Z tests/test_file_history_cli.py F                                         [ 54%]
+2026-12-14T17:54:46.4892354Z tests/test_git_ownership.py .                                            [ 55%]
+2026-12-14T17:54:46.9942395Z tests/test_history.py .....                                              [ 61%]
+2026-12-14T17:54:47.3470456Z tests/test_history_view.py ....                                          [ 65%]
+2026-12-14T17:54:47.4866392Z tests/test_impact_explorer.py ....                                       [ 70%]
+2026-12-14T17:54:47.9580529Z tests/test_impact_report_smoke.py .                                      [ 71%]
+2026-12-14T17:54:47.9743762Z tests/test_indexer.py ..                                                 [ 74%]
+2026-12-14T17:54:48.1750102Z tests/test_module_graph_smoke.py ..                                      [ 76%]
+2026-12-14T17:54:48.2723125Z tests/test_module_reference_cli.py .                                     [ 77%]
+2026-12-14T17:54:49.4022014Z tests/test_reading_tours.py ..                                           [ 80%]
+2026-12-14T17:54:49.6446765Z tests/test_review.py ..                                                  [ 82%]
+2026-12-14T17:54:49.8037679Z tests/test_route_map.py ...                                              [ 85%]
+2026-12-14T17:54:49.8084925Z tests/test_route_map_extract.py ..                                       [ 88%]
+2026-12-14T17:54:49.8772123Z tests/test_routes.py ....                                                [ 92%]
+2026-12-14T17:54:49.9008815Z tests/test_symbol_calls.py ..                                            [ 95%]
+2026-12-14T17:54:55.9521646Z tests/test_symbol_search_smoke.py .                                      [ 96%]
+2026-12-14T17:54:56.2253592Z tests/test_todo_browser_cli.py .                                         [ 97%]
+2026-12-14T17:54:56.4309622Z tests/test_todo_map_cli.py .                                             [ 98%]
+2026-12-14T17:54:56.4648266Z atlas/endpoint_explorer/tests/test_endpoint_cli.py .                     [100%]
+2026-12-14T17:54:56.4649056Z 
+2026-12-14T17:54:56.4649386Z =================================== FAILURES ===================================
+2026-12-14T17:54:56.4651027Z _____ FileHistoryCliSmokeTest.test_limit_metadata_and_selected_commit_diff _____
+2026-12-14T17:54:56.4651855Z 
+2026-12-14T17:54:56.4652771Z self = <test_file_history_cli.FileHistoryCliSmokeTest testMethod=test_limit_metadata_and_selected_commit_diff>
+2026-12-14T17:54:56.4653952Z 
+2026-12-14T17:54:56.4654408Z     def test_limit_metadata_and_selected_commit_diff(self) -> None:
+2026-12-14T17:54:56.4655431Z         temporary_root = Path.cwd() / ".tmp"
+2026-12-14T17:54:56.4656059Z         temporary_root.mkdir(exist_ok=True)
+2026-12-14T17:54:56.4656831Z         with tempfile.TemporaryDirectory(dir=temporary_root) as temporary_directory:
+2026-12-14T17:54:56.4657458Z             repository = Path(temporary_directory)
+2026-12-14T17:54:56.4657880Z             git(repository, "init", "-q")
+2026-12-14T17:54:56.4658597Z             git(repository, "config", "user.name", "Atlas 测试作者")
+2026-12-14T17:54:56.4659125Z             git(repository, "config", "user.email", "atlas-fixture")
+2026-12-14T17:54:56.4659579Z     
+2026-12-14T17:54:56.4659855Z             source = repository / "engine.py"
+2026-12-14T17:54:56.4660240Z             source.write_text(
+2026-12-14T17:54:56.4660669Z                 "def total(price):\n    return price * 2\n", encoding="utf-8"
+2026-12-14T17:54:56.4661135Z             )
+2026-12-14T17:54:56.4661429Z             git(repository, "add", "engine.py")
+2026-12-14T17:54:56.4661801Z             git(
+2026-12-14T17:54:56.4662075Z                 repository,
+2026-12-14T17:54:56.4662391Z                 "commit",
+2026-12-14T17:54:56.4662682Z                 "-qm",
+2026-12-14T17:54:56.4663032Z                 "新增总价计算",
+2026-12-14T17:54:56.4663459Z                 date="2024-01-01T10:00:00+00:00",
+2026-12-14T17:54:56.4663821Z             )
+2026-12-14T17:54:56.4664182Z             initial_commit = git(repository, "rev-parse", "HEAD")
+2026-12-14T17:54:56.4664624Z     
+2026-12-14T17:54:56.4664884Z             source.write_text(
+2026-12-14T17:54:56.4665567Z                 "def total(price):\n    return price * 3\n", encoding="utf-8"
+2026-12-14T17:54:56.4665982Z             )
+2026-12-14T17:54:56.4666221Z             git(repository, "add", "engine.py")
+2026-12-14T17:54:56.4666507Z             git(
+2026-12-14T17:54:56.4666724Z                 repository,
+2026-12-14T17:54:56.4666970Z                 "commit",
+2026-12-14T17:54:56.4667199Z                 "-qm",
+2026-12-14T17:54:56.4667484Z                 "调整总价倍率",
+2026-12-14T17:54:56.4667725Z                 date="2024-02-03T12:30:00+00:00",
+2026-12-14T17:54:56.4668002Z             )
+2026-12-14T17:54:56.4668272Z             changed_commit = git(repository, "rev-parse", "HEAD")
+2026-12-14T17:54:56.4668595Z     
+2026-12-14T17:54:56.4669143Z             (repository / "unrelated.py").write_text("VALUE = 1\n", encoding="utf-8")
+2026-12-14T17:54:56.4669596Z             git(repository, "add", "unrelated.py")
+2026-12-14T17:54:56.4669885Z             git(
+2026-12-14T17:54:56.4670101Z                 repository,
+2026-12-14T17:54:56.4670344Z                 "commit",
+2026-12-14T17:54:56.4670570Z                 "-qm",
+2026-12-14T17:54:56.4670837Z                 "新增无关模块",
+2026-12-14T17:54:56.4671076Z                 date="2024-03-04T09:00:00+00:00",
+2026-12-14T17:54:56.4671348Z             )
+2026-12-14T17:54:56.4671549Z     
+2026-12-14T17:54:56.4671757Z             history_output = io.StringIO()
+2026-12-14T17:54:56.4672090Z             with contextlib.redirect_stdout(history_output):
+2026-12-14T17:54:56.4672420Z                 self.assertEqual(
+2026-12-14T17:54:56.4672676Z                     main(
+2026-12-14T17:54:56.4672897Z                         [
+2026-12-14T17:54:56.4673126Z                             "history",
+2026-12-14T17:54:56.4673397Z                             "file",
+2026-12-14T17:54:56.4673660Z                             "engine.py",
+2026-12-14T17:54:56.4673937Z                             "--repo",
+2026-12-14T17:54:56.4674208Z                             str(repository),
+2026-12-14T17:54:56.4674486Z                             "--limit",
+2026-12-14T17:54:56.4675215Z                             "1",
+2026-12-14T17:54:56.4675494Z                             "--commit",
+2026-12-14T17:54:56.4675771Z                             initial_commit,
+2026-12-14T17:54:56.4676149Z                             "--json",
+2026-12-14T17:54:56.4676449Z                         ]
+2026-12-14T17:54:56.4676675Z                     ),
+2026-12-14T17:54:56.4676887Z                     0,
+2026-12-14T17:54:56.4677092Z                 )
+2026-12-14T17:54:56.4677356Z             history = json.loads(history_output.getvalue())
+2026-12-14T17:54:56.4677716Z             self.assertEqual(len(history["commits"]), 1)
+2026-12-14T17:54:56.4678044Z             latest = history["commits"][0]
+2026-12-14T17:54:56.4678368Z             self.assertEqual(latest["hash"], changed_commit)
+2026-12-14T17:54:56.4678810Z             self.assertEqual(latest["subject"], "调整总价倍率")
+2026-12-14T17:54:56.4679217Z             self.assertEqual(latest["author"], "Atlas 测试作者")
+2026-12-14T17:54:56.4679615Z >           self.assertEqual(latest["date"], "2024-02-03T12:30:00+00:00")
+2026-12-14T17:54:56.4680064Z E           AssertionError: '2024-02-03T12:30:00Z' != '2024-02-03T12:30:00+00:00'
+2026-12-14T17:54:56.4680451Z E           - 2024-02-03T12:30:00Z
+2026-12-14T17:54:56.4680713Z E           ?                    ^
+2026-12-14T17:54:56.4681062Z E           + 2024-02-03T12:30:00+00:00
+2026-12-14T17:54:56.4681327Z E           ?                    ^^^^^^
+2026-12-14T17:54:56.4681499Z 
+2026-12-14T17:54:56.4681637Z tests/test_file_history_cli.py:101: AssertionError
+2026-12-14T17:54:56.4682007Z =========================== short test summary info ============================
+2026-12-14T17:54:56.4682916Z FAILED tests/test_file_history_cli.py::FileHistoryCliSmokeTest::test_limit_metadata_and_selected_commit_diff - AssertionError: '2024-02-03T12:30:00Z' != '2024-02-03T12:30:00+00:00'
+2026-12-14T17:54:56.4683668Z - 2024-02-03T12:30:00Z
+2026-12-14T17:54:56.4683899Z ?                    ^
+2026-12-14T17:54:56.4684123Z + 2024-02-03T12:30:00+00:00
+2026-12-14T17:54:56.4684354Z ?                    ^^^^^^
+2026-12-14T17:54:56.4684653Z ======================== 1 failed, 84 passed in 14.01s =========================
+2026-12-14T17:54:56.5020276Z ##[error]Process completed with exit code 1.
+2026-12-14T17:54:56.5200065Z Post job cleanup.
+2026-12-14T17:54:56.6114110Z [command]/usr/bin/git version
+2026-12-14T17:54:56.6160021Z git version 2.56.1
+2026-12-14T17:54:56.6202990Z Temporarily overriding HOME='/home/runner/work/_temp/0b539333-0104-4d83-8373-03b540b185dc' before making global git config changes
+2026-12-14T17:54:56.6204349Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-14T17:54:56.6209855Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/codebase-atlas/codebase-atlas
+2026-12-14T17:54:56.6254073Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-14T17:54:56.6293152Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-14T17:54:56.6621817Z fatal: No url found for submodule path '.worker21-clone' in .gitmodules
+2026-12-14T17:54:56.6667415Z ##[warning]The process '/usr/bin/git' failed with exit code 128
+2026-12-14T17:54:56.6860044Z Cleaning up orphan processes
+2026-12-14T17:54:56.7238024Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-python@v5, astral-sh/setup-uv@v5. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

@@ -1,0 +1,53 @@
+工作流：.github/workflows/ci.yml
+提交工作区基线（未提交修复）：6b9d1d657ec93b4a36e5b33ab5160f3c472f6376
+环境：
+uv 0.13.10 (x86_64-unknown-linux-gnu)
+git version 2.43.0
+Python 3.12.16
+
+$ uv sync --dev
+Resolved 11 packages in 1ms
+Checked 7 packages in 0.23ms
+退出码：0
+
+$ uv run pytest
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0
+rootdir: /data/factory-workspaces/auto-20280319-atlas-current-pytest-rootcause
+configfile: pyproject.toml
+testpaths: tests, atlas/endpoint_explorer/tests
+collected 86 items
+
+tests/test_api_catalog.py ......                                         [  6%]
+tests/test_api_diff_cli.py ..                                            [  9%]
+tests/test_api_route_map_cli.py ...                                      [ 12%]
+tests/test_architecture.py ......                                        [ 19%]
+tests/test_architecture_cli.py .....                                     [ 25%]
+tests/test_architecture_diagram_cli.py ...                               [ 29%]
+tests/test_architecture_report_cli.py .                                  [ 30%]
+tests/test_callers.py ....                                               [ 34%]
+tests/test_change_hotspots_smoke.py .                                    [ 36%]
+tests/test_change_impact.py ...                                          [ 39%]
+tests/test_config_usage.py ..                                            [ 41%]
+tests/test_config_usage_cli.py ...                                       [ 45%]
+tests/test_database_map.py ..                                            [ 47%]
+tests/test_dead_code_candidates.py .                                     [ 48%]
+tests/test_dependency_map_cli.py .                                       [ 50%]
+tests/test_duplicate_blocks_cli.py .                                     [ 51%]
+tests/test_env_map_cli.py .                                              [ 52%]
+tests/test_file_history_cli.py ..                                        [ 54%]
+tests/test_git_ownership.py .                                            [ 55%]
+tests/test_history.py .....                                              [ 61%]
+tests/test_history_view.py ....                                          [ 66%]
+tests/test_impact_explorer.py ....                                       [ 70%]
+tests/test_impact_report_smoke.py .                                      [ 72%]
+tests/test_indexer.py ..                                                 [ 74%]
+tests/test_module_graph_smoke.py ..                                      [ 76%]
+tests/test_module_reference_cli.py .                                     [ 77%]
+tests/test_reading_tours.py ..                                           [ 80%]
+tests/test_review.py ..                                                  [ 82%]
+tests/test_route_map.py ...                                              [ 86%]
+tests/test_route_map_extract.py ..                                       [ 88%]
+tests/test_routes.py ....                                                [ 93%]
+tests/test_symbol_calls.py ..                                            [ 95%]
+tests/test_symbol_search_smoke.py 

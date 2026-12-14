@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from codebase_atlas.cli import main
+from codebase_atlas.history import GitHistory
 
 
 def git(
@@ -27,6 +28,19 @@ def git(
 
 
 class FileHistoryCliSmokeTest(unittest.TestCase):
+    def test_records_normalize_git_timestamps(self) -> None:
+        for timestamp, expected in (
+            ("2024-02-03T12:30:00Z", "2024-02-03T12:30:00+00:00"),
+            ("2024-02-03T12:30:00+00:00", "2024-02-03T12:30:00+00:00"),
+            ("2024-02-03T12:30:00+08:00", "2024-02-03T12:30:00+08:00"),
+            ("invalid-date", "invalid-date"),
+        ):
+            with self.subTest(timestamp=timestamp):
+                output = "\x1f".join(
+                    ["a" * 40, "a" * 7, "调整时间格式", "Atlas 测试作者", timestamp]
+                )
+                self.assertEqual(GitHistory._records(output)[0]["date"], expected)
+
     def test_limit_metadata_and_selected_commit_diff(self) -> None:
         temporary_root = Path.cwd() / ".tmp"
         temporary_root.mkdir(exist_ok=True)

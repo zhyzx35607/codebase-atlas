@@ -1,0 +1,26 @@
+
+$ uv run python scripts/smoke_current_pytest_recovery.py
+$ git init -q /data/factory-tmp/auto-20280319-atlas-current-pytest-rootcause/atlas-current-pytest-0kigj9hm
+退出码：0
+stdout:
+(empty)
+stderr:
+(empty)
+示例源码：src/recovery.py
+1: def recover_current_pytest_root_cause():
+2:     return "verified"
+$ /data/factory-workspaces/auto-20280319-atlas-current-pytest-rootcause/.venv/bin/atlas scan /data/factory-tmp/auto-20280319-atlas-current-pytest-rootcause/atlas-current-pytest-0kigj9hm --out /data/factory-tmp/auto-20280319-atlas-current-pytest-rootcause/atlas-current-pytest-0kigj9hm/.atlas
+退出码：0
+stdout:
+Indexed 1 modules and 1 symbols into /data/factory-tmp/auto-20280319-atlas-current-pytest-rootcause/atlas-current-pytest-0kigj9hm/.atlas
+stderr:
+(empty)
+索引符号：{"end_lineno": 2, "id": "recovery:recover_current_pytest_root_cause@1", "kind": "function", "lineno": 1, "module": "recovery", "name": "recover_current_pytest_root_cause", "path": "src/recovery.py", "qualname": "recover_current_pytest_root_cause", "source": "def recover_current_pytest_root_cause():\n    return \"verified\"\n", "start_lineno": 1}
+$ /data/factory-workspaces/auto-20280319-atlas-current-pytest-rootcause/.venv/bin/atlas search recover_current_pytest --atlas /data/factory-tmp/auto-20280319-atlas-current-pytest-rootcause/atlas-current-pytest-0kigj9hm/.atlas --kind function
+退出码：0
+stdout:
+函数  recover_current_pytest_root_cause  src/recovery.py:1
+stderr:
+(empty)
+CLI 冒烟检查通过：recover_current_pytest_root_cause 准确定位到 src/recovery.py:1。
+退出码：0

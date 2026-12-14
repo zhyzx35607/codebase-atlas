@@ -1,10 +1,12 @@
 # Codebase Atlas：本地代码浏览与变更影响分析工具
 
+## 简介
+
 Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 Python 项目建立可点击的代码索引，也能扫描 Python 和 Rust 项目的模块依赖。你可以在浏览器中搜索模块、类和函数，查看源码与导入关系；给定两个 Git 版本或当前工作区后，还能直接看到变更符号、所属模块和静态可解析的直接调用者。
 
 索引和报告保存在指定的本地目录中，项目源码不会上传。
 
-## 功能亮点
+## 功能
 
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
 - 使用 `api-route-map` 生成可离线搜索的 FastAPI 和 Flask 路由地图，查看 HTTP 方法、处理函数及可点击的源码行号。
@@ -20,45 +22,60 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `change-impact` 读取 Git 差异，按符号汇总变更和调用者，并导出带源码行号定位的离线 HTML 报告。
 - 使用 `todo-browser` 从现有代码索引集中浏览 `TODO`、`FIXME`、`HACK` 等待办注释；可按标记、路径和关键词筛选，在 `serve` 页面查看上下文并跳到源码，也可导出 Markdown 清单。
 
-## 安装与快速开始
+## 冷环境安装与验证
 
-需要 Python 3.10 或更新版本、Git，并安装 [uv](https://docs.astral.sh/uv/)。在仓库根目录安装依赖，并运行一条端到端验证命令。它会在临时目录创建示例 Git 仓库，调用已安装的 `atlas` 命令完成索引、符号搜索、源码阅读路线导出及内容核对：
+需要 Python 3.10 或更新版本、Git 和 [uv](https://docs.astral.sh/uv/)。从仓库根目录复制运行下面整段命令。它在系统临时目录中创建独立的临时目录、虚拟环境和 uv 缓存，按 `uv.lock` 安装依赖，然后调用正式 `atlas` CLI 运行端到端烟测。烟测会创建临时 Git 项目，验证索引、符号搜索、函数/类/行范围定位、中文阅读路线、源码摘录和 Git 历史。
 
 ```sh
-: "${TMPDIR:?请先将 TMPDIR 设为仓库外的专用临时目录}"
-mkdir -p "$TMPDIR"
-recovery_dir="$(mktemp -d "$TMPDIR/atlas-quickstart.XXXXXX")"
+set -eu
+repo_root="$(pwd -P)"
+temp_parent="${TMPDIR:-/tmp}"
+mkdir -p "$temp_parent"
+temp_parent="$(cd "$temp_parent" && pwd -P)"
+case "$temp_parent/" in
+  "$repo_root/"*) printf 'TMPDIR 必须位于仓库之外：%s\n' "$temp_parent" >&2; exit 1 ;;
+esac
+recovery_dir="$(mktemp -d "$temp_parent/codebase-atlas-verify.XXXXXX")"
+mkdir -p "$recovery_dir/tmp"
 export UV_PROJECT_ENVIRONMENT="$recovery_dir/venv"
 export UV_CACHE_DIR="$recovery_dir/uv-cache"
 export PYTHONDONTWRITEBYTECODE=1
 printf '本次验证目录：%s\n' "$recovery_dir"
-uv sync --locked --dev
-uv run python scripts/smoke_code_reading_recovery.py
+TMPDIR="$recovery_dir/tmp" uv sync --locked --dev
+TMPDIR="$recovery_dir/tmp" uv run --locked atlas --help
+TMPDIR="$recovery_dir/tmp" uv run --locked python scripts/smoke_code_reading_recovery.py
 ```
 
-烟测成功时最后一行应为：
+安装和帮助命令应以退出码 `0` 完成。烟测结束时最后一行应为：
 
 ```text
 代码阅读恢复冒烟通过：扫描、符号定位、函数/类/行范围、中文讲解、源码摘录及 Git 历史均正常。
 ```
 
-此前的输出会展示各次 `atlas` 命令的退出码、`orders.py` 源码位置及阅读路线核验结果。若要浏览自己的项目，可另行建立索引并启动本地服务：
+## 启动与浏览项目
+
+验证完成后，在同一个终端中将 `/path/to/your/project` 换成待浏览的项目目录。`scan` 会把索引写入 `--out` 指定的目录；`serve` 默认监听 `127.0.0.1:8000` 并持续运行：
 
 ```sh
-uv run atlas scan /path/to/your/project --out "$recovery_dir/index"
-uv run atlas serve "$recovery_dir/index"
+uv run --locked atlas scan /path/to/your/project --out "$recovery_dir/index"
+uv run --locked atlas serve "$recovery_dir/index"
 ```
 
-服务会在终端显示本地地址并保持运行；在浏览器中打开该地址，按 `Ctrl-C` 停止服务。索引、依赖图和影响分析均保存在指定的本地目录中，无法静态确认的引用会单独标注。
+服务启动后，终端会显示类似 `Serving /tmp/codebase-atlas-verify.xxxxxx/index at http://127.0.0.1:8000` 的地址。在浏览器中打开该地址，按 `Ctrl-C` 停止服务。也可指定监听地址和端口，例如 `--host 127.0.0.1 --port 8080`。
 
-确认不再使用本次虚拟环境和索引后，可在同一终端清理本次目录；若安装或烟测中断，也可先清理它再重跑。不要删除整个 `TMPDIR`：
+## 常见启动失败恢复
 
-```sh
-unset UV_PROJECT_ENVIRONMENT UV_CACHE_DIR PYTHONDONTWRITEBYTECODE
-rm -rf -- "$recovery_dir"
-```
+- 安装遇到网络下载超时，可在同一终端运行 `export UV_HTTP_TIMEOUT=180`，然后重试 `TMPDIR="$recovery_dir/tmp" uv sync --locked --dev`。`--locked` 会使用现有锁文件。
+- 提示找不到 `atlas` 时，先确认 `uv sync --locked --dev` 成功，再用 `uv run --locked atlas ...` 启动命令。
+- 提示临时目录不可写时，将 `TMPDIR` 设置为仓库外可写目录后重新运行验证命令。
+- 若安装或烟测中断，可在同一终端清理本次目录后重新运行整段命令。成功后也可这样释放空间：
 
-若安装遇到网络下载超时，可先运行 `export UV_HTTP_TIMEOUT=180`，再重试 `uv sync --locked --dev`；若提示找不到 `atlas`，请确认安装命令以退出码 `0` 完成，并通过 `uv run` 启动 CLI。若临时目录不可写，请将 `TMPDIR` 改为仓库外的可写目录后重试。
+  ```sh
+  unset UV_PROJECT_ENVIRONMENT UV_CACHE_DIR PYTHONDONTWRITEBYTECODE
+  rm -rf -- "$recovery_dir"
+  ```
+
+不要删除整个 `TMPDIR`，该目录可能被其他程序使用。
 
 如果只想快速确认变更影响功能已经可用，可直接运行仓库附带的真实 Git 示例（脚本会在临时目录创建提交，不使用 Mock）：
 
@@ -534,7 +551,7 @@ uv run atlas change-impact --repo /path/to/repo --working-tree --file src/servic
 
 ## 开发
 
-在仓库根目录运行。冷环境验证要求 `TMPDIR` 指向仓库外可写的专用临时目录；以下命令会创建全新的虚拟环境和空缓存，不复用仓库内的 `.venv`，并锁定仓库中的 `uv.lock`。首次安装需要联网，CI 使用 Python 3.12。
+以下命令用于完整开发验证，会运行 pytest、Ruff、端到端烟测和构建。请在仓库根目录运行，并将 `TMPDIR` 指向仓库外可写的专用临时目录；命令会创建独立虚拟环境和空缓存，依据 `uv.lock` 安装依赖。首次安装需要联网，CI 使用 Python 3.12。日常安装和快速烟测见上方“冷环境安装与验证”。
 
 ```sh
 : "${TMPDIR:?请先将 TMPDIR 设为仓库外的专用临时目录}"

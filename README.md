@@ -12,6 +12,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `search` 按名称片段或字符顺序模糊查找函数、类、方法和文件；终端及浏览器结果都会显示类型、路径和行号。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
+- 使用 `module-deps` 查询指定模块的依赖关系，并以文本或 Mermaid 格式输出，便于在终端查看或继续编辑图表。
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
 - 使用 `history file` 按路径查看 Git 提交时间、作者、说明和代码差异；也可生成离线报告，并用 `history view` 浏览文件、Python 类或函数的演进时间线。
@@ -221,6 +222,20 @@ uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependen
 ```
 
 省略 `--html` 时，文件默认写入项目的 `.atlas/dependency-map.html`。打开 HTML 后，可按软件包、目录或语言筛选；点击模块节点可高亮它依赖的模块和依赖它的模块，并查看源码、符号和关系。源码链接包含文件路径与行号。图表可离线打开，无需启动 `serve`。示例项目见 [`examples/dependency_map/`](examples/dependency_map/README.md)。
+
+## 查询单个模块的依赖
+
+`atlas module-deps <project> <module> [--format text|mermaid] [--out PATH]` 查询指定模块的直接依赖。`<project>` 是项目源码根目录；`<module>` 可使用索引 module id（例如 `sample_store.checkout`）或精确的项目相对源码路径。命令优先匹配 module id；路径会统一斜杠并忽略开头的 `./`。`--format` 默认是 `text`；省略 `--out` 时结果输出到终端，指定 `--out` 可将结果写入文件。Mermaid 格式既可直接输出到终端，也可保存为 `.mmd` 文件。
+
+使用仓库附带的商店项目查询 `sample_store.checkout`，或将 Mermaid 图保存到文件：
+
+```sh
+uv run atlas module-deps examples/dependency_map/project sample_store.checkout
+uv run atlas module-deps examples/dependency_map/project sample_store.checkout --format mermaid
+uv run atlas module-deps examples/dependency_map/project sample_store.checkout --format mermaid --out /tmp/checkout-deps.mmd
+```
+
+结果只包含已解析的项目内直接依赖；没有匹配到依赖时会明确显示空结果。箭头从指定模块指向其依赖模块。若提示找不到模块，请检查命令输出中的候选 module id 和源码路径，并确认 `<project>` 指向包含目标源码的项目根目录。
 
 需要 JSON 数据时，可使用 `atlas graph` 扫描并同时导出 JSON 和 HTML。图中箭头从模块指向其依赖项，节点显示模块名、源码位置和关系数量；同一模块对的多次导入或调用会合并到一条边。
 

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,6 +22,52 @@ def _git(repository: Path, *arguments: str) -> str:
         text=True,
     )
     return result.stdout.strip()
+
+
+def _repository_state(repository: Path) -> dict[str, str]:
+    diff = subprocess.run(
+        ["git", "-C", str(repository), "diff", "--quiet", "HEAD", "--"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert diff.returncode == 0, (
+        "测试仓库工作区不应有差异："
+        f"git diff --quiet HEAD -- 返回 {diff.returncode}"
+    )
+    tracked = _git(repository, "ls-files", "-s")
+    return {
+        "branch": _git(repository, "rev-parse", "--abbrev-ref", "HEAD"),
+        "head": _git(repository, "rev-parse", "HEAD"),
+        "status": _git(
+            repository, "status", "--porcelain=v1", "--untracked-files=all"
+        ),
+        "tracked": tracked,
+        "tracked_sha256": hashlib.sha256(tracked.encode("utf-8")).hexdigest(),
+        "diff_quiet": "通过",
+    }
+
+
+def _run_repository_command(
+    repository: Path,
+    command: list[str],
+    *,
+    label: str,
+    stdout: Callable[[str], Any] | None = None,
+) -> Any:
+    before = _repository_state(repository)
+    result = subprocess.run(
+        command,
+        cwd=_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    after = _repository_state(repository)
+    assert after == before, f"{label} 修改了测试仓库 Git 状态：{before!r} -> {after!r}"
+    if stdout is None:
+        return result.stdout
+    return stdout(result.stdout)
 
 
 def _run_cli(repository: Path, base: str, head: str, *, json_output: bool) -> str:
@@ -38,13 +85,43 @@ def _run_cli(repository: Path, base: str, head: str, *, json_output: bool) -> st
     ]
     if json_output:
         command.extend(["--format", "json"])
-    result = subprocess.run(
+    return _run_repository_command(
+        repository,
         command,
+        label=f"git-changed-symbols {base} -> {head}",
+    )
+
+
+def _run_scan(repository: Path, index: Path) -> str:
+    assert not index.is_relative_to(repository), "索引输出必须位于被测仓库之外"
+    command = [
+        sys.executable,
+        "-m",
+        "atlas",
+        "scan",
+        str(repository),
+        "--out",
+        str(index),
+    ]
+    output = _run_repository_command(repository, command, label="atlas scan")
+    index_json = index / "index.json"
+    assert index_json.is_file(), f"索引文件不存在：{index_json}"
+    data = json.loads(index_json.read_text(encoding="utf-8"))
+    assert data.get("modules"), "真实索引没有记录模块"
+    return output
+
+
+def _run_help(command: list[str]) -> str:
+    result = subprocess.run(
+        [*command, "git-changed-symbols", "--help"],
         cwd=_ROOT,
         check=True,
         capture_output=True,
         text=True,
     )
+    assert "用法：" in result.stdout
+    for marker in ("基准版本", "目标版本", "仓库目录", "输出格式"):
+        assert marker in result.stdout
     return result.stdout
 
 
@@ -148,19 +225,66 @@ def _check_diff_report(report: dict[str, Any]) -> None:
     assert all("legacy_rate" in _owner_names(record) for record in legacy_lines)
 
 
+def _check_reverse_diff_report(report: dict[str, Any]) -> None:
+    assert report["schema"] == "codebase-atlas.git-changed-symbols.v1"
+    pricing = _file_record(report, "src/shop/pricing.py")
+    assert pricing["status"] == "M"
+    assert pricing["added"] == 1 and pricing["deleted"] == 1
+    (deleted_return,) = _changes(pricing, "deleted")
+    (added_return,) = _changes(pricing, "added")
+    assert deleted_return["content"] == "    return amount * 0.2"
+    assert added_return["content"] == "    return amount * 0.1"
+    assert "calculate_discount" in _owner_names(deleted_return)
+    assert "calculate_discount" in _owner_names(added_return)
+
+    campaign = _file_record(report, "src/shop/campaign.py")
+    assert campaign["status"] == "D"
+    assert campaign["added"] == 0 and campaign["deleted"] == 5
+    campaign_lines = _changes(campaign, "deleted")
+    assert [record["line"] for record in campaign_lines] == [1, 2, 3, 4, 5]
+    unowned_line = next(
+        record
+        for record in campaign_lines
+        if record["content"] == "# This module-level note has no symbol owner."
+    )
+    assert unowned_line["symbols"] == []
+    function_line = next(record for record in campaign_lines if record["line"] == 5)
+    assert "campaign_rate" in _owner_names(function_line)
+
+    legacy = _file_record(report, "src/shop/legacy.py")
+    assert legacy["status"] == "A"
+    assert legacy["added"] == 2 and legacy["deleted"] == 0
+    legacy_lines = _changes(legacy, "added")
+    assert [record["line"] for record in legacy_lines] == [1, 2]
+    assert all("legacy_rate" in _owner_names(record) for record in legacy_lines)
+
+
 def main() -> None:
     temporary_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).expanduser()
     temporary_root.mkdir(parents=True, exist_ok=True)
+    help_commands = (
+        [sys.executable, "-m", "atlas"],
+        ["uv", "run", "atlas"],
+        ["uv", "run", "codebase-atlas"],
+    )
+    for command in help_commands:
+        _run_help(command)
+
     with tempfile.TemporaryDirectory(
         prefix="git-changed-symbols-", dir=temporary_root
     ) as temporary:
-        repository = Path(temporary) / "shop"
+        root = Path(temporary)
+        repository = root / "shop"
+        index = root / "atlas-index"
         base, head = _initialize_repository(repository)
+        initial_state = _repository_state(repository)
+        assert initial_state["branch"] == "main"
 
-        output = _run_cli(repository, base, head, json_output=True)
-        _check_diff_report(json.loads(output))
+        _run_scan(repository, index)
+        forward_output = _run_cli(repository, base, head, json_output=True)
+        _check_diff_report(json.loads(forward_output))
 
-        terminal = _run_cli(repository, base, head, json_output=False)
+        forward_terminal = _run_cli(repository, base, head, json_output=False)
         for expected in (
             "修改 src/shop/pricing.py",
             "新增 src/shop/campaign.py",
@@ -168,16 +292,41 @@ def main() -> None:
             "未映射到符号",
             "campaign_rate",
         ):
-            assert expected in terminal, f"terminal report misses {expected!r}"
+            assert expected in forward_terminal, f"terminal report misses {expected!r}"
+
+        reverse_output = _run_cli(repository, head, base, json_output=True)
+        _check_reverse_diff_report(json.loads(reverse_output))
+        reverse_terminal = _run_cli(repository, head, base, json_output=False)
+        for expected in (
+            "修改 src/shop/pricing.py",
+            "删除 src/shop/campaign.py",
+            "新增 src/shop/legacy.py",
+            "未映射到符号",
+            "campaign_rate",
+        ):
+            assert expected in reverse_terminal, f"reverse report misses {expected!r}"
 
         unchanged = json.loads(_run_cli(repository, base, base, json_output=True))
         assert unchanged["data"]["files"] == []
         unchanged_terminal = _run_cli(repository, base, base, json_output=False)
         assert "没有发现差异文件" in unchanged_terminal
 
+        final_state = _repository_state(repository)
+        assert final_state == initial_state
+        print(f"临时 Git 仓库：{repository}")
+        print(f"索引输出（仓库外）：{index / 'index.json'}")
+        print(f"两次提交：base={base}，head={head}")
+        print("比较方向：base → head、head → base，以及 base = head 空差异")
         print(
-            "git-changed-symbols 冒烟验证通过：函数修改、新增与删除文件、"
-            "未映射行、变更方向及 base=head 空差异均已核对。"
+            "工作区与分支核验通过："
+            f"分支={final_state['branch']}，HEAD={final_state['head']}，"
+            f"status={final_state['status']!r}，"
+            f"git diff --quiet HEAD --={final_state['diff_quiet']}，"
+            f"git ls-files -s SHA256={final_state['tracked_sha256']}"
+        )
+        print(
+            "git-changed-symbols 冒烟验证通过：真实 scan、修改/新增/删除文件、"
+            "未映射行、正反比较方向及 CLI 入口帮助均已核对。"
         )
 
 

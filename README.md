@@ -61,14 +61,16 @@ uv sync --dev && \
 
 ## 冷启动与增量索引
 
-第一次为项目建立浏览器索引时使用 `scan`。它会读取项目源码，并将完整索引写入 `--out` 指定的目录。后续运行 `incremental-index`，Atlas 会读取已有的 `index.json` 和 Git 版本，只重新解析新增或修改的文件，移除已删除文件，再更新依赖关系。
+第一次为项目建立索引时使用 `scan`。它会读取项目源码，并将完整索引写入 `--out` 指定的目录。源码发生变化后，在同一个项目目录和同一个索引目录上运行 `incremental-index`，Atlas 会根据文件内容指纹重新解析新增或修改的文件、移除已删除文件，再更新依赖关系。它不会在查询时自动检查源码；修改后必须先更新索引再查询。
 
 ```sh
 uv run atlas scan /path/to/project --out /path/to/project/.atlas
 uv run atlas incremental-index /path/to/project --atlas /path/to/project/.atlas
 ```
 
-增量命令会输出 `updated`、`skipped`、`failed` 和 `deleted` 的摘要，并逐行列出本次变化文件。索引会保存这些计数，以及 `changed_files`、`git_revision` 和 `last_incremental_update`。`changed_files` 是相对路径列表；`changed_file_details` 另存每个路径的状态（`added`、`modified` 或 `deleted`），供后续影响查询使用。没有变化的文件会计入 `skipped`，因此可以安全地重复运行命令。
+增量命令按 `.py` 和 `.rs` 文件的 SHA-256 内容指纹检测变化，不依赖 Git 才能发现修改；Git revision 和工作区状态仅作为附加元数据保存。命令会输出更新、跳过、失败和删除的摘要，并逐行列出本次变化文件。索引会保存这些计数，以及 `changed_files`、`git_revision` 和 `last_incremental_update`。`changed_files` 是相对路径列表；`changed_file_details` 另存每个路径的状态（`added`、`modified` 或 `deleted`），供后续影响查询使用。没有变化的文件会计入跳过，因此可以安全地重复运行命令。
+
+适用范围是 Atlas 当前支持解析的 Python（`.py`）和 Rust（`.rs`）源码。项目路径应指向同一份源码树，`--atlas` 应指向该项目首次 `scan --out` 创建的索引目录（也可直接指定该目录下的 `index.json`）；若更换索引位置或索引损坏，请重新执行 `scan` 建立完整索引。其他语言文件不会由此命令索引。
 
 单个文件解析失败时，Atlas 不会用不完整解析结果覆盖已有的有效记录。已有文件继续使用上一次成功解析的记录，失败路径会列入 `failed`；新增文件会保留解析错误记录并列入 `failed`。修复源码后再次运行同一条 `incremental-index` 命令即可重试，其他文件的成功更新和删除记录仍会保留。
 

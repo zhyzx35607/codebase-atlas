@@ -25,7 +25,7 @@
 | `uv run ruff format --check .` | 通过，284 个文件格式正确 |
 | `uv build` | 通过，生成 sdist 与 wheel |
 
-目标功能真实 Git 两提交验收：`uv run python scripts/smoke_git_changed_symbols.py` 通过。临时仓库为 `/data/factory-tmp/auto-20261220-atlas-git-change-symbols/git-changed-symbols-b9v5nae9/shop`，索引位于仓库外；`base=7ca60a621b6c4b48aa973e3427d5b9251ac6a909`、`head=793ad5fb70083c507cd9d946740b11309ad42f32`。验收覆盖 `base → head`、`head → base`、`base = head` 空差异、修改/新增/删除文件、未映射行、CLI 帮助；结束时 `status=''`、`git diff --quiet HEAD --=通过`，`git ls-files -s SHA256=7f744bb52e604c18a492e8c2bc46536b75784b9ba343c43af487678b62c46b6c`。
+目标功能真实 Git 两提交验收：`uv run python scripts/smoke_git_changed_symbols.py` 通过。临时仓库为 `/data/factory-tmp/auto-20261220-atlas-git-change-symbols/git-changed-symbols-b9v5nae9/shop`，索引位于仓库外；`base=7ca60a621b6c4b48aa973e3427d5b9251ac6a909`、`head=793ad5fb70083c507cd9d946740b11309ad42f32`。验收覆盖 `base → head`、`head → base`、`base = head` 空差异、修改/新增/删除文件、未映射行、CLI 帮助；结束时 `status=''`；`git diff --quiet HEAD --` 通过；`git ls-files -s` SHA256=`7f744bb52e604c18a492e8c2bc46536b75784b9ba343c43af487678b62c46b6c`。
 
 脱敏与 secret 检查均通过：`uv run python scripts/smoke_env_guide.py` 验证环境值隔离；`uv run pytest -q tests/test_api_catalog.py::test_sensitive_defaults_are_redacted_from_catalog_outputs` 为 1 项通过；`gitleaks detect --source . --redact` 扫描 22 个提交且未发现泄漏；`git diff --check` 通过。
 

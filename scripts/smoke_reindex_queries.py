@@ -210,32 +210,37 @@ def main() -> int:
     if uv is None:
         raise RuntimeError("未找到 uv，无法构建离线 wheel")
 
+    persisted_log = os.environ.get("ATLAS_REINDEX_SMOKE_LOG")
+    log_source: Path | None = None
+
     cache = Path(os.environ.get("UV_CACHE_DIR", "/data/goal-cache/uv"))
     if not cache.is_dir():
         cache = temporary_root / "atlas-reindex-uv-cache"
 
-    with tempfile.TemporaryDirectory(
-        prefix="atlas-reindex-queries-", dir=temporary_root
-    ) as temporary:
-        workspace = Path(temporary)
-        project = workspace / "project"
-        project.mkdir()
-        atlas = workspace / "atlas"
-        wheel_dir = workspace / "wheel"
-        venv = workspace / "venv"
-        wheel_dir.mkdir()
-        _write_fixture(project)
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="atlas-reindex-queries-", dir=temporary_root
+        ) as temporary:
+            workspace = Path(temporary)
+            project = workspace / "project"
+            project.mkdir()
+            atlas = workspace / "atlas"
+            wheel_dir = workspace / "wheel"
+            venv = workspace / "venv"
+            wheel_dir.mkdir()
+            _write_fixture(project)
 
-        runner = Runner(workspace, cache)
-        runner.run(
+            runner = Runner(workspace, cache)
+            log_source = runner.log_path
+            runner.run(
             [uv, "build", "--wheel", "--out-dir", str(wheel_dir)],
             cwd=REPOSITORY,
             timeout=120,
-        )
-        wheels = sorted(wheel_dir.glob("*.whl"))
-        if len(wheels) != 1:
-            raise AssertionError(f"没有得到唯一 wheel：{wheels!r}")
-        runner.run(
+            )
+            wheels = sorted(wheel_dir.glob("*.whl"))
+            if len(wheels) != 1:
+                raise AssertionError(f"没有得到唯一 wheel：{wheels!r}")
+            runner.run(
             [
                 uv,
                 "venv",
@@ -246,12 +251,16 @@ def main() -> int:
             ],
             cwd=workspace,
             timeout=60,
-        )
-        venv_python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-        cli = venv / (
-            "Scripts/codebase-atlas.exe" if os.name == "nt" else "bin/codebase-atlas"
-        )
-        runner.run(
+            )
+            venv_python = venv / (
+                "Scripts/python.exe" if os.name == "nt" else "bin/python"
+            )
+            cli = venv / (
+                "Scripts/codebase-atlas.exe"
+                if os.name == "nt"
+                else "bin/codebase-atlas"
+            )
+            runner.run(
             [
                 uv,
                 "pip",
@@ -264,10 +273,10 @@ def main() -> int:
             ],
             cwd=workspace,
             timeout=60,
-        )
-        if not cli.is_file():
-            raise AssertionError(f"wheel 安装后没有生成 CLI：{cli}")
-        command = [str(cli)]
+            )
+            if not cli.is_file():
+                raise AssertionError(f"wheel 安装后没有生成 CLI：{cli}")
+            command = [str(cli)]
 
         runner.run(command + ["scan", str(project), "--out", str(atlas)], cwd=project)
         _assert_search(
@@ -552,9 +561,14 @@ def main() -> int:
             if rejected.returncode == 0:
                 raise AssertionError(f"旧符号 {old_symbol} 不应继续可查询")
 
-    print(
-        "增量查询恢复冒烟通过：已安装 wheel 的 search、callers 和 symbol-calls 均读取更新后的索引。"
-    )
+        print(
+            "增量查询恢复冒烟通过：已安装 wheel 的 search、callers 和 symbol-calls 均读取更新后的索引。"
+        )
+    finally:
+        if persisted_log and log_source and log_source.is_file():
+            destination = Path(persisted_log)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(log_source, destination)
     return 0
 
 

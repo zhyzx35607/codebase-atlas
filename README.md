@@ -1,6 +1,6 @@
 # Codebase Atlas：本地代码浏览与变更影响分析工具
 
-Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 Python 项目建立可点击的代码索引，也能扫描 Python 和 Rust 项目的模块依赖。你可以在浏览器中搜索模块、类和函数，查看源码与导入关系；给定两个 Git 版本或当前工作区后，还能直接看到变更符号、所属模块和静态可解析的直接调用者。
+Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 Python 项目建立可点击的代码索引，也能扫描 Python 和 Rust 项目的模块依赖。你可以在终端模糊搜索函数、类、方法和文件，直接阅读带行号的源码片段，也可以在浏览器中查看源码与导入关系；给定两个 Git 版本或当前工作区后，还能直接看到变更符号、所属模块和静态可解析的直接调用者。
 
 索引和报告保存在指定的本地目录中，项目源码不会上传。
 
@@ -9,7 +9,7 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
 - 使用 `incremental-index` 在首次扫描后只更新新增或修改的文件，处理删除文件，并在解析失败后保留可用的旧索引以便重试。
 - 使用 `api-route-map` 生成可离线搜索的 FastAPI 和 Flask 路由地图，查看 HTTP 方法、处理函数及可点击的源码行号。
-- 使用 `search` 按名称片段或字符顺序模糊查找函数、类、方法和文件；终端及浏览器结果都会显示类型、路径和行号。
+- 使用 `search` 按名称片段或字符顺序模糊查找函数、类、方法和文件；函数、类和方法的终端结果默认附上带真实行号的定义源码片段，浏览器结果可点击跳转到源码。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
 - 使用 `module-deps` 查询指定模块的依赖关系，并以文本或 Mermaid 格式输出，便于在终端查看或继续编辑图表。
@@ -47,6 +47,18 @@ TMPDIR="$PWD/.tmp" UV_PROJECT_ENVIRONMENT="$PWD/.tmp/venv" \
 
 脚本会同时检查终端报告中的变更符号、调用者和模块摘要，以及 HTML 报告中的源码定位链接。
 
+### 一键运行内置示例
+
+没有待分析项目也可以立即体验。在本仓库根目录复制执行以下命令，即可安装依赖、为内置图书馆示例生成索引并启动浏览器服务：
+
+```sh
+uv sync --dev && \
+  uv run atlas scan examples/reading_tours/project --out .atlas && \
+  uv run atlas serve .atlas
+```
+
+打开终端打印的地址（默认 `http://127.0.0.1:8000`），搜索 `Library` 或 `load_library`，选择结果即可阅读定义源码。服务在前台运行，按 `Ctrl+C` 停止；若默认端口被占用，可改用 `uv run atlas serve .atlas --port 8001`。索引保存在当前目录的 `.atlas/` 中；分析自己的项目时，只需将扫描路径替换为项目根目录。CLI 同时提供等价入口 `atlas` 和 `codebase-atlas`。
+
 ## 冷启动与增量索引
 
 第一次为项目建立浏览器索引时使用 `scan`。它会读取项目源码，并将完整索引写入 `--out` 指定的目录。后续运行 `incremental-index`，Atlas 会读取已有的 `index.json` 和 Git 版本，只重新解析新增或修改的文件，移除已删除文件，再更新依赖关系。
@@ -79,15 +91,51 @@ uv run python scripts/smoke_incremental_index.py
 
 ## 模糊搜索函数、类、方法和文件
 
-为目标项目建立索引后，可以在终端输入名称片段，或只记得按顺序出现的几个字符；搜索不区分大小写，并优先显示完整匹配和连续片段匹配。每项结果都包含类型、相对路径和定义行号。`--kind` 可将结果限制为类、函数、方法或文件，省略时会搜索所有类型；类型值支持 `class`、`function`、`method`、`file` 及对应的中文名称。
+`atlas search QUERY --atlas INDEX [--kind TYPE] [--limit N]` 从已有索引中查找符号和文件，不会自动扫描项目。输入名称片段或按顺序出现的几个字符即可查询；搜索不区分大小写，并优先显示完整匹配和连续片段匹配。查询会匹配名称、限定名和项目相对路径，不是全文内容搜索。
+
+先运行 `atlas scan PROJECT --out INDEX` 建立索引，再将同一个 `INDEX` 传给 `search --atlas`。以下命令可直接在本仓库根目录运行，分别查询示例中的函数和类：
 
 ```sh
-uv run atlas scan . --out .atlas
-uv run atlas search index_project --kind function
-uv run atlas search idxprj --kind function --atlas .atlas --limit 10
+uv run atlas scan examples/reading_tours/project --out .atlas
+uv run atlas search load_library --atlas .atlas --kind function
+uv run atlas search Library --atlas .atlas --kind class
 ```
 
-`--atlas` 可指定索引目录或 `index.json` 文件，默认使用当前目录下的 `.atlas`。在浏览器中运行 `uv run atlas serve .atlas`，阅读页面左侧的搜索框可模糊查找代码，并用“符号类型”筛选；结果会显示类型、路径和行号。点击函数、类或方法可查看符号详情及定义源码，点击文件结果可打开该文件对应的源码位置。
+每项终端结果显示类型、限定名、项目相对路径和定义行号；函数、类和方法的结果默认附上带真实源码行号的定义片段，便于不离开终端就确认是否找到目标。路径相对于被扫描的项目根目录，而不是执行命令时所在的目录。若索引中没有对应源码片段，命令会给出提示。例如，查询 `load_library` 的输出为：
+
+```text
+函数  load_library  reading_app.py:14
+  14 | def load_library(path: str) -> Library:
+  15 |     """读取文本文件中的书名，并构造可查询的图书馆。"""
+  16 |     with open(path, encoding="utf-8") as source:
+  17 |         books = [line.strip() for line in source if line.strip()]
+  18 |     return Library(books)
+```
+
+| 参数 | 用法与默认值 |
+| --- | --- |
+| `QUERY` | 必填且不能为空；可使用名称片段、限定名、路径或字符序列。 |
+| `--atlas INDEX` | 索引目录或 `index.json` 文件；默认读取当前目录下的 `.atlas`。 |
+| `--kind TYPE` | 限制结果类型：`class`（类）、`function`（函数）、`method`（方法）、`file`（文件）；也接受对应中文名称，省略则搜索全部类型。 |
+| `--limit N` | 最多显示的结果数，默认 `20`，必须是正整数。 |
+
+同一索引还可以用于模糊匹配、方法筛选和文件查询：
+
+```sh
+uv run atlas search ldlbry --atlas .atlas --kind function --limit 5
+uv run atlas search find --atlas .atlas --kind 方法
+uv run atlas search reading_app.py --atlas .atlas/index.json --kind file
+```
+
+未命中时，命令会明确提示没有找到匹配的符号或文件。若提示索引不存在，请先检查 `scan --out` 与 `search --atlas` 是否指向同一位置；源码修改后，应重新扫描或运行 `incremental-index` 更新索引，再查询最新定义。
+
+运行 `uv run atlas serve .atlas` 后，也可以在浏览器阅读页左侧的搜索框中模糊查找代码，并用“符号类型”筛选。结果显示类型、路径和行号；点击函数、类或方法可查看符号详情及定义源码，点击文件结果可打开该文件对应的源码位置。
+
+只验证符号搜索流程时，可从源码仓库直接运行以下冒烟脚本。脚本在临时目录创建真实 Python 示例，通过正式 CLI 建立索引，检查函数、类查询以及无匹配提示：
+
+```sh
+python scripts/smoke_symbol_search.py
+```
 
 仓库级端到端烟测会从实际源码建立索引，执行 CLI 搜索，并通过本地 HTTP 服务验证阅读页的源码导航；运行 `uv run pytest -q tests/test_symbol_search_smoke.py` 即可复查，全程使用真实索引而不依赖 Mock。
 

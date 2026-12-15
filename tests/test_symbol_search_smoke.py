@@ -30,53 +30,67 @@ def test_repository_index_searches_from_cli_and_served_reader(tmp_path: Path) ->
 
     index = json.loads((atlas_dir / "index.json").read_text(encoding="utf-8"))
     assert not any(".tmp" in Path(module["path"]).parts for module in index["modules"])
-    target = next(
-        symbol
+    targets = {
+        symbol["qualname"]: symbol
         for symbol in index["symbols"]
-        if symbol["name"] == "index_project"
-        and symbol["path"] == "src/codebase_atlas/indexer.py"
-    )
-    location = f"{target['path']}:{target['lineno']}"
+        if symbol["path"] == "src/codebase_atlas/indexer.py"
+    }
 
-    search = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "atlas",
-            "search",
-            "index_proj",
-            "--atlas",
-            str(atlas_dir),
-            "--kind",
-            "function",
-        ],
-        cwd=repository,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    assert "函数" in search.stdout
-    assert "index_project" in search.stdout
-    assert location in search.stdout
+    def search(query: str, kind: str) -> str:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "atlas",
+                "search",
+                query,
+                "--atlas",
+                str(atlas_dir),
+                "--kind",
+                kind,
+                "--limit",
+                "1",
+            ],
+            cwd=repository,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        assert not result.stderr
+        return result.stdout
 
-    class_search = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "atlas",
-            "search",
-            "index_proj",
-            "--atlas",
-            str(atlas_dir),
-            "--kind",
-            "class",
-        ],
-        cwd=repository,
-        check=True,
-        capture_output=True,
-        text=True,
+    for query, kind, label, qualname in (
+        ("index_proj", "function", "函数", "index_project"),
+        ("_SymbolCollector", "class", "类", "_SymbolCollector"),
+        (
+            "_SymbolCollector.visit_ClassDef",
+            "method",
+            "方法",
+            "_SymbolCollector.visit_ClassDef",
+        ),
+    ):
+        target = targets[qualname]
+        location = f"{target['path']}:{target['lineno']}"
+        output = search(query, kind)
+        assert output.splitlines()[0] == f"{label}  {qualname}  {location}"
+        declaration = target["source"].splitlines()[0]
+        source_lines = (
+            (repository / target["path"]).read_text(encoding="utf-8").splitlines()
+        )
+        assert declaration == source_lines[target["lineno"] - 1]
+        assert re.search(
+            rf"^\s+{target['lineno']} \| {re.escape(declaration)}$",
+            output,
+            re.MULTILINE,
+        )
+
+    assert search("index_proj", "class").strip() == (
+        "没有找到与“index_proj”匹配的符号或文件。"
     )
-    assert "index_project" not in class_search.stdout
+    missing_query = "atlas_symbol_search_no_such_symbol_8f0967e6"
+    assert search(missing_query, "function").strip() == (
+        f"没有找到与“{missing_query}”匹配的符号或文件。"
+    )
 
     server = subprocess.Popen(
         [
@@ -111,13 +125,15 @@ def test_repository_index_searches_from_cli_and_served_reader(tmp_path: Path) ->
 
         assert 'id="search-input"' in page
         assert 'id="search-results"' in page
+        assert 'id="kind-filter"' in page
+        target = targets["index_project"]
         served_target = next(
             symbol
             for symbol in served_index["symbols"]
             if symbol["name"] == "index_project"
             and symbol["path"] == "src/codebase_atlas/indexer.py"
         )
-        assert f"{served_target['path']}:{served_target['lineno']}" == location
+        assert served_target == target
         assert (
             "${item.path}:${record.type === 'module' ? record.line : item.lineno}"
             in app

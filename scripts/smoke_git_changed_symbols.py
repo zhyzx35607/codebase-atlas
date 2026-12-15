@@ -8,8 +8,9 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,16 +33,13 @@ def _repository_state(repository: Path) -> dict[str, str]:
         text=True,
     )
     assert diff.returncode == 0, (
-        "测试仓库工作区不应有差异："
-        f"git diff --quiet HEAD -- 返回 {diff.returncode}"
+        f"测试仓库工作区不应有差异：git diff --quiet HEAD -- 返回 {diff.returncode}"
     )
     tracked = _git(repository, "ls-files", "-s")
     return {
         "branch": _git(repository, "rev-parse", "--abbrev-ref", "HEAD"),
         "head": _git(repository, "rev-parse", "HEAD"),
-        "status": _git(
-            repository, "status", "--porcelain=v1", "--untracked-files=all"
-        ),
+        "status": _git(repository, "status", "--porcelain=v1", "--untracked-files=all"),
         "tracked": tracked,
         "tracked_sha256": hashlib.sha256(tracked.encode("utf-8")).hexdigest(),
         "diff_quiet": "通过",

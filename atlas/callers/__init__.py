@@ -12,6 +12,8 @@ from atlas.symbol_calls import render_html as render_symbol_calls_html
 def analyze(
     project: str | Path,
     *,
+    index_path: str | Path | None = None,
+    root_path: str | Path | None = None,
     symbol: str | None = None,
     file: str | None = None,
     line: int | None = None,
@@ -22,6 +24,8 @@ def analyze(
         raise ValueError("--depth 必须是大于 0 的整数")
     report = analyze_symbol_calls(
         project,
+        index_path=index_path,
+        root_path=root_path,
         symbol=symbol,
         file=file,
         line=line,

@@ -5,20 +5,24 @@
 从仓库根目录将项目安装到临时环境，再运行真实 CLI 冒烟脚本：
 
 ```sh
-export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv"
+export TMPDIR="${TMPDIR:-/tmp}"
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
+export UV_CACHE_DIR="$TMPDIR/uv-cache"
 uv sync
-UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run python examples/callers/smoke.py
+uv run python examples/callers/smoke.py
 ```
 
-示例源码位于 `project/sample_store/`。手动查看调用链和离线 HTML 报告：
+示例源码位于 `project/sample_store/`。先生成索引，再用索引目录查询三层调用链。第二条查询命令也展示了直接指定 `index.json` 的方式：
 
 ```sh
-UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run atlas callers examples/callers/project --symbol sample_store.pricing.calculate_discount --depth 3
-UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run atlas callers examples/callers/project --file sample_store/pricing.py --line 4 --depth 3 --html /tmp/callers.html
-UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run atlas callers examples/callers/project --symbol sample_store.callbacks.invoke
+CALLERS_ATLAS="$TMPDIR/callers-atlas"
+uv run atlas scan examples/callers/project --out "$CALLERS_ATLAS"
+uv run atlas callers examples/callers/project --atlas "$CALLERS_ATLAS" --symbol sample_store.pricing.calculate_discount --depth 3
+uv run atlas callers examples/callers/project --atlas "$CALLERS_ATLAS/index.json" --file sample_store/pricing.py --line 4 --depth 3 --html "$TMPDIR/callers.html"
+uv run atlas callers examples/callers/project --atlas "$CALLERS_ATLAS" --symbol sample_store.callbacks.invoke
 ```
 
-这个示例项目也可以直接运行，入口会通过三层跨文件调用计算并打印订单金额：
+查询 `sample_store.callbacks.invoke` 时，终端会输出“未发现可静态解析的调用者。”，并在动态或未解析调用部分标出 `callback(subtotal)`。打开 `$TMPDIR/callers.html` 可点击调用位置，在侧栏查看调用语句和精确源码行号。这个示例项目也可以直接运行，入口会通过三层跨文件调用计算并打印订单金额：
 
 ```sh
 cd examples/callers/project

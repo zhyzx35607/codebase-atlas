@@ -162,17 +162,23 @@ HTML 默认写入 `examples/reading_tours/project/reading_tours/project-entry.ht
 
 `atlas callers` 从指定函数向上追踪直接调用者和有限层数的上游调用者。它能识别同模块调用、可静态解析的项目模块导入以及导入别名调用；同名但不相关的函数不会仅凭名称混入结果。目标可通过模块限定符号指定，也可用文件和行号选择定义。`--depth` 是从目标开始的最大调用边数。终端会列出每个静态调用点的文件、行号和代码片段；所选函数内部无法确认目标的动态调用会作为未解析项单独标注，不会加入调用链。
 
-查询示例商店的订单折扣函数，并查看三层调用链：
+先用 `scan` 为示例项目生成 Atlas 索引，再通过 `callers --atlas` 复用该索引。`--atlas` 可接收索引目录或其中的 `index.json` 文件；按符号查询会列出折扣函数的直接调用者 `build_invoice`，以及更上游的 `submit_order` 和 `checkout_route`。以下命令把索引和报告写入 `$TMPDIR`：
 
 ```sh
-UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run atlas callers examples/callers/project --symbol sample_store.pricing.calculate_discount --depth 3
-UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run atlas callers examples/callers/project --file sample_store/pricing.py --line 4 --depth 3 --html /tmp/callers.html
+export TMPDIR="${TMPDIR:-/tmp}"
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
+export UV_CACHE_DIR="$TMPDIR/uv-cache"
+CALLERS_ATLAS="$TMPDIR/callers-atlas"
+uv run atlas scan examples/callers/project --out "$CALLERS_ATLAS"
+uv run atlas callers examples/callers/project --atlas "$CALLERS_ATLAS" --symbol sample_store.pricing.calculate_discount --depth 3
+uv run atlas callers examples/callers/project --atlas "$CALLERS_ATLAS/index.json" --file sample_store/pricing.py --line 4 --depth 3 --html "$TMPDIR/callers.html"
+uv run atlas callers examples/callers/project --atlas "$CALLERS_ATLAS" --symbol sample_store.callbacks.invoke
 ```
 
-打开 `/tmp/callers.html` 后，点击调用位置可在报告侧栏查看对应的调用语句和精确文件行号，并可从侧栏链接打开本机源码文件。示例含跨文件导入别名、同名函数和动态回调；查询 `sample_store.callbacks.invoke` 可看到未解析的回调调用。安装后的 CLI 冒烟脚本位于 `examples/callers/smoke.py`：
+查询 `sample_store.callbacks.invoke` 时，终端会提示“未发现可静态解析的调用者。”，并将函数内部的 `callback(subtotal)` 标为动态调用。打开 `$TMPDIR/callers.html` 后，点击调用位置可在报告侧栏查看对应的调用语句和精确文件行号，并可从侧栏链接打开本机源码文件。示例覆盖跨文件导入别名、同名函数和动态回调。安装后的 CLI 冒烟脚本位于 `examples/callers/smoke.py`：
 
 ```sh
-UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run python examples/callers/smoke.py
+TMPDIR="${TMPDIR:-/tmp}" UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache" uv run python examples/callers/smoke.py
 ```
 
 ## 查看直接调用关系

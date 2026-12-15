@@ -173,7 +173,7 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     incremental_command = commands.add_parser(
-        "incremental-index", help="根据已有索引更新新增或修改的源文件"
+        "incremental-index", help="同步已有索引中的新增、修改和删除源文件"
     )
     incremental_command.add_argument("project", type=Path, help="要更新的项目目录")
     incremental_command.add_argument(
@@ -183,7 +183,20 @@ def _parser() -> argparse.ArgumentParser:
         help="已有 Atlas 目录或 index.json 文件（默认：.atlas）",
     )
     incremental_command.add_argument(
-        "--force", action="store_true", help="强制重新解析所有源文件"
+        "--path",
+        type=Path,
+        action="append",
+        dest="paths",
+        help="仅刷新项目内指定文件或目录，并同步其中的删除；可重复指定（默认：整个项目）",
+    )
+    incremental_command.add_argument(
+        "--force", action="store_true", help="强制重新解析所选范围内的源文件"
+    )
+    incremental_command.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="输出格式（默认：text）",
     )
 
     affected_command = commands.add_parser(
@@ -1064,8 +1077,22 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
         if args.command == "incremental-index":
-            data = incremental_index(args.project, args.atlas, force=args.force)
+            data = incremental_index(
+                args.project, args.atlas, force=args.force, paths=args.paths
+            )
             summary = data.get("incremental", data)
+            if args.format == "json":
+                print(
+                    json.dumps(
+                        {
+                            "schema": "codebase-atlas.incremental-index.v1",
+                            "data": summary,
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                )
+                return 0
             print(
                 "增量索引已更新："
                 f"更新 {summary.get('updated', 0)}，"

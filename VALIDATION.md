@@ -1,5 +1,30 @@
 # Validation record
 
+## 2026-12-15 Round 2：P0 与 WorkBuddy 全绿复验
+
+本节按任务反馈中的“P0 单”和“WorkBuddy 单”分别登记证据；两单对应同一功能提交和同一次 CI 复验，不将共享结果误记为两次独立执行。仓库上下文未提供外部工单编号。
+
+| 工单 | 被测提交 SHA | 结果 | 执行时间（UTC） |
+| --- | --- | --- | --- |
+| P0 单 | `1a21a6b67bbeba5e4d41cb9e0c1b1adb43ed7e21` | 全绿 | 2026-12-15 17:44:48–17:46:00 |
+| WorkBuddy 单 | `1a21a6b67bbeba5e4d41cb9e0c1b1adb43ed7e21` | 全绿 | 2026-12-15 17:44:48–17:46:00 |
+
+执行环境为 CI 指定的 Python 3.12（实际解析为 CPython 3.12.16，`uv 0.13.10`）。本地逐条执行 `.github/workflows/ci.yml` 中原命令，结果如下：
+
+| 工作流原命令 | UTC 执行时间 | 实际结果 |
+| --- | --- | --- |
+| `uv sync --dev` | 17:44:48–17:44:50 | 通过，开发依赖同步完成 |
+| `uv run pytest` | 17:44:50–17:45:50 | 通过，111 项通过 |
+| `uv run python scripts/smoke_current_pytest_recovery.py` | 17:45:50–17:45:51 | 通过，正式 CLI 定位到 `src/recovery.py:1` |
+| `uv run python scripts/smoke_symbol_search.py` | 17:45:51–17:45:52 | 通过 |
+| `uv run ruff check .` | 17:45:53–17:45:53 | 通过 |
+| `uv run ruff format --check .` | 17:45:53–17:45:54 | 通过，278 个文件格式正确 |
+| `uv build` | 17:45:54–17:46:00 | 通过，生成 sdist 与 wheel |
+
+调用路径提交及烟测结果：提交 `1a21a6b67bbeba5e4d41cb9e0c1b1adb43ed7e21`（`feat(standalone_products): 查询两个函数之间的调用路径`）的 `uv run pytest` 已包含调用路径测试且全套 111 项通过；另行运行 `uv run pytest -q tests/test_symbol_calls.py`，9 项通过。`uv run python scripts/smoke_symbol_call_path.py` 于 17:46:14–17:46:16 通过，实际核验分支路径、导入别名、源码行号及调用语句。
+
+脱敏与 secret 检查也通过：`uv run python scripts/smoke_env_guide.py`（17:46:18–17:46:19）验证环境值隔离；`uv run pytest -q tests/test_api_catalog.py::test_sensitive_defaults_are_redacted_from_catalog_outputs`（17:46:19–17:46:20）1 项通过；`gitleaks detect --source . --redact`（17:46:43–17:46:45）扫描 21 个提交，未发现泄漏。
+
 ## 2026-12-11 文件历史 CLI 实跑记录
 
 使用 `examples/history_view/setup_git.sh` 在 `/tmp/atlas-file-history-cli.NJ6Rge` 创建独立的真实 Git 仓库，并通过已安装的 `atlas` 正式命令查询 `src/catalog.py`。以下命令将 UV 缓存和 Python 环境放在仓库之外。

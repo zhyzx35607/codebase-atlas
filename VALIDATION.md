@@ -1,5 +1,34 @@
 # Validation record
 
+## 2026-12-15 Round 3：CI 修复与 P0/WorkBuddy 双单放行
+
+本节按任务反馈中的“P0 单”和“WorkBuddy 单”分别登记同一轮验收证据；两单均绑定修复提交，不将共享结果误记为两次独立执行。仓库上下文未提供外部工单编号。
+
+| 工单 | 被测提交 SHA | 结果 | 执行日期（UTC） |
+| --- | --- | --- | --- |
+| P0 单 | `5788ea5542258f2160584e4d24c1dc8ce87124d9` | 放行 | 2026-12-15 |
+| WorkBuddy 单 | `5788ea5542258f2160584e4d24c1dc8ce87124d9` | 放行 | 2026-12-15 |
+
+修复内容为将 `Callable` 从 `typing` 调整到 `collections.abc`，并应用 Ruff 要求的断行；未删减或弱化任何测试。
+
+本地逐条执行 `.github/workflows/ci.yml` 原命令，结果如下：
+
+| 工作流原命令 | 实际结果 |
+| --- | --- |
+| `uv sync --dev` | 通过，开发依赖同步完成 |
+| `uv run pytest` | 通过，122 项通过（456.52 秒） |
+| `uv run python scripts/smoke_current_pytest_recovery.py` | 通过，正式 CLI 定位到 `src/recovery.py:1` |
+| `uv run python scripts/smoke_symbol_search.py` | 通过 |
+| `uv run python scripts/smoke_incremental_index.py` | 通过，真实 Git 工作区定位到 `app.py:1` 的 `helper` |
+| `uv run python scripts/smoke_incremental_index_refresh.py` | 通过，覆盖路径范围、新增、修改、删除、JSON 查询及重复刷新 |
+| `uv run ruff check .` | 通过，`All checks passed!` |
+| `uv run ruff format --check .` | 通过，284 个文件格式正确 |
+| `uv build` | 通过，生成 sdist 与 wheel |
+
+目标功能真实 Git 两提交验收：`uv run python scripts/smoke_git_changed_symbols.py` 通过。临时仓库为 `/data/factory-tmp/auto-20261220-atlas-git-change-symbols/git-changed-symbols-b9v5nae9/shop`，索引位于仓库外；`base=7ca60a621b6c4b48aa973e3427d5b9251ac6a909`、`head=793ad5fb70083c507cd9d946740b11309ad42f32`。验收覆盖 `base → head`、`head → base`、`base = head` 空差异、修改/新增/删除文件、未映射行、CLI 帮助；结束时 `status=''`；`git diff --quiet HEAD --` 通过；`git ls-files -s` SHA256=`7f744bb52e604c18a492e8c2bc46536b75784b9ba343c43af487678b62c46b6c`。
+
+脱敏与 secret 检查均通过：`uv run python scripts/smoke_env_guide.py` 验证环境值隔离；`uv run pytest -q tests/test_api_catalog.py::test_sensitive_defaults_are_redacted_from_catalog_outputs` 为 1 项通过；`gitleaks detect --source . --redact` 扫描 22 个提交且未发现泄漏；`git diff --check` 通过。
+
 ## 2026-12-15 Round 2：P0 与 WorkBuddy 全绿复验
 
 本节按任务反馈中的“P0 单”和“WorkBuddy 单”分别登记证据；两单对应同一功能提交和同一次 CI 复验，不将共享结果误记为两次独立执行。仓库上下文未提供外部工单编号。

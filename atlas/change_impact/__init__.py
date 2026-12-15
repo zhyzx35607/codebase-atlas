@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import posixpath
 import re
 import subprocess
@@ -95,6 +96,86 @@ def _working_line_changes(
         added_count += new_count
         removed_count += old_count
     return added, removed, added_count, removed_count
+
+
+def _changed_line_records(
+    repo: Path,
+    base: str,
+    head: str,
+    path: str,
+    base_module: dict[str, Any] | None,
+    head_module: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    result = _git(
+        repo,
+        "diff",
+        "--no-ext-diff",
+        "--no-color",
+        "--unified=0",
+        base,
+        head,
+        "--",
+        path,
+    )
+    lines: list[dict[str, Any]] = []
+    old_line = new_line = 0
+    in_hunk = False
+    for line in result.stdout.decode("utf-8", errors="replace").splitlines():
+        if line.startswith("diff --git "):
+            in_hunk = False
+            continue
+        match = _HUNK.match(line)
+        if match:
+            old_start, old_count, new_start, new_count = match.groups()
+            old_count = int(old_count or "1")
+            new_count = int(new_count or "1")
+            old_line = int(old_start) - (1 if old_count else 0)
+            new_line = int(new_start) - (1 if new_count else 0)
+            in_hunk = True
+            continue
+        if not in_hunk or not line or line.startswith("\\"):
+            continue
+        if line.startswith("-"):
+            old_line += 1
+            lines.append(
+                {
+                    "change": "deleted",
+                    "line": old_line,
+                    "content": line[1:],
+                    "symbols": _symbols_at_line(base_module, old_line),
+                }
+            )
+        elif line.startswith("+"):
+            new_line += 1
+            lines.append(
+                {
+                    "change": "added",
+                    "line": new_line,
+                    "content": line[1:],
+                    "symbols": _symbols_at_line(head_module, new_line),
+                }
+            )
+        elif line.startswith(" "):
+            old_line += 1
+            new_line += 1
+    return lines
+
+
+def _symbols_at_line(module: dict[str, Any] | None, line: int) -> list[dict[str, Any]]:
+    if module is None:
+        return []
+    matches = _specific_symbols(module["symbols"], [(line, line)])
+    return [
+        {
+            "id": symbol["id"],
+            "name": symbol["name"],
+            "qualname": symbol["qualname"],
+            "kind": symbol["kind"],
+            "path": symbol["path"],
+            "line": symbol["lineno"],
+        }
+        for symbol in matches
+    ]
 
 
 def _snapshot(repo: Path, revision: str, destination: Path) -> None:
@@ -216,6 +297,7 @@ def analyze(
     head: str | None = None,
     working_tree: bool = False,
     files: Iterable[str | Path] | None = None,
+    include_changed_lines: bool = False,
 ) -> dict[str, Any]:
     """Compare Git revisions or HEAD with the worktree and find direct callers."""
     project = Path(repo).expanduser().resolve()
@@ -332,18 +414,27 @@ def analyze(
             impacts[key] = synthetic, change, data
             file_symbols.append(_file_symbol(synthetic, change))
 
-        file_records.append(
-            {
-                "path": path,
-                "status": status,
-                "added": added_count,
-                "deleted": removed_count,
-                "symbols": sorted(
-                    file_symbols,
-                    key=lambda symbol: (symbol["line"], symbol["qualname"]),
-                ),
-            }
-        )
+        file_record = {
+            "path": path,
+            "status": status,
+            "added": added_count,
+            "deleted": removed_count,
+            "symbols": sorted(
+                file_symbols,
+                key=lambda symbol: (symbol["line"], symbol["qualname"]),
+            ),
+        }
+        if include_changed_lines and not working_tree:
+            assert head_revision is not None
+            file_record["changes"] = _changed_line_records(
+                project,
+                base_revision,
+                head_revision,
+                path,
+                old_module,
+                current_module,
+            )
+        file_records.append(file_record)
 
     impact_records = []
     module_records: dict[str, dict[str, Any]] = {}
@@ -442,6 +533,56 @@ def render_terminal(report: dict[str, Any]) -> str:
             f"  {module['name']}（{module['path']}）：改动符号 {module['changed']} 个，直接调用者 {module['callers']} 个{suffix}"
         )
     return "\n".join(lines) + "\n"
+
+
+def render_changed_symbols_terminal(report: dict[str, Any]) -> str:
+    lines = [
+        f"Git 变更符号定位：{Path(report['repo']).name}（{report['base']} → {report['head']}）"
+    ]
+    if not report["files"]:
+        return lines[0] + "\n没有发现差异文件。\n"
+    lines.extend(["", f"差异文件（{len(report['files'])}）"])
+    status_labels = {"A": "新增", "D": "删除", "M": "修改", "T": "类型变化"}
+    for file in report["files"]:
+        status = status_labels.get(file["status"], file["status"])
+        lines.append(
+            f"  {status} {file['path']}（+{file['added']}/-{file['deleted']} 行）"
+        )
+        for change in file.get("changes", []):
+            marker = "+" if change["change"] == "added" else "-"
+            owner = (
+                "；".join(
+                    f"{symbol['kind']} {symbol['qualname']}（{symbol['path']}:{symbol['line']}）"
+                    for symbol in change["symbols"]
+                )
+                or "未映射到符号"
+            )
+            lines.append(
+                f"    {marker} {change['line']} | {change['content']}  → {owner}"
+            )
+    return "\n".join(lines) + "\n"
+
+
+def render_changed_symbols_json(report: dict[str, Any]) -> str:
+    payload = {
+        "schema": "codebase-atlas.git-changed-symbols.v1",
+        "data": {
+            "repo": report["repo"],
+            "base": report["base"],
+            "head": report["head"],
+            "files": [
+                {
+                    "path": file["path"],
+                    "status": file["status"],
+                    "added": file["added"],
+                    "deleted": file["deleted"],
+                    "changes": file.get("changes", []),
+                }
+                for file in report["files"]
+            ],
+        },
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
 
 
 def render_html(report: dict[str, Any]) -> str:

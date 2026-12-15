@@ -33,6 +33,10 @@ from atlas.change_impact import (
     analyze as analyze_change_impact,
 )
 from atlas.change_impact import (
+    render_changed_symbols_json,
+    render_changed_symbols_terminal,
+)
+from atlas.change_impact import (
     render_html as render_change_impact_html,
 )
 from atlas.change_impact import (
@@ -730,6 +734,31 @@ def _parser() -> argparse.ArgumentParser:
     )
     api_diff_command.add_argument(
         "--output", type=Path, help="报告保存路径（默认：输出到终端）"
+    )
+
+    changed_symbols_command = commands.add_parser(
+        "git-changed-symbols", help="定位 Git 差异中的变更行及所属符号"
+    )
+    changed_symbols_command.add_argument(
+        "--base", required=True, metavar="基准版本", help="基准提交、分支或标签"
+    )
+    changed_symbols_command.add_argument(
+        "--head", required=True, metavar="目标版本", help="目标提交、分支或标签"
+    )
+    changed_symbols_command.add_argument(
+        "--repo", type=Path, required=True, metavar="仓库目录", help="本地 Git 仓库目录"
+    )
+    changed_symbols_command.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="输出格式（text 为文本，json 为 JSON；默认：text）",
+    )
+    changed_symbols_command.add_argument(
+        "--output",
+        type=Path,
+        metavar="报告路径",
+        help="报告保存路径（默认：输出到终端）",
     )
 
     change_impact_command = commands.add_parser(
@@ -1888,6 +1917,26 @@ def main(argv: list[str] | None = None) -> int:
                 output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_text(content, encoding="utf-8")
                 print(f"已生成公开接口差异报告：{output}")
+            return 0
+        if args.command == "git-changed-symbols":
+            report = analyze_change_impact(
+                args.repo,
+                base=args.base,
+                head=args.head,
+                include_changed_lines=True,
+            )
+            content = (
+                render_changed_symbols_json(report)
+                if args.format == "json"
+                else render_changed_symbols_terminal(report)
+            )
+            if args.output is None:
+                print(content, end="" if content.endswith("\n") else "\n")
+            else:
+                output = args.output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(content, encoding="utf-8")
+                print(f"已生成 Git 变更符号报告：{output}")
             return 0
         if args.command == "change-impact":
             if args.working_tree and args.head is not None:

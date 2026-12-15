@@ -82,12 +82,15 @@ from atlas.reading_tours import (
 from atlas.symbol_calls import (
     analyze as analyze_symbol_calls,
 )
+from atlas.symbol_calls import analyze_path as analyze_symbol_call_path
 from atlas.symbol_calls import (
     render_html as render_symbol_calls_html,
 )
+from atlas.symbol_calls import render_json as render_symbol_call_path_json
 from atlas.symbol_calls import (
     render_json as render_symbol_calls_json,
 )
+from atlas.symbol_calls import render_path_text as render_symbol_call_path_text
 from atlas.symbol_calls import (
     render_text as render_symbol_calls_text,
 )
@@ -836,6 +839,49 @@ def _parser() -> argparse.ArgumentParser:
     calls_command.add_argument(
         "--out", type=Path, help="报告保存路径；HTML 格式建议指定此参数"
     )
+
+    call_path_command = commands.add_parser(
+        "symbol-call-path",
+        help="查找两个 Python 函数之间的静态调用路径",
+        description="查找起点函数到终点函数之间的静态调用路径，可通过符号名或文件位置指定端点。",
+    )
+    call_path_command.add_argument(
+        "project", type=Path, help="要检查的 Python 项目目录"
+    )
+    call_path_command.add_argument(
+        "--atlas",
+        type=Path,
+        help="已有 Atlas 目录或 index.json 文件（省略时直接索引项目）",
+    )
+    from_query = call_path_command.add_mutually_exclusive_group(required=True)
+    from_query.add_argument("--from-symbol", help="起点函数名、限定名或符号 ID")
+    from_query.add_argument(
+        "--from-file", help="项目内起点 Python 文件路径；需同时指定 --from-line"
+    )
+    call_path_command.add_argument(
+        "--from-line", type=int, help="起点文件中的行号，用于选择函数"
+    )
+    to_query = call_path_command.add_mutually_exclusive_group(required=True)
+    to_query.add_argument("--to-symbol", help="终点函数名、限定名或符号 ID")
+    to_query.add_argument(
+        "--to-file", help="项目内终点 Python 文件路径；需同时指定 --to-line"
+    )
+    call_path_command.add_argument(
+        "--to-line", type=int, help="终点文件中的行号，用于选择函数"
+    )
+    call_path_command.add_argument(
+        "--max-depth", type=int, default=8, help="单条路径最多包含的调用边数（默认：8）"
+    )
+    call_path_command.add_argument(
+        "--max-paths", type=int, default=20, help="最多返回的路径数（默认：20）"
+    )
+    call_path_command.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="输出格式（默认：text）",
+    )
+    call_path_command.add_argument("--out", type=Path, help="将结果写入指定文件")
 
     callers_command = commands.add_parser(
         "callers",
@@ -1908,6 +1954,33 @@ def main(argv: list[str] | None = None) -> int:
                 output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_text(rendered, encoding="utf-8")
                 print(f"已写入报告：{output}")
+            else:
+                print(rendered, end="")
+            return 0
+        if args.command == "symbol-call-path":
+            report = analyze_symbol_call_path(
+                args.project,
+                from_symbol=args.from_symbol,
+                to_symbol=args.to_symbol,
+                from_file=args.from_file,
+                from_line=args.from_line,
+                to_file=args.to_file,
+                to_line=args.to_line,
+                index_path=args.atlas,
+                root_path=args.project,
+                max_depth=args.max_depth,
+                max_paths=args.max_paths,
+            )
+            rendered = (
+                render_symbol_call_path_json(report)
+                if args.format == "json"
+                else render_symbol_call_path_text(report)
+            )
+            if args.out is not None:
+                output = args.out.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(rendered, encoding="utf-8")
+                print(f"已写入调用路径结果：{output}")
             else:
                 print(rendered, end="")
             return 0

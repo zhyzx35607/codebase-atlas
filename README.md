@@ -1,8 +1,8 @@
 # Codebase Atlas：本地代码浏览与变更影响分析工具
 
-Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 Python 项目建立可点击的代码索引，也能扫描 Python 和 Rust 项目的模块依赖。你可以在终端模糊搜索函数、类、方法和文件，直接阅读带行号的源码片段，也可以在浏览器中查看源码与导入关系；给定两个 Git 版本或当前工作区后，还能直接看到变更符号、所属模块和静态可解析的直接调用者。
+Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。它为 Python 项目建立可点击的代码索引，也能扫描 Python 和 Rust 项目的模块依赖。你可以在终端模糊搜索函数、类、方法和文件，直接阅读带行号的源码片段，也可以在浏览器中查看源码与导入关系；给定两个 Git 版本或当前工作区后，还能直接看到变更符号、所属模块和静态可解析的直接调用者。
 
-索引和报告保存在指定的本地目录中，项目源码不会上传。
+索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
 ## 功能亮点
 
@@ -22,15 +22,17 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 - 使用 `change-impact` 读取 Git 差异，按符号汇总变更和调用者，并导出带源码行号定位的离线 HTML 报告。
 - 使用 `todo-browser` 从现有代码索引集中浏览 `TODO`、`FIXME`、`HACK` 等待办注释；可按标记、路径和关键词筛选，在 `serve` 页面查看上下文并跳到源码，也可导出 Markdown 清单。
 
+## 适用范围与限制
+
+Atlas 适合在本机快速阅读代码、浏览模块关系，以及根据 Git 差异整理静态影响范围。当前索引和调用关系以 Python 源码为主；模块依赖图还支持 Python 和 Rust 的源码目录。路由、配置、待办标记和数据库模型等报告同样来自静态扫描。
+
+分析结果不等同于运行时追踪：反射、动态导入、插件注册、复杂的方法派发和其他只能在运行时确定的关系可能无法解析，结果会标记为未解析或省略。索引只覆盖传给 `scan` 的项目目录；项目外部依赖不会自动变成项目源码索引。源码或 Git 版本变化后，应重新扫描或更新增量索引。
+
 ## 安装与快速开始
 
-需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在干净检出或新克隆的仓库根目录运行以下命令，依据 `uv.lock` 安装运行和开发依赖，再为 Python 项目建立索引并启动本地浏览器。将 `./project` 替换为待分析项目的路径。也可直接为 Python 或 Rust 仓库生成模块依赖图。
+需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库根目录（包含 `pyproject.toml` 和 `uv.lock`）运行以下命令，安装锁定的运行和开发依赖，再为待分析项目建立索引并启动本地浏览器。将 `./project` 替换为实际项目根目录；`.atlas` 是索引输出目录，`/tmp/dependency-map.html` 是示例报告路径。也可直接为 Python 或 Rust 仓库生成模块依赖图。
 
 ```sh
-export TMPDIR="$PWD/.tmp"
-export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
-export UV_CACHE_DIR="$TMPDIR/uv-cache"
-mkdir -p "$TMPDIR"
 uv sync --frozen --dev
 uv run atlas scan ./project --out .atlas
 uv run atlas serve .atlas
@@ -39,6 +41,15 @@ uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependen
 ```
 
 打开 `serve` 打印的本地地址，搜索函数或路由并选择结果即可查看源码。`graph` 会在项目的 `.atlas/` 目录生成 JSON 数据和可离线打开的 HTML 图谱。依赖和影响分析会显示直接导入者与已解析的调用者；无法静态确认的引用会单独标注。
+
+### 路径、索引与未找到提示
+
+- `scan PROJECT --out INDEX` 中的 `PROJECT` 必须是存在的项目目录；`INDEX` 是写入 `index.json` 等文件的索引目录。`--out` 不会把源码复制到其他位置。
+- `search`、`callers` 和 `incremental-index` 的 `--atlas` 可以指向索引目录，也可以直接指向其中的 `index.json`；请让它与首次 `scan --out` 使用同一个位置。`serve INDEX` 则把索引目录作为位置参数传入，只接受目录，不使用 `--atlas`。
+- `symbol-calls PROJECT` 直接扫描项目源码，不读取已有的 `.atlas` 索引；可用 `--symbol NAME` 按函数查询，或用 `--file PATH --line N` 按文件位置查询。
+- 结果中的源码路径通常相对于扫描项目根目录，而不是执行命令时的当前目录。例如扫描 `/work/shop` 后，结果里的 `src/cart.py` 指的是 `/work/shop/src/cart.py`。
+- “未找到符号/文件”表示索引已经读到，但查询没有匹配项；“索引不存在”或“找不到路径”通常表示路径拼写错误、当前工作目录不对，或 `scan --out` 与 `search --atlas` 指向了不同位置。
+- 修改源码后，重新运行 `scan`，或对已有索引运行 `incremental-index PROJECT --atlas INDEX`，再查询最新结果。报告的输出路径应位于存在且可写的目录中；需要时先创建父目录。
 
 如果只想快速确认变更影响功能已经可用，可直接运行仓库附带的真实 Git 示例（脚本会在临时目录创建提交，不使用 Mock）：
 
@@ -141,8 +152,6 @@ uv run python scripts/smoke_symbol_search.py
 
 仓库级端到端烟测会从实际源码建立索引，执行 CLI 搜索，并通过本地 HTTP 服务验证阅读页的源码导航；运行 `uv run pytest -q tests/test_symbol_search_smoke.py` 即可复查，全程使用真实索引而不依赖 Mock。
 
-也可运行 `uv run python scripts/smoke_current_pytest_recovery.py`，在临时示例仓库中通过正式 CLI 建立索引、查询已知函数，并核对输出的源码路径和定义行号。该烟测不会调用业务层替代入口，也不会触及文件历史功能。
-
 ## 编排源码阅读路线
 
 `atlas tour` 可把关键类、函数或文件行范围排成有讲解的项目入门路线。步骤和说明保存在项目内的 JSON 文件中，适合版本管理；导出的 HTML 自包含，可离线打开，按顺序查看导航、源码摘录、路径和行号。若导出时发现源码位置已失效，报告会明确标出需要维护的步骤，而不会静默换成附近的代码。
@@ -185,7 +194,7 @@ TMPDIR="${TMPDIR:-/tmp}" UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" UV_CACHE_
 
 ## 查看直接调用关系
 
-`symbol-calls` 可从函数名或文件位置开始，列出它的直接调用者和它直接调用的函数。查询范围包括同一文件中的函数，以及通过明确导入关系可确认的项目内函数；报告展示调用文件和行号，并提供可展开的两层调用关系。点击调用边可查看实际调用语句，点击函数节点可跳回源码。
+`symbol-calls PROJECT` 会直接扫描指定的 Python 项目，不依赖 `scan` 生成的已有索引。使用 `--symbol` 按函数名、限定名或符号 ID 查询，或使用 `--file` 与 `--line` 按定义所在位置查询；两种方式须选其一。该命令会列出目标函数的直接调用者和它直接调用的函数。查询范围包括同一文件中的函数，以及通过明确导入关系可确认的项目内函数；报告展示调用文件和行号，并提供可展开的两层调用关系。点击调用边可查看实际调用语句，点击函数节点可跳回源码。
 
 ```sh
 uv run atlas symbol-calls examples/symbol_calls/project --symbol sample_app.billing.calculate_total
@@ -614,6 +623,8 @@ uv run atlas change-impact --repo /path/to/repo --working-tree --file src/servic
 
 ## 开发
 
+安装开发依赖后，可运行完整测试、代码检查和构建：
+
 ```sh
 uv sync --frozen --dev
 uv run pytest
@@ -622,37 +633,9 @@ uv run ruff format --check .
 uv build
 ```
 
-另可运行索引查询冒烟脚本。脚本在临时 Python 项目中通过已安装的 `codebase-atlas` 命令建立索引，执行 `search` 和 `callers` 查询，核对符号及调用者的源码路径、行号和代码片段，并打印命令、输出与退出码。
-
-```sh
-uv run python scripts/smoke_ci_index_query.py
-```
-
-## 本轮 CI 根因与验证记录
-
-本轮修复对应的失败提交为 `6b9d1d657ec93b4a36e5b33ab5160f3c472f6376`。CI 运行 `49353545758`、作业 `151881062640` 在 `uv sync --dev` 成功后执行 `uv run pytest`，收集 85 项测试，结果为 84 通过、1 失败，退出码为 1。完整的 352 行、28,458 字节日志保存在
-`.artifacts/ci-failure-run-49353545758-job-151881062640.log`；其 SHA-256 为
-`8af82232fe33cc3eb7f97bf4e08a8a28ede92bc314ec30f06e119b45fc7055e9`。
-
-失败断言是 `tests/test_file_history_cli.py::FileHistoryCliSmokeTest::test_limit_metadata_and_selected_commit_diff`：期望
-`2024-02-03T12:30:00+00:00`，实际得到 `2024-02-03T12:30:00Z`。源码根因在 `src/codebase_atlas/history.py`：Git `%aI` 的 UTC 输出在不同 Git 版本中可能使用 `Z` 或 `+00:00`，旧代码把日期原样放入 JSON，因而把工具版本差异暴露给稳定 API。生产代码现在在 `_records()` 入口将日期解析为 ISO-8601，并把 UTC 统一为 `+00:00`；无法解析的异常值仍原样保留。
-
-原提交的精确回归复现命令和失败输出记录在 `.artifacts/history-regression-before-fix.log`。核心命令如下（使用原提交的生产代码和新增的 `Z` 输入回归测试，预期退出码为 1）：
-
-```sh
-git archive 6b9d1d657ec93b4a36e5b33ab5160f3c472f6376 src | tar -x -C /tmp/atlas-history-regression
-PYTHONPATH=/tmp/atlas-history-regression/src uv run pytest \
-  /tmp/atlas-history-regression/tests/test_file_history_cli.py \
-  -k test_records_normalize_git_timestamps
-```
-
-修复后新增的回归断言覆盖 `Z`、数字 UTC 偏移、非零偏移和不可解析日期；既有 CLI 失败测试保持不变。临时示例仓库烟测由正式安装的 `atlas` CLI 执行：
+以下冒烟脚本通过命令行入口验证临时项目。第一个检查索引和搜索结果的源码位置；第二个检查多文件符号调用路径中的上下游关系、行号和调用语句：
 
 ```sh
 uv run python scripts/smoke_current_pytest_recovery.py
+uv run python scripts/smoke_symbol_call_path.py
 ```
-
-该脚本打印完整的 `scan`、`search` 命令、标准输出、标准错误和退出码；两个正式命令均为退出码 0，并验证符号
-`recover_current_pytest_root_cause` 位于 `src/recovery.py:1`。完整输出保存在 `.artifacts/cli-smoke.log`。
-
-本地严格按 `.github/workflows/ci.yml` 顺序执行 `uv sync --dev`、`uv run pytest`、上述 CLI smoke、`uv run ruff check .`、`uv run ruff format --check .` 和 `uv build`；逐条退出码与输出保存在 `.artifacts/local-ci.log`。提交前还执行了差异空白检查及脱敏/密钥扫描，扫描结果保存在 `.artifacts/secret-scan.log`。

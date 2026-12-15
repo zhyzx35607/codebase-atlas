@@ -1,0 +1,82 @@
+$ uv sync --frozen
+Checked 7 packages in 6ms
+$ uv run ruff format --check .
+277 files already formatted
+$ uv run ruff check .
+All checks passed!
+$ uv run pytest
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0
+rootdir: /data/factory-workspaces/auto-20261215-atlas-ruff-current-head-repair
+configfile: pyproject.toml
+testpaths: tests, atlas/endpoint_explorer/tests
+collected 106 items
+
+tests/test_api_catalog.py ......                                         [  5%]
+tests/test_api_diff_cli.py ..                                            [  7%]
+tests/test_api_route_map_cli.py ...                                      [ 10%]
+tests/test_architecture.py ......                                        [ 16%]
+tests/test_architecture_cli.py .....                                     [ 20%]
+tests/test_architecture_diagram_cli.py ...                               [ 23%]
+tests/test_architecture_report_cli.py .                                  [ 24%]
+tests/test_callers.py .....                                              [ 29%]
+tests/test_change_hotspots_smoke.py .                                    [ 30%]
+tests/test_change_impact.py ...                                          [ 33%]
+tests/test_config_usage.py ..                                            [ 34%]
+tests/test_config_usage_cli.py ...                                       [ 37%]
+tests/test_database_map.py ..                                            [ 39%]
+tests/test_dead_code_candidates.py .                                     [ 40%]
+tests/test_dependency_map_cli.py .                                       [ 41%]
+tests/test_duplicate_blocks_cli.py .                                     [ 42%]
+tests/test_env_map_cli.py .                                              [ 43%]
+tests/test_file_history_cli.py ...                                       [ 46%]
+tests/test_git_ownership.py .                                            [ 47%]
+tests/test_history.py .....                                              [ 51%]
+tests/test_history_view.py ....                                          [ 55%]
+tests/test_impact_explorer.py ....                                       [ 59%]
+tests/test_impact_report_smoke.py .                                      [ 60%]
+tests/test_indexer.py ..                                                 [ 62%]
+tests/test_module_deps_cli.py ...                                        [ 65%]
+tests/test_module_graph_smoke.py ..                                      [ 66%]
+tests/test_module_reference_cli.py .                                     [ 67%]
+tests/test_reading_tours.py ..                                           [ 69%]
+tests/test_review.py ..                                                  [ 71%]
+tests/test_route_map.py ...                                              [ 74%]
+tests/test_route_map_extract.py ..                                       [ 76%]
+tests/test_routes.py ....                                                [ 80%]
+tests/test_symbol_calls.py ....                                          [ 83%]
+tests/test_symbol_search_cli_output.py ............                      [ 95%]
+tests/test_symbol_search_script.py .                                     [ 96%]
+tests/test_symbol_search_smoke.py .                                      [ 97%]
+tests/test_todo_browser_cli.py .                                         [ 98%]
+tests/test_todo_map_cli.py .                                             [ 99%]
+atlas/endpoint_explorer/tests/test_endpoint_cli.py .                     [100%]
+
+======================= 106 passed in 637.11s (0:10:37) ========================
+$ uv run python scripts/smoke_current_pytest_recovery.py
+$ git init -q /data/factory-tmp/auto-20261215-atlas-ruff-current-head-repair/atlas-current-pytest-w3ab19_f
+退出码：0
+stdout:
+(empty)
+stderr:
+(empty)
+示例源码：src/recovery.py
+1: def recover_current_pytest_root_cause():
+2:     return "verified"
+$ /data/factory-workspaces/auto-20261215-atlas-ruff-current-head-repair/.venv/bin/atlas scan /data/factory-tmp/auto-20261215-atlas-ruff-current-head-repair/atlas-current-pytest-w3ab19_f --out /data/factory-tmp/auto-20261215-atlas-ruff-current-head-repair/atlas-current-pytest-w3ab19_f/.atlas
+退出码：0
+stdout:
+Indexed 1 modules and 1 symbols into /data/factory-tmp/auto-20261215-atlas-ruff-current-head-repair/atlas-current-pytest-w3ab19_f/.atlas
+stderr:
+(empty)
+索引符号：{"end_lineno": 2, "id": "recovery:recover_current_pytest_root_cause@1", "kind": "function", "lineno": 1, "module": "recovery", "name": "recover_current_pytest_root_cause", "path": "src/recovery.py", "qualname": "recover_current_pytest_root_cause", "source": "def recover_current_pytest_root_cause():\n    return \"verified\"\n", "start_lineno": 1}
+$ /data/factory-workspaces/auto-20261215-atlas-ruff-current-head-repair/.venv/bin/atlas search recover_current_pytest --atlas /data/factory-tmp/auto-20261215-atlas-ruff-current-head-repair/atlas-current-pytest-w3ab19_f/.atlas --kind function
+退出码：0
+stdout:
+函数  recover_current_pytest_root_cause  src/recovery.py:1
+  1 | def recover_current_pytest_root_cause():
+  2 |     return "verified"
+stderr:
+(empty)
+CLI 冒烟检查通过：recover_current_pytest_root_cause 准确定位到 src/recovery.py:1。
+$ uv run python scripts/smoke_symbol_search.py

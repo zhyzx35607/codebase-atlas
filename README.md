@@ -24,12 +24,14 @@ Codebase Atlas 是一款在本机运行的代码浏览与分析工具。它为 P
 
 ## 安装与快速开始
 
-需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库中安装依赖，为 Python 项目建立索引并启动本地浏览器；也可直接为 Python 或 Rust 仓库生成模块依赖图：
+需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在干净检出或新克隆的仓库根目录运行以下命令，依据 `uv.lock` 安装运行和开发依赖，再为 Python 项目建立索引并启动本地浏览器。将 `./project` 替换为待分析项目的路径。也可直接为 Python 或 Rust 仓库生成模块依赖图。
 
 ```sh
 export TMPDIR="$PWD/.tmp"
 export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
-uv sync --dev
+export UV_CACHE_DIR="$TMPDIR/uv-cache"
+mkdir -p "$TMPDIR"
+uv sync --frozen --dev
 uv run atlas scan ./project --out .atlas
 uv run atlas serve .atlas
 uv run atlas graph --root ./project
@@ -52,7 +54,7 @@ TMPDIR="$PWD/.tmp" UV_PROJECT_ENVIRONMENT="$PWD/.tmp/venv" \
 没有待分析项目也可以立即体验。在本仓库根目录复制执行以下命令，即可安装依赖、为内置图书馆示例生成索引并启动浏览器服务：
 
 ```sh
-uv sync --dev && \
+uv sync --frozen --dev && \
   uv run atlas scan examples/reading_tours/project --out .atlas && \
   uv run atlas serve .atlas
 ```
@@ -614,11 +616,17 @@ uv run atlas change-impact --repo /path/to/repo --working-tree --file src/servic
 ## 开发
 
 ```sh
-uv sync --dev
+uv sync --frozen --dev
 uv run pytest
 uv run ruff check .
 uv run ruff format --check .
 uv build
+```
+
+另可运行索引查询冒烟脚本。脚本在临时 Python 项目中通过已安装的 `codebase-atlas` 命令建立索引，执行 `search` 和 `callers` 查询，核对符号及调用者的源码路径、行号和代码片段，并打印命令、输出与退出码。
+
+```sh
+uv run python scripts/smoke_ci_index_query.py
 ```
 
 ## 本轮 CI 根因与验证记录

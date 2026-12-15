@@ -45,7 +45,7 @@ uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependen
 ### 路径、索引与未找到提示
 
 - `scan PROJECT --out INDEX` 中的 `PROJECT` 必须是存在的项目目录；`INDEX` 是写入 `index.json` 等文件的索引目录。`--out` 不会把源码复制到其他位置。
-- `search`、`callers` 和 `incremental-index` 的 `--atlas` 可以指向索引目录，也可以直接指向其中的 `index.json`；请让它与首次 `scan --out` 使用同一个位置。`serve INDEX` 则把索引目录作为位置参数传入，只接受目录，不使用 `--atlas`。
+- `search`、`callers`、`incremental-index` 和 `affected` 的 `--atlas` 可以指向索引目录，也可以直接指向其中的 `index.json`；请让它与首次 `scan --out` 使用同一个位置。这些命令省略 `--atlas` 时默认读取当前目录下的 `.atlas`。`serve INDEX` 则把索引目录作为位置参数传入，只接受目录，不使用 `--atlas`。
 - `symbol-calls PROJECT` 直接扫描项目源码，不读取已有的 `.atlas` 索引；可用 `--symbol NAME` 按函数查询，或用 `--file PATH --line N` 按文件位置查询。
 - 结果中的源码路径通常相对于扫描项目根目录，而不是执行命令时的当前目录。例如扫描 `/work/shop` 后，结果里的 `src/cart.py` 指的是 `/work/shop/src/cart.py`。
 - “未找到符号/文件”表示索引已经读到，但查询没有匹配项；“索引不存在”或“找不到路径”通常表示路径拼写错误、当前工作目录不对，或 `scan --out` 与 `search --atlas` 指向了不同位置。
@@ -74,14 +74,37 @@ uv sync --frozen --dev && \
 
 ## 冷启动与增量索引
 
-第一次为项目建立浏览器索引时使用 `scan`。它会读取项目源码，并将完整索引写入 `--out` 指定的目录。后续运行 `incremental-index`，Atlas 会读取已有的 `index.json` 和 Git 版本，只重新解析新增或修改的文件，移除已删除文件，再更新依赖关系。
+第一次为项目建立浏览器索引时使用 `scan`。它会读取项目源码，并将完整索引写入 `--out` 指定的目录。源码新增、修改或删除后，运行 `incremental-index` 更新这个已有索引。Atlas 根据保存的源码内容指纹判断哪些文件需要重新解析，移除已删除文件，再更新依赖关系；Git 版本和状态会作为索引上下文记录，不用于判断文件是否变化。
 
 ```sh
 uv run atlas scan /path/to/project --out /path/to/project/.atlas
 uv run atlas incremental-index /path/to/project --atlas /path/to/project/.atlas
 ```
 
+日常迭代时，可用一个或多个 `--path` 将扫描和删除同步限制在项目内的目录或源文件。路径相对于 `PROJECT`；也可传入项目内的绝对路径。范围外的已有索引记录会保留，范围外的新增、修改和删除会在后续全项目刷新或对应路径刷新时同步。`--force` 同样只强制重解析所选范围。
+
+```sh
+uv run atlas incremental-index /path/to/project --atlas /path/to/project/.atlas --path src
+uv run atlas incremental-index /path/to/project --atlas /path/to/project/.atlas --path src/cart.py --path tests
+uv run atlas incremental-index /path/to/project --atlas /path/to/project/.atlas --path src --format json
+```
+
+`PROJECT` 是待扫描项目的根目录；`--atlas` 指定首次扫描生成的索引目录，也可以指定其中的 `index.json`。例如，源码变更后可直接把索引文件路径传给增量更新和影响查询：
+
+```sh
+uv run atlas incremental-index /path/to/project --atlas /path/to/project/.atlas/index.json
+uv run atlas affected /path/to/project --atlas /path/to/project/.atlas/index.json --format json
+```
+
+需要重新解析项目中的所有源文件时，可在增量命令中加上 `--force`：
+
+```sh
+uv run atlas incremental-index /path/to/project --atlas /path/to/project/.atlas --force
+```
+
 增量命令会输出 `updated`、`skipped`、`failed` 和 `deleted` 的摘要，并逐行列出本次变化文件。索引会保存这些计数，以及 `changed_files`、`git_revision` 和 `last_incremental_update`。`changed_files` 是相对路径列表；`changed_file_details` 另存每个路径的状态（`added`、`modified` 或 `deleted`），供后续影响查询使用。没有变化的文件会计入 `skipped`，因此可以安全地重复运行命令。
+
+增量命令默认输出简体中文文本；`--format json` 输出 `codebase-atlas.incremental-index.v1` 格式，摘要位于 `data` 中，可供脚本读取。随后可继续使用 `search`、`callers` 或 `affected` 查询刷新后的索引。
 
 单个文件解析失败时，Atlas 不会用不完整解析结果覆盖已有的有效记录。已有文件继续使用上一次成功解析的记录，失败路径会列入 `failed`；新增文件会保留解析错误记录并列入 `failed`。修复源码后再次运行同一条 `incremental-index` 命令即可重试，其他文件的成功更新和删除记录仍会保留。
 
@@ -100,6 +123,12 @@ JSON 结果包含项目路径、`changed_files` 和 `symbols`，解析失败的�
 
 ```sh
 uv run python scripts/smoke_incremental_index.py
+```
+
+`smoke_incremental_index_refresh.py` 会通过真实 CLI 验证限定目录刷新、范围外记录保留、完整刷新同步，以及新增、修改、删除后的 JSON 查询结果：
+
+```sh
+uv run python scripts/smoke_incremental_index_refresh.py
 ```
 
 ## 模糊搜索函数、类、方法和文件

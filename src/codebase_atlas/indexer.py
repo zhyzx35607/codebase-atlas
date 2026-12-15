@@ -55,6 +55,102 @@ def _source_files(project: Path) -> list[Path]:
     return source_files
 
 
+def _normalise_incremental_paths(
+    project: Path, paths: list[str | Path] | None
+) -> list[str] | None:
+    """Resolve optional project-relative file or directory refresh scopes."""
+    if paths is None:
+        return None
+    if not paths:
+        raise ValueError("at least one incremental path is required")
+
+    scopes: set[str] = set()
+    for raw_path in paths:
+        requested = Path(raw_path).expanduser()
+        candidate = requested if requested.is_absolute() else project / requested
+        candidate = candidate.resolve()
+        try:
+            relative = candidate.relative_to(project).as_posix()
+        except ValueError as error:
+            raise ValueError(
+                f"incremental path must be inside project directory: {raw_path}"
+            ) from error
+        if candidate.is_file() and candidate.suffix not in {".py", ".rs"}:
+            raise ValueError(
+                f"incremental path must be a Python or Rust source file or directory: {raw_path}"
+            )
+        scopes.add(relative)
+
+    ordered_scopes = sorted(scopes)
+    return [
+        scope
+        for scope in ordered_scopes
+        if not any(
+            parent == "." or scope.startswith(parent + "/")
+            for parent in ordered_scopes
+            if parent != scope
+        )
+    ]
+
+
+def _source_files_in_scopes(project: Path, scopes: list[str] | None) -> list[Path]:
+    """Enumerate sources only within selected scopes, or the full project."""
+    if scopes is None:
+        return _source_files(project)
+
+    source_files: set[Path] = set()
+    for scope in scopes:
+        target = project / scope
+        relative_parts = Path(scope).parts if scope != "." else ()
+        if any(part in SKIP_DIRECTORIES for part in relative_parts):
+            continue
+        if target.is_file():
+            if target.suffix in {".py", ".rs"}:
+                source_files.add(target)
+            continue
+        if not target.is_dir():
+            continue
+        for directory, child_directories, filenames in os.walk(target):
+            child_directories[:] = sorted(
+                name for name in child_directories if name not in SKIP_DIRECTORIES
+            )
+            source_files.update(
+                path
+                for filename in filenames
+                if (path := Path(directory) / filename).is_file()
+                and path.suffix in {".py", ".rs"}
+            )
+    return sorted(source_files)
+
+
+def _is_in_incremental_scope(path: str, scopes: list[str] | None) -> bool:
+    return scopes is None or any(
+        scope == "." or path == scope or path.startswith(scope + "/")
+        for scope in scopes
+    )
+
+
+def _rust_library_roots(
+    project: Path, source_files: list[Path], root_name: str
+) -> set[str]:
+    library_roots: set[str] = set()
+    for path in source_files:
+        if path.suffix != ".rs":
+            continue
+        relative = path.relative_to(project)
+        parts = relative.with_suffix("").parts
+        source_index = max(
+            (index for index, part in enumerate(parts) if part == "src"), default=-1
+        )
+        if source_index < 0:
+            continue
+        crate_root = _rust_crate_root(relative, root_name)
+        crate_path = Path(*parts[:source_index])
+        if (project / crate_path / "src" / "lib.rs").is_file():
+            library_roots.add(crate_root)
+    return library_roots
+
+
 def _module_for_source(
     path: Path,
     project: Path,
@@ -1205,6 +1301,7 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     reexports: dict[tuple[str, str], tuple[str, str]] = {}
     for module in modules:
         for item in module["imports"]:
+            item.pop("symbol", None)
             base_module = item["module"]
             imported_name = item["name"]
             candidate = (
@@ -1285,6 +1382,8 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if reference["confidence"] == "heuristic"
                 else "static"
             )
+            reference["to"] = None
+            reference["resolved"] = False
 
             parts = target_name.split(".")
             # A local parameter or assignment takes precedence over an import or
@@ -2058,10 +2157,13 @@ def incremental_index(
     atlas: str | Path,
     *,
     force: bool = False,
+    paths: list[str | Path] | None = None,
 ) -> dict[str, Any]:
     """Update an existing Atlas index by reparsing only changed source files.
 
     ``atlas`` may name either an Atlas directory or its ``index.json`` file.
+    ``paths`` optionally limits scanning and deletion detection to project-relative
+    files or directories. With no paths, the whole project is refreshed.
     File fingerprints are stored on each module during a full scan. Older
     indexes without fingerprints are safely upgraded by reparsing those
     modules once. A parse failure leaves an existing valid module untouched so
@@ -2072,6 +2174,7 @@ def incremental_index(
     project = Path(root).expanduser().resolve()
     if not project.is_dir():
         raise ValueError(f"project directory does not exist: {project}")
+    scopes = _normalise_incremental_paths(project, paths)
     index_path, output, data = _read_atlas_index(atlas)
 
     existing_modules: list[dict[str, Any]] = [
@@ -2083,24 +2186,29 @@ def incremental_index(
         if path:
             existing_by_path.setdefault(path, module)
 
-    source_files = _source_files(project)
-    library_roots = {
-        _rust_crate_root(path.relative_to(project), project.name)
-        for path in source_files
-        if path.suffix == ".rs" and path.stem == "lib" and path.parent.name == "src"
-    }
+    source_files = _source_files_in_scopes(project, scopes)
+    library_roots = _rust_library_roots(project, source_files, project.name)
     current_paths = {
         path.relative_to(project).as_posix(): path for path in source_files
     }
-    modules: list[dict[str, Any]] = []
+    selected_existing = {
+        path: module
+        for path, module in existing_by_path.items()
+        if _is_in_incremental_scope(path, scopes)
+    }
+    modules: list[dict[str, Any]] = [
+        dict(module)
+        for path, module in existing_by_path.items()
+        if path not in selected_existing
+    ]
     failed_files: list[str] = []
-    deleted_files = sorted(set(existing_by_path) - set(current_paths))
+    deleted_files = sorted(set(selected_existing) - set(current_paths))
     changed_paths: list[str] = []
     changed_status: dict[str, str] = {path: "deleted" for path in deleted_files}
     updated = skipped = failed = 0
 
     for relative_path, path in current_paths.items():
-        old = existing_by_path.get(relative_path)
+        old = selected_existing.get(relative_path)
         try:
             contents = path.read_bytes()
             fingerprint = _content_hash(contents)

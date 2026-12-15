@@ -104,7 +104,7 @@ uv run python scripts/smoke_incremental_index.py
 
 ## 模糊搜索函数、类、方法和文件
 
-`atlas search QUERY --atlas INDEX [--kind TYPE] [--limit N]` 从已有索引中查找符号和文件，不会自动扫描项目。输入名称片段或按顺序出现的几个字符即可查询；搜索不区分大小写，并优先显示完整匹配和连续片段匹配。查询会匹配名称、限定名和项目相对路径，不是全文内容搜索。
+`atlas search QUERY --atlas INDEX [--kind TYPE] [--limit N] [--format text|json] [--output PATH]` 从已有索引中查找符号和文件，不会自动扫描项目。输入名称片段或按顺序出现的几个字符即可查询；搜索不区分大小写，并优先显示完整匹配和连续片段匹配。查询会匹配名称、限定名和项目相对路径，不是全文内容搜索。默认使用适合终端阅读的文本格式；指定 `--format json` 可导出供脚本处理的 JSON，`--output PATH` 将结果写入文件，省略时输出到终端。
 
 先运行 `atlas scan PROJECT --out INDEX` 建立索引，再将同一个 `INDEX` 传给 `search --atlas`。以下命令可直接在本仓库根目录运行，分别查询示例中的函数和类：
 
@@ -131,6 +131,8 @@ uv run atlas search Library --atlas .atlas --kind class
 | `--atlas INDEX` | 索引目录或 `index.json` 文件；默认读取当前目录下的 `.atlas`。 |
 | `--kind TYPE` | 限制结果类型：`class`（类）、`function`（函数）、`method`（方法）、`file`（文件）；也接受对应中文名称，省略则搜索全部类型。 |
 | `--limit N` | 最多显示的结果数，默认 `20`，必须是正整数。 |
+| `--format text|json` | 选择终端文本或 JSON 格式，默认 `text`。 |
+| `--output PATH` | 将所选格式的结果写入文件；省略时输出到终端。 |
 
 同一索引还可以用于模糊匹配、方法筛选和文件查询：
 
@@ -140,7 +142,17 @@ uv run atlas search find --atlas .atlas --kind 方法
 uv run atlas search reading_app.py --atlas .atlas/index.json --kind file
 ```
 
-未命中时，命令会明确提示没有找到匹配的符号或文件。若提示索引不存在，请先检查 `scan --out` 与 `search --atlas` 是否指向同一位置；源码修改后，应重新扫描或运行 `incremental-index` 更新索引，再查询最新定义。
+JSON 报告采用带版本标识的固定外层结构：`schema` 固定为 `codebase-atlas.symbol-search.v1`，`data` 保存查询数据。`data` 包含原始查询词 `query`、类型筛选 `kind`（未筛选时为 `null`）和按相关度排列的 `results`。每个结果包含 `id`（索引标识）、`name`（符号或文件名）、`qualname`（限定名或模块名）、`kind`（机器可读类型）、`type`（中文显示名称）、`path`（相对于项目根目录）、`line`（从 1 开始）、`source`（索引中的源码片段，不可用时为空字符串）和 `score`（匹配分数，越小越靠前）。没有匹配项时，JSON 仍保留相同结构，`results` 为空数组。
+
+以下本地示例先为仓库自带的图书馆项目建立索引，再将函数查询结果保存为 JSON 文件，并用 Python 格式化查看。命令均从仓库根目录运行：
+
+```sh
+uv run atlas scan examples/reading_tours/project --out .atlas
+uv run atlas search load_library --atlas .atlas --kind function --format json --output .atlas/search.json
+uv run python -m json.tool .atlas/search.json
+```
+
+未命中时，文本格式会明确提示没有找到匹配的符号或文件；JSON 格式则在 `data.results` 中返回空数组。若提示索引不存在，请先检查 `scan --out` 与 `search --atlas` 是否指向同一位置；源码修改后，应重新扫描或运行 `incremental-index` 更新索引，再查询最新定义。
 
 运行 `uv run atlas serve .atlas` 后，也可以在浏览器阅读页左侧的搜索框中模糊查找代码，并用“符号类型”筛选。结果显示类型、路径和行号；点击函数、类或方法可查看符号详情及定义源码，点击文件结果可打开该文件对应的源码位置。
 

@@ -223,6 +223,17 @@ def _parser() -> argparse.ArgumentParser:
     search_command.add_argument(
         "--limit", type=int, default=20, help="最多显示的结果数（默认：20）"
     )
+    search_command.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="输出格式：text（文本）或 json（JSON；默认：text）",
+    )
+    search_command.add_argument(
+        "--output",
+        type=Path,
+        help="将所选格式写入文件（默认输出到终端）",
+    )
 
     tour_command = commands.add_parser("tour", help="编排并导出源码阅读路线")
     tour_commands = tour_command.add_subparsers(
@@ -1098,11 +1109,47 @@ def main(argv: list[str] | None = None) -> int:
             results = search_symbols(
                 index, args.query, kind=args.kind, limit=args.limit
             )
-            if not results:
-                print(f"没有找到与“{args.query}”匹配的符号或文件。")
-                return 0
-            for result in results:
-                print(_render_symbol_search_result(result))
+            if args.format == "json":
+                result_fields = (
+                    "id",
+                    "name",
+                    "qualname",
+                    "kind",
+                    "type",
+                    "path",
+                    "line",
+                    "source",
+                    "score",
+                )
+                report = {
+                    "schema": "codebase-atlas.symbol-search.v1",
+                    "data": {
+                        "query": args.query,
+                        "kind": args.kind,
+                        "results": [
+                            {field: result.get(field) for field in result_fields}
+                            for result in results
+                        ],
+                    },
+                }
+                rendered = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+            elif not results:
+                rendered = f"没有找到与“{args.query}”匹配的符号或文件。\n"
+            else:
+                rendered = (
+                    "\n".join(
+                        _render_symbol_search_result(result) for result in results
+                    )
+                    + "\n"
+                )
+
+            if args.output is not None:
+                output = args.output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(rendered, encoding="utf-8")
+                print(f"已保存搜索结果：{output}")
+            else:
+                print(rendered, end="")
             return 0
         if args.command == "tour":
             project = args.project.expanduser().resolve()

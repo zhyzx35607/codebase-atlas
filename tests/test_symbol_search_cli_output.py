@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -82,6 +83,100 @@ def test_search_cli_shows_numbered_source_from_index(
     assert body in output
 
 
+def test_search_cli_json_stdout_has_schema_and_data(
+    search_atlas: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert (
+        main(
+            [
+                "search",
+                "lookup_prod",
+                "--atlas",
+                str(search_atlas),
+                "--kind",
+                "function",
+                "--format",
+                "json",
+            ]
+        )
+        == 0
+    )
+
+    output = json.loads(capsys.readouterr().out)
+    assert output["schema"] == "codebase-atlas.symbol-search.v1"
+    assert output["data"]["query"] == "lookup_prod"
+    assert output["data"]["kind"] == "function"
+    result = output["data"]["results"][0]
+    assert set(result) == {
+        "id",
+        "name",
+        "qualname",
+        "kind",
+        "type",
+        "path",
+        "line",
+        "source",
+        "score",
+    }
+    assert result["qualname"] == "lookup_product"
+
+
+def test_search_cli_json_output_file_preserves_query_location_and_source(
+    search_atlas: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output_path = tmp_path / "search.json"
+    assert (
+        main(
+            [
+                "search",
+                "lookup_prod",
+                "--atlas",
+                str(search_atlas),
+                "--kind",
+                "function",
+                "--format",
+                "json",
+                "--output",
+                str(output_path),
+            ]
+        )
+        == 0
+    )
+
+    capsys.readouterr()
+    output = json.loads(output_path.read_text(encoding="utf-8"))
+    assert output["schema"] == "codebase-atlas.symbol-search.v1"
+    assert output["data"]["query"] == "lookup_prod"
+    result = output["data"]["results"][0]
+    assert result["path"] == "catalog.py"
+    assert result["line"] == 4
+    assert "def lookup_product(sku: str) -> str:" in result["source"]
+
+
+def test_search_cli_json_empty_results_keep_the_versioned_shape(
+    search_atlas: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert (
+        main(
+            [
+                "search",
+                "zzzzzz",
+                "--atlas",
+                str(search_atlas),
+                "--format",
+                "json",
+            ]
+        )
+        == 0
+    )
+
+    output = json.loads(capsys.readouterr().out)
+    assert output == {
+        "schema": "codebase-atlas.symbol-search.v1",
+        "data": {"query": "zzzzzz", "kind": None, "results": []},
+    }
+
+
 def test_search_cli_help_describes_source_in_chinese(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -94,6 +189,7 @@ def test_search_cli_help_describes_source_in_chinese(
     assert "选项：" in output
     assert "路径、行号及源码片段" in output
     assert "--atlas" in output and "--kind" in output and "--limit" in output
+    assert "--format" in output and "--output" in output
     assert "usage:" not in output and "options:" not in output
 
 

@@ -8,7 +8,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
-from codebase_atlas.indexer import index_project
+from codebase_atlas.indexer import _read_atlas_index, index_project
 
 
 def _node(symbol: dict[str, Any]) -> dict[str, Any]:
@@ -108,13 +108,20 @@ def _unresolved_reason(
 def analyze(
     project: str | Path,
     *,
+    index_path: str | Path | None = None,
+    root_path: str | Path | None = None,
     symbol: str | None = None,
     file: str | None = None,
     line: int | None = None,
     direction: str = "both",
     depth: int = 2,
 ) -> dict[str, Any]:
-    """Find a function and its statically resolved callers or callees."""
+    """Find a function and its statically resolved callers or callees.
+
+    ``index_path`` may name an Atlas output directory or its ``index.json``
+    file. ``root_path`` selects the source tree represented by that index and
+    is used to resolve absolute file queries.
+    """
     if (symbol is None) == (file is None):
         raise ValueError("请在 --symbol 与 --file/--line 之间选择一种查询方式")
     if file is None and line is not None:
@@ -125,8 +132,12 @@ def analyze(
         raise ValueError("--depth 必须大于 0")
 
     project_path = Path(project).expanduser().resolve()
-    data = index_project(project_path)
-    data["root_path"] = str(project_path)
+    source_root = Path(root_path).expanduser().resolve() if root_path else project_path
+    if index_path is None:
+        data = index_project(project_path)
+    else:
+        _, _, data = _read_atlas_index(index_path)
+    data["root_path"] = str(source_root)
     root = _find_symbol(data, symbol, file, line)
     symbols = {item["id"]: item for item in data["symbols"]}
     functions = [

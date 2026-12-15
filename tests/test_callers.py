@@ -196,3 +196,74 @@ def test_callers_cli_prints_call_sites_and_writes_offline_html(
     )["callers"][0]
     assert f"{edge['path']}:{edge['line']}" in document
     assert edge["source"] in document
+
+
+def test_callers_cli_reuses_scan_index_and_reports_no_callers(
+    tmp_path: Path, capsys
+) -> None:
+    project = tmp_path / "indexed-project"
+    project.mkdir()
+    source = project / "app.py"
+    source.write_text(
+        "def target():\n"
+        "    return 1\n"
+        "\n"
+        "def caller():\n"
+        "    return target()\n"
+        "\n"
+        "def orphan():\n"
+        "    return 2\n",
+        encoding="utf-8",
+    )
+    atlas = tmp_path / "atlas"
+
+    assert main(["scan", str(project), "--out", str(atlas)]) == 0
+    capsys.readouterr()
+
+    source.write_text(
+        "def target():\n"
+        "    return 1\n"
+        "\n"
+        "def caller():\n"
+        "    return 3\n"
+        "\n"
+        "def orphan():\n"
+        "    return 2\n",
+        encoding="utf-8",
+    )
+
+    assert (
+        main(
+            [
+                "callers",
+                str(project),
+                "--symbol",
+                "app.target",
+                "--depth",
+                "1",
+                "--atlas",
+                str(atlas),
+            ]
+        )
+        == 0
+    )
+    callers_output = capsys.readouterr().out
+    assert "第 1 层：app.caller" in callers_output
+    assert "调用语句：target()" in callers_output
+
+    assert (
+        main(
+            [
+                "callers",
+                str(project),
+                "--symbol",
+                "app.orphan",
+                "--depth",
+                "1",
+                "--atlas",
+                str(atlas),
+            ]
+        )
+        == 0
+    )
+    assert "未发现可静态解析的调用者。" in capsys.readouterr().out

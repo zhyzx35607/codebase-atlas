@@ -843,6 +843,11 @@ def _parser() -> argparse.ArgumentParser:
         description="按符号或文件位置查找 Python 函数的调用者，并生成可点击回到源码的离线 HTML 报告。",
     )
     callers_command.add_argument("project", type=Path, help="要检查的 Python 项目目录")
+    callers_command.add_argument(
+        "--atlas",
+        type=Path,
+        help="已生成 Atlas 索引的目录或 index.json 文件",
+    )
     callers_query = callers_command.add_mutually_exclusive_group(required=True)
     callers_query.add_argument("--symbol", help="函数限定名或符号 ID")
     callers_query.add_argument(
@@ -1913,6 +1918,8 @@ def main(argv: list[str] | None = None) -> int:
                 file=args.file,
                 line=args.line,
                 depth=args.depth,
+                index_path=args.atlas,
+                root_path=args.project,
             )
             print(render_callers_text(report), end="")
             if args.html is not None:

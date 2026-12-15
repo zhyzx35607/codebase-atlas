@@ -136,7 +136,7 @@ uv run atlas search reading_app.py --atlas .atlas/index.json --kind file
 只验证符号搜索流程时，可从源码仓库直接运行以下冒烟脚本。脚本在临时目录创建真实 Python 示例，通过正式 CLI 建立索引，检查函数、类查询以及无匹配提示：
 
 ```sh
-python scripts/smoke_symbol_search.py
+uv run python scripts/smoke_symbol_search.py
 ```
 
 仓库级端到端烟测会从实际源码建立索引，执行 CLI 搜索，并通过本地 HTTP 服务验证阅读页的源码导航；运行 `uv run pytest -q tests/test_symbol_search_smoke.py` 即可复查，全程使用真实索引而不依赖 Mock。
@@ -195,7 +195,7 @@ uv run atlas symbol-calls examples/symbol_calls/project --symbol sample_app.bill
 查询文件位置时使用 `--file` 和 `--line` 指定目标定义所在行，也可用 `--direction incoming|outgoing|both` 选择调用方向，或用 `--format text|json|html` 选择输出格式。动态调用、复杂方法派发以及存在歧义的同名函数会标记为未解析，不会猜测目标。递归调用会作为边显示，展开报告不会无限递归。示例项目与真实 CLI 冒烟脚本位于 `examples/symbol_calls/`：
 
 ```sh
-python examples/symbol_calls/smoke.py
+uv run python examples/symbol_calls/smoke.py
 ```
 
 ## 审阅无调用者函数候选
@@ -465,7 +465,7 @@ uv run atlas routes examples/route_map --format json
 运行本地示例，查询 `APP_PORT` 的所有读取点：
 
 ```sh
-codebase-atlas config-usage examples/config_usage --name APP_PORT
+uv run codebase-atlas config-usage examples/config_usage --name APP_PORT
 ```
 
 命令列出示例中的三个读取点及源码默认值。
@@ -511,11 +511,11 @@ uv run atlas todo-map examples/todo_map/sample_app --marker UX --marker LATER --
 附带的示例包括 SQLAlchemy 项目和 Django 应用，可使用以下命令查看 JSON、Mermaid、HTML 输出，并生成浏览器索引：
 
 ```sh
-atlas database-map examples/database_map/sqlalchemy --format json --out .atlas/sqlalchemy-map.json
-atlas database-map examples/database_map/sqlalchemy --format mermaid --out .atlas/sqlalchemy-map.mmd
-atlas database-map examples/database_map/django_project --format html --out .atlas/django-map.html
-atlas scan examples/database_map/sqlalchemy --out .atlas/sqlalchemy
-atlas serve .atlas/sqlalchemy
+uv run atlas database-map examples/database_map/sqlalchemy --format json --out .atlas/sqlalchemy-map.json
+uv run atlas database-map examples/database_map/sqlalchemy --format mermaid --out .atlas/sqlalchemy-map.mmd
+uv run atlas database-map examples/database_map/django_project --format html --out .atlas/django-map.html
+uv run atlas scan examples/database_map/sqlalchemy --out .atlas/sqlalchemy
+uv run atlas serve .atlas/sqlalchemy
 ```
 
 [数据库模型示例指南](examples/database_map/README.md)介绍 Atlas 识别的 SQLAlchemy 和 Django 声明形式及运行命令。
@@ -554,12 +554,11 @@ uv run atlas serve .atlas
 Atlas 的浏览器索引也会识别示例中的 Flask 蓝图路由。可生成索引并启动本地浏览器：
 
 ```sh
-curl -i http://127.0.0.1:8102/api/items/42
 uv run atlas scan examples/flask_example --out /tmp/flask-atlas
 uv run atlas serve /tmp/flask-atlas
 ```
 
-Flask 请求由 `flask_example.app.get_item` 处理，并调用 `flask_example.catalog.lookup_item`；蓝图注册会添加 `/api` 前缀。交互式“路由”视图可从处理函数跳转至源码。
+Flask 请求由 `flask_example.app.get_item` 处理，并调用 `flask_example.catalog.lookup_item`；蓝图注册会添加 `/api` 前缀。交互式“路由”视图可从处理函数跳转至源码。本节只验证静态索引；如需发送运行时请求，请按示例项目自身的启动方式另开终端运行服务后再使用 `curl`。
 
 ## 追踪符号影响
 
@@ -604,7 +603,7 @@ uv run atlas review --repo examples/sample-project --base main --head feature --
 mkdir -p .tmp
 export TMPDIR="$PWD/.tmp"
 export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
-uv sync --dev
+uv sync --frozen --dev
 sh examples/change_impact/setup_git.sh
 uv run atlas change-impact --repo examples/change_impact/repository --base main --head feature --html .tmp/change-impact.html
 uv run atlas change-impact --repo /path/to/repo --working-tree --html .tmp/worktree-impact.html

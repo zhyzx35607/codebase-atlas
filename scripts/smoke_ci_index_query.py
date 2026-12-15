@@ -1,4 +1,4 @@
-"""Check indexed symbol and caller queries through the registered Atlas CLI."""
+"""通过已注册的 Atlas CLI 检查索引符号和调用者查询。"""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 
 
 def _cli_command() -> list[str]:
-    """Resolve the console script installed by the project."""
+    """解析项目安装的命令行入口。"""
     executable = shutil.which("codebase-atlas")
     if executable is None:
         raise RuntimeError("未找到已安装的 codebase-atlas 命令，请先运行 uv sync --dev")

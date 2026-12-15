@@ -1204,7 +1204,14 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     symbols_by_id, symbols_by_qualname = _symbol_indexes(modules)
     reexports: dict[tuple[str, str], tuple[str, str]] = {}
     for module in modules:
+        if "source_references" not in module:
+            # Resolution filters non-config reads and consumes scope bindings.
+            # Retain the parsed facts so cached modules can be resolved again.
+            module["source_references"] = [
+                dict(reference) for reference in module["references"]
+            ]
         for item in module["imports"]:
+            item.pop("symbol", None)
             base_module = item["module"]
             imported_name = item["name"]
             candidate = (
@@ -1274,7 +1281,8 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if len(candidates) == 1:
                     item["symbol"] = candidates[0]["id"]
         resolved_references = []
-        for reference in module["references"]:
+        for source_reference in module["source_references"]:
+            reference = dict(source_reference, to=None, resolved=False)
             target_name = reference["target"]
             shadowed = set(reference.pop("_shadowed", []))
             from_symbol = symbols_by_id.get(reference["from"])
@@ -2062,10 +2070,10 @@ def incremental_index(
     """Update an existing Atlas index by reparsing only changed source files.
 
     ``atlas`` may name either an Atlas directory or its ``index.json`` file.
-    File fingerprints are stored on each module during a full scan. Older
-    indexes without fingerprints are safely upgraded by reparsing those
-    modules once. A parse failure leaves an existing valid module untouched so
-    callers can continue using the last known-good symbol graph.
+    File fingerprints and source references are stored during a full scan.
+    Older indexes without these parsed facts are upgraded by reparsing those
+    modules once. A parse failure retains an existing valid module so callers
+    can continue using the last known-good symbol graph.
     """
     from .database_map import extract_database_map
 
@@ -2118,7 +2126,12 @@ def incremental_index(
             modules.append(module)
             continue
 
-        changed = force or old is None or old.get("content_hash") != fingerprint
+        changed = (
+            force
+            or old is None
+            or old.get("content_hash") != fingerprint
+            or "source_references" not in old
+        )
         if not changed:
             module = dict(old)
             skipped += 1

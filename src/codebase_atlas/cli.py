@@ -817,6 +817,11 @@ def _parser() -> argparse.ArgumentParser:
         "symbol-calls", help="查询 Python 函数的调用者和被调用函数"
     )
     calls_command.add_argument("project", type=Path, help="要检查的 Python 项目目录")
+    calls_command.add_argument(
+        "--atlas",
+        type=Path,
+        help="已生成 Atlas 索引的目录或 index.json 文件",
+    )
     calls_query = calls_command.add_mutually_exclusive_group(required=True)
     calls_query.add_argument("--symbol", help="函数名、限定名或符号 ID")
     calls_query.add_argument("--file", help="项目内 Python 文件路径；需同时指定 --line")
@@ -1896,6 +1901,8 @@ def main(argv: list[str] | None = None) -> int:
                 line=args.line,
                 direction=args.direction,
                 depth=args.depth,
+                index_path=args.atlas,
+                root_path=args.project,
             )
             if args.format == "html":
                 rendered = render_symbol_calls_html(report, args.project)

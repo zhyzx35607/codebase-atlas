@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
 from atlas.symbol_calls import analyze, render_html
+from codebase_atlas.cli import main
 from codebase_atlas.indexer import scan
 
 
@@ -115,3 +117,50 @@ def test_symbol_calls_uses_source_root_override_for_absolute_file_queries(
     )
 
     assert report["symbol"]["id"] == "sample_app.core:target@1"
+
+
+@pytest.mark.parametrize("index_file", [False, True])
+def test_symbol_calls_cli_reuses_atlas_index(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    index_file: bool,
+) -> None:
+    project = _project(tmp_path / "project")
+    atlas_directory = tmp_path / "atlas"
+    scan(project, atlas_directory)
+
+    def fail_if_rescanned(_: str | Path) -> dict:
+        pytest.fail("an existing Atlas index should be reused")
+
+    monkeypatch.setattr("atlas.symbol_calls.index_project", fail_if_rescanned)
+    atlas = atlas_directory / "index.json" if index_file else atlas_directory
+    status = main(
+        [
+            "symbol-calls",
+            str(project),
+            "--symbol",
+            "sample_app.core.target",
+            "--atlas",
+            str(atlas),
+            "--format",
+            "json",
+        ]
+    )
+
+    assert status == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["symbol"]["id"] == "sample_app.core:target@1"
+
+
+def test_symbol_calls_cli_help_describes_atlas_option(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as result:
+        main(["symbol-calls", "--help"])
+
+    assert result.value.code == 0
+    output = capsys.readouterr().out
+    assert "用法：" in output
+    assert "--atlas" in output
+    assert "index.json" in output

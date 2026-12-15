@@ -6,6 +6,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -13,11 +14,22 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 
 
 def _cli_command() -> list[str]:
-    """解析项目安装的命令行入口。"""
-    executable = shutil.which("codebase-atlas")
-    if executable is None:
-        raise RuntimeError("未找到已安装的 codebase-atlas 命令，请先运行 uv sync --dev")
-    return [executable]
+    """Resolve an installed CLI, with the source-tree module as fallback."""
+    for name in ("codebase-atlas", "atlas"):
+        executable = shutil.which(name)
+        if executable:
+            return [executable]
+    return [sys.executable, "-m", "atlas"]
+
+
+def _environment() -> dict[str, str]:
+    environment = os.environ.copy()
+    source = str(REPOSITORY / "src")
+    current = environment.get("PYTHONPATH")
+    environment["PYTHONPATH"] = os.pathsep.join(
+        item for item in (source, current) if item
+    )
+    return environment
 
 
 def _run_cli(*arguments: str) -> subprocess.CompletedProcess[str]:
@@ -27,7 +39,7 @@ def _run_cli(*arguments: str) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
         command,
         cwd=REPOSITORY,
-        env=os.environ.copy(),
+        env=_environment(),
         check=False,
         capture_output=True,
         text=True,

@@ -36,13 +36,13 @@ def _find_symbol(
         if line is None or line < 1:
             raise ValueError("--file 必须同时提供大于 0 的 --line")
         path = Path(file).expanduser()
-        if path.is_absolute():
-            try:
-                relative = path.resolve().relative_to(Path(data["root_path"]))
-            except ValueError as error:
-                raise ValueError(f"文件不在项目目录中：{file}") from error
-            path = relative
-        normalized = path.as_posix().removeprefix("./")
+        root_path = Path(data["root_path"]).resolve()
+        candidate = path if path.is_absolute() else root_path / path
+        try:
+            path = candidate.resolve().relative_to(root_path)
+        except ValueError as error:
+            raise ValueError(f"文件不在项目目录中：{file}") from error
+        normalized = path.as_posix()
         matches = [
             item
             for item in functions
@@ -60,27 +60,23 @@ def _find_symbol(
         return matches[0]
 
     assert query is not None
-    matched = [
-        item
-        for item in functions
-        if query
-        in {
+
+    def names(item: dict[str, Any]) -> set[str]:
+        return {
             item["id"],
             item["name"],
             item["qualname"],
             f"{item['module']}.{item['qualname']}",
         }
-        or query.casefold()
-        in {
-            value.casefold()
-            for value in (
-                item["id"],
-                item["name"],
-                item["qualname"],
-                f"{item['module']}.{item['qualname']}",
-            )
-        }
-    ]
+
+    matched = [item for item in functions if query in names(item)]
+    if not matched:
+        folded_query = query.casefold()
+        matched = [
+            item
+            for item in functions
+            if folded_query in {value.casefold() for value in names(item)}
+        ]
     if not matched:
         raise ValueError(f"未找到函数：{query}（项目：{data['root']}）")
     if len(matched) > 1:
@@ -247,6 +243,234 @@ def analyze(
     }
 
 
+def analyze_path(
+    project: str | Path,
+    *,
+    from_symbol: str | None = None,
+    to_symbol: str | None = None,
+    from_file: str | Path | None = None,
+    from_line: int | None = None,
+    to_file: str | Path | None = None,
+    to_line: int | None = None,
+    index_path: str | Path | None = None,
+    root_path: str | Path | None = None,
+    max_depth: int = 8,
+    max_paths: int = 20,
+) -> dict[str, Any]:
+    """Find bounded simple paths between two Python functions.
+
+    Only call references resolved with static confidence are included as graph
+    edges. ``index_path`` may name an Atlas output directory or its
+    ``index.json`` file. ``root_path`` selects the source tree represented by
+    that index for absolute file queries.
+    """
+
+    def validate_endpoint(
+        label: str,
+        symbol: str | None,
+        file: str | Path | None,
+        line: int | None,
+    ) -> None:
+        if (symbol is None) == (file is None):
+            raise ValueError(
+                f"請為 {label} 端點在符號查詢與文件/行號查詢之間選擇一種方式"
+            )
+        if file is not None and (line is None or line < 1):
+            raise ValueError(f"{label} 端點按文件查詢時必須提供大於 0 的行號")
+        if file is None and line is not None:
+            raise ValueError(f"{label} 端點提供行號時必須同時提供文件")
+
+    validate_endpoint("起点", from_symbol, from_file, from_line)
+    validate_endpoint("终点", to_symbol, to_file, to_line)
+    if max_depth < 1:
+        raise ValueError("--max-depth 必须大于 0")
+    if max_paths < 1:
+        raise ValueError("--max-paths 必须大于 0")
+
+    project_path = Path(project).expanduser().resolve()
+    source_root = Path(root_path).expanduser().resolve() if root_path else project_path
+    if index_path is None:
+        data = index_project(project_path)
+    else:
+        _, _, data = _read_atlas_index(index_path)
+    data["root_path"] = str(source_root)
+
+    start = _find_symbol(
+        data, from_symbol, str(from_file) if from_file else None, from_line
+    )
+    goal = _find_symbol(data, to_symbol, str(to_file) if to_file else None, to_line)
+    symbols = {item["id"]: item for item in data["symbols"]}
+    functions = [
+        item
+        for item in data["symbols"]
+        if item["kind"] == "function" and item["path"].endswith(".py")
+    ]
+    function_ids = {item["id"] for item in functions}
+    nodes = {item["id"]: _node(item) for item in functions}
+    outgoing: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    unresolved_by_caller: dict[str, list[dict[str, Any]]] = defaultdict(list)
+
+    for reference in data["references"]:
+        if reference.get("kind") != "call":
+            continue
+        caller_id = reference.get("from")
+        target_id = reference.get("to")
+        caller = symbols.get(caller_id)
+        target = symbols.get(target_id)
+        is_static = (
+            reference.get("resolved") is True
+            and reference.get("confidence") == "static"
+        )
+        if (
+            is_static
+            and caller_id in function_ids
+            and target_id in function_ids
+            and caller is not None
+            and target is not None
+        ):
+            source = reference.get(
+                "call_source", reference.get("source", reference["target"])
+            )
+            outgoing[caller_id].append(
+                {
+                    "caller": nodes[caller_id],
+                    "callee": nodes[target_id],
+                    "path": reference["path"],
+                    "line": reference["line"],
+                    "source": source,
+                    "confidence": "static",
+                }
+            )
+            continue
+
+        if caller_id not in function_ids or caller is None:
+            continue
+        reason = (
+            "启发式匹配不作为已确认的静态调用边"
+            if reference.get("resolved") and reference.get("confidence") == "heuristic"
+            else (
+                "调用目标不是可跟踪的 Python 函数"
+                if reference.get("resolved")
+                else _unresolved_reason(reference, functions)
+            )
+        )
+        unresolved_by_caller[caller_id].append(
+            {
+                "caller": nodes[caller_id],
+                "target": reference["target"],
+                "path": reference["path"],
+                "line": reference["line"],
+                "source": reference.get(
+                    "call_source", reference.get("source", reference["target"])
+                ),
+                "confidence": reference.get("confidence", "unresolved"),
+                "reason": reason,
+            }
+        )
+
+    edge_key = lambda edge: (
+        edge["path"],
+        edge["line"],
+        edge["caller"]["id"],
+        edge["callee"]["id"],
+        edge["source"],
+    )
+    for edges in outgoing.values():
+        edges.sort(key=edge_key)
+
+    start_node = nodes[start["id"]]
+    goal_node = nodes[goal["id"]]
+    paths: list[dict[str, Any]] = []
+    truncated = False
+    # An explicit stack keeps even unusually large depth limits from relying on
+    # Python's recursion limit. Per-path visited IDs make every route simple.
+    stack: list[tuple[str, tuple[str, ...], tuple[dict[str, Any], ...]]] = [
+        (start["id"], (start["id"],), ())
+    ]
+    while stack:
+        current_id, path_node_ids, path_edges = stack.pop()
+        if current_id == goal["id"]:
+            if len(paths) == max_paths:
+                truncated = True
+                break
+            paths.append(
+                {
+                    "nodes": [nodes[node_id] for node_id in path_node_ids],
+                    "edges": list(path_edges),
+                    "depth": len(path_edges),
+                }
+            )
+            continue
+        if len(path_edges) >= max_depth:
+            continue
+        visited = set(path_node_ids)
+        for edge in reversed(outgoing.get(current_id, [])):
+            next_id = edge["callee"]["id"]
+            if next_id in visited:
+                continue
+            stack.append(
+                (
+                    next_id,
+                    (*path_node_ids, next_id),
+                    (*path_edges, edge),
+                )
+            )
+
+    # Report unresolved calls in the statically reachable search area. These
+    # may explain why a path is absent, but never become graph edges.
+    distances = {start["id"]: 0}
+    queue = deque([start["id"]])
+    while queue:
+        current_id = queue.popleft()
+        distance = distances[current_id]
+        if distance >= max_depth:
+            continue
+        for edge in outgoing.get(current_id, []):
+            next_id = edge["callee"]["id"]
+            if next_id not in distances:
+                distances[next_id] = distance + 1
+                queue.append(next_id)
+    unresolved = [
+        item
+        for caller_id, items in unresolved_by_caller.items()
+        if distances.get(caller_id, max_depth) < max_depth
+        for item in items
+    ]
+    unresolved.sort(
+        key=lambda item: (
+            item["path"],
+            item["line"],
+            item["caller"]["id"],
+            item["target"],
+        )
+    )
+
+    found = bool(paths)
+    if found and truncated:
+        message = f"已找到至少 {max_paths} 条静态调用路径，结果受 --max-paths 限制。"
+    elif found:
+        message = f"找到 {len(paths)} 条静态调用路径。"
+    elif unresolved:
+        message = (
+            "未找到完全静态解析的调用路径；搜索范围内有 "
+            f"{len(unresolved)} 个未确认调用，未计入路径。"
+        )
+    else:
+        message = f"未找到静态解析的调用路径（搜索深度上限：{max_depth}）。"
+
+    return {
+        "project": data["root"],
+        "from": start_node,
+        "to": goal_node,
+        "max_depth": max_depth,
+        "max_paths": max_paths,
+        "paths": paths,
+        "found": found,
+        "message": message,
+        "unresolved": unresolved,
+    }
+
+
 def render_json(report: dict[str, Any]) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2) + "\n"
 
@@ -284,6 +508,40 @@ def render_text(report: dict[str, Any]) -> str:
         lines.append(f"    调用语句：{item['source']}")
     if not report["unresolved"]:
         lines.append("  无。")
+    return "\n".join(lines) + "\n"
+
+
+def render_path_text(report: dict[str, Any]) -> str:
+    """Render a bounded static call-path report for a terminal."""
+    start, goal = report["from"], report["to"]
+    lines = [
+        f"符号调用路径：{start['qualname']} → {goal['qualname']}",
+        f"起点：{start['path']}:{start['line']}",
+        f"终点：{goal['path']}:{goal['line']}",
+        f"最大深度：{report['max_depth']}；最多路径数：{report['max_paths']}",
+        report["message"],
+        "",
+    ]
+    for index, path in enumerate(report["paths"], start=1):
+        lines.append(f"路径 {index}（{path['depth']} 层）:")
+        first = path["nodes"][0]
+        lines.append(f"  {first['qualname']}（{first['path']}:{first['line']}）")
+        for edge in path["edges"]:
+            callee = edge["callee"]
+            lines.append(
+                f"    -- {edge['source']}（{edge['path']}:{edge['line']}） -->"
+            )
+            lines.append(f"  {callee['qualname']}（{callee['path']}:{callee['line']}）")
+    if not report["paths"]:
+        lines.append("未发现满足限制的静态调用路径。")
+    if report["unresolved"]:
+        lines.extend(["", "搜索范围内的未确认调用（未计入路径）："])
+        for item in report["unresolved"]:
+            lines.append(
+                f"  {item['caller']['qualname']} → {item['target']}"
+                f"（{item['path']}:{item['line']}）：{item['reason']}"
+            )
+            lines.append(f"    调用语句：{item['source']}")
     return "\n".join(lines) + "\n"
 
 

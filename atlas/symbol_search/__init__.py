@@ -77,7 +77,8 @@ def search(
     A matching character subsequence is also accepted after exact and contiguous
     matches, which lets readers find names when they only remember key letters.
     ``kind`` accepts ``class``, ``function``, ``method``, ``file`` and their
-    Simplified Chinese labels.
+    Simplified Chinese labels. Results include the full indexed ``source``, or an
+    empty string when source is unavailable.
     """
     normalized_query = query.strip().casefold()
     if not normalized_query:
@@ -117,6 +118,7 @@ def search(
                 "type": _TYPE_NAMES.get(entry_kind, entry_kind),
                 "path": path,
                 "line": int(symbol.get("lineno") or 1),
+                "source": str(symbol.get("source") or ""),
                 "score": score,
             }
         )
@@ -138,6 +140,7 @@ def search(
                     "type": _TYPE_NAMES["file"],
                     "path": path,
                     "line": 1,
+                    "source": str(module.get("source") or ""),
                     "score": score,
                 }
             )

@@ -201,7 +201,9 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     search_command = commands.add_parser(
-        "search", help="在已有 Atlas 索引中模糊搜索符号和文件"
+        "search",
+        help="在已有 Atlas 索引中模糊搜索符号和文件",
+        description="按名称片段或字符序列搜索符号和文件，显示路径、行号及源码片段。",
     )
     search_command.add_argument("query", metavar="搜索词", help="名称片段或字符序列")
     search_command.add_argument(
@@ -912,6 +914,26 @@ def _print_tour_steps(tour: dict[str, object]) -> None:
         print(f"   {step.get('explanation', '')}")
 
 
+def _render_symbol_search_result(result: dict[str, object]) -> str:
+    line = int(result["line"])
+    lines = [f"{result['type']}  {result['qualname']}  {result['path']}:{line}"]
+    source = str(result.get("source") or "")
+    if not source:
+        lines.append("  （索引未包含可显示的源码片段）")
+        return "\n".join(lines)
+
+    source_lines = source.splitlines()
+    excerpt = source_lines[:12]
+    width = len(str(line + len(excerpt) - 1))
+    lines.extend(
+        f"  {number:>{width}} | {source_line}"
+        for number, source_line in enumerate(excerpt, start=line)
+    )
+    if len(source_lines) > len(excerpt):
+        lines.append("  …（源码片段已截断）")
+    return "\n".join(lines)
+
+
 def _render_file_history_text(report: dict[str, object]) -> str:
     path = str(report.get("path") or report.get("query") or "")
     lines = [f"文件历史：{path}"]
@@ -1029,10 +1051,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"没有找到与“{args.query}”匹配的符号或文件。")
                 return 0
             for result in results:
-                print(
-                    f"{result['type']}  {result['qualname']}  "
-                    f"{result['path']}:{result['line']}"
-                )
+                print(_render_symbol_search_result(result))
             return 0
         if args.command == "tour":
             project = args.project.expanduser().resolve()

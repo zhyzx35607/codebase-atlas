@@ -18,6 +18,7 @@ jobs:
       - run: uv sync --dev
       - run: uv run pytest
       - run: uv run python scripts/smoke_current_pytest_recovery.py
+      - run: uv run python scripts/smoke_symbol_search.py
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv build

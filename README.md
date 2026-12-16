@@ -473,6 +473,12 @@ uv run atlas hotspots --repo . --range HEAD~20..HEAD --html .atlas/change-hotspo
 uv run atlas api-diff BASE HEAD --repo /path/to/repository
 ```
 
+默认输出 Markdown；使用 `--output` 可将报告保存为 Markdown 文件：
+
+```sh
+uv run atlas api-diff v1 v3 --repo examples/api_diff/repository --output /tmp/api-diff.md
+```
+
 仓库附带一个包含新增、删除和签名修改的原创 Git 示例。初始化示例后运行真实 CLI，并核对接口变化报告：
 
 ```sh
@@ -481,6 +487,12 @@ uv run atlas api-diff v1 v3 --repo examples/api_diff/repository
 ```
 
 该比较应报告 13 项变化，包含新增、删除和签名变化。示例及预期变更清单见 [`examples/api_diff/`](examples/api_diff/README.md)。
+
+运行端到端冒烟检查，自动验证接口差异报告：
+
+```sh
+python scripts/smoke_api_change_report.py
+```
 
 ## 生成模块接口速查页
 

@@ -255,3 +255,124 @@ def test_change_review_map_ignores_files_under_symlinked_directories(
         impact for impact in report["impacts"] if impact["symbol"]["name"] == "value"
     )
     assert [caller["path"] for caller in value_impact["callers"]] == ["src/client.py"]
+
+
+def test_change_review_map_reports_modified_functions_and_types_with_current_call_sites(
+    tmp_path: Path,
+) -> None:
+    repository = _init_repository(tmp_path / "project")
+    source = repository / "src"
+    source.mkdir()
+    service = source / "service.py"
+    service.write_text(
+        "def calculate(amount):\n    return amount\n\n"
+        'class Quote:\n    currency = "USD"\n',
+        encoding="utf-8",
+    )
+    client = source / "client.py"
+    client_source = (
+        "from service import Quote, calculate\n\n"
+        "def build_quote():\n"
+        "    amount = calculate(10)\n"
+        "    return Quote(), calculate(amount)\n\n"
+        "quote = Quote()\n"
+    )
+    client.write_text(client_source, encoding="utf-8")
+    _commit(repository, "添加函数、类型和调用位置")
+
+    service.write_text(
+        "def calculate(amount):\n    return amount * 2\n\n"
+        'class Quote:\n    currency = "EUR"\n',
+        encoding="utf-8",
+    )
+    client.write_text("VERSION = 2\n\n" + client_source, encoding="utf-8")
+    result = _run_change_review_map(
+        "--repo", str(repository), "--file", "src/sub/../service.py", "--format", "json"
+    )
+
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    (file,) = report["files"]
+    assert file["path"] == "src/service.py"
+    assert {
+        (symbol["qualname"], symbol["kind"], symbol["change"], symbol["snapshot"])
+        for symbol in file["symbols"]
+    } == {
+        ("calculate", "function", "modified", "working-tree"),
+        ("Quote", "class", "modified", "working-tree"),
+    }
+    impacts = {impact["symbol"]["name"]: impact for impact in report["impacts"]}
+    assert {
+        (caller["path"], caller["line"], caller["qualname"], caller["snapshot"])
+        for caller in impacts["calculate"]["callers"]
+    } == {
+        ("src/client.py", 6, "build_quote", "working-tree"),
+        ("src/client.py", 7, "build_quote", "working-tree"),
+    }
+    assert {
+        (caller["line"], caller["qualname"], caller["snapshot"])
+        for caller in impacts["Quote"]["callers"]
+    } == {
+        (7, "build_quote", "working-tree"),
+        (9, "<module>", "working-tree"),
+    }
+    assert {
+        (change["change"], change["line"], change["snapshot"])
+        for change in file["changes"]
+    } == {
+        ("deleted", 2, "base"),
+        ("added", 2, "working-tree"),
+        ("deleted", 5, "base"),
+        ("added", 5, "working-tree"),
+    }
+
+
+def test_change_review_map_explains_unindexed_files_and_ignores_untracked_callers(
+    tmp_path: Path,
+) -> None:
+    repository = _init_repository(tmp_path / "project")
+    source = repository / "src"
+    source.mkdir()
+    service = source / "service.py"
+    service.write_text("def value():\n    return 1\n", encoding="utf-8")
+    skipped = repository / ".venv" / "vendor.py"
+    skipped.parent.mkdir()
+    skipped.write_text("def vendor():\n    return 1\n", encoding="utf-8")
+    _commit(repository, "添加源码与不进入索引的文件")
+
+    service.write_text("def value():\n    return 2\n", encoding="utf-8")
+    skipped.write_text("def vendor():\n    return 2\n", encoding="utf-8")
+    (source / "untracked.py").write_text(
+        "from service import value\n\nvalue()\n", encoding="utf-8"
+    )
+    result = _run_change_review_map("--repo", str(repository), "--format", "json")
+
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    files = {file["path"]: file for file in report["files"]}
+    assert set(files) == {".venv/vendor.py", "src/service.py"}
+    assert files["src/service.py"]["supported"] is True
+    unindexed = files[".venv/vendor.py"]
+    assert unindexed["supported"] is False
+    assert "未进入静态索引" in unindexed["reason"]
+    assert unindexed["symbols"] == []
+    assert all(change["symbols"] == [] for change in unindexed["changes"])
+    (impact,) = report["impacts"]
+    assert impact["symbol"]["name"] == "value"
+    assert impact["callers"] == []
+
+    markdown = _run_change_review_map("--repo", str(repository))
+    assert markdown.returncode == 0, markdown.stderr
+    for expected in (
+        "## 文件差异",
+        "`.venv/vendor.py`",
+        "未进入静态索引",
+        "## 直接影响位置",
+        "### modified function `value`",
+        "`src/service.py:1`（working-tree）",
+        "未发现直接调用者。",
+        "## 分析限制",
+        "可能遗漏动态调用",
+    ):
+        assert expected in markdown.stdout
+    assert "untracked.py" not in markdown.stdout

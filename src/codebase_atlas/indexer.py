@@ -1384,7 +1384,9 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if len(candidates) == 1:
                     item["symbol"] = candidates[0]["id"]
         resolved_references = []
-        for reference in module["references"]:
+        symbol_references = []
+        references = [*module["references"], *module.get("symbol_references", [])]
+        for reference in references:
             target_name = reference["target"]
             shadowed = set(reference.pop("_shadowed", []))
             from_symbol = symbols_by_id.get(reference["from"])
@@ -1452,6 +1454,10 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     reference["kind"] == "reference"
                     and target_symbol["kind"] != "config"
                 ):
+                    reference["to"] = target_id
+                    reference["resolved"] = True
+                    reference["confidence"] = confidence
+                    symbol_references.append(reference)
                     continue
                 reference["to"] = target_id
                 reference["resolved"] = True
@@ -1462,6 +1468,7 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if reference["kind"] != "reference":
                     resolved_references.append(reference)
         module["references"] = resolved_references
+        module["symbol_references"] = symbol_references
 
     symbols = list(symbols_by_id.values())
 
@@ -2019,6 +2026,11 @@ def index_project(root: str | Path) -> dict[str, Any]:
         modules.append(_module_for_source(path, project, contents, library_roots))
     symbols = _resolve_index(modules)
     references = [reference for module in modules for reference in module["references"]]
+    symbol_references = [
+        reference
+        for module in modules
+        for reference in module.get("symbol_references", [])
+    ]
     revision, changed_files = _git_context(project)
     changed_by_path = {item["path"]: item["status"] for item in changed_files}
     for module in modules:
@@ -2033,6 +2045,7 @@ def index_project(root: str | Path) -> dict[str, Any]:
         "modules": modules,
         "symbols": symbols,
         "references": references,
+        "symbol_references": symbol_references,
         "routes": extract_routes(project, modules),
         "database_map": {
             **extract_database_map(project),
@@ -2193,6 +2206,12 @@ def incremental_index(
     existing_modules: list[dict[str, Any]] = [
         module for module in data["modules"] if isinstance(module, dict)
     ]
+    if "symbol_references" not in data or any(
+        "symbol_references" not in module for module in existing_modules
+    ):
+        scopes = None
+        force = True
+
     existing_by_path: dict[str, dict[str, Any]] = {}
     for module in existing_modules:
         path = _normalise_source_path(module.get("path"))
@@ -2287,6 +2306,11 @@ def incremental_index(
     references = [
         reference for module in modules for reference in module.get("references", [])
     ]
+    symbol_references = [
+        reference
+        for module in modules
+        for reference in module.get("symbol_references", [])
+    ]
 
     revision, git_changed_files = _git_context(project)
     revision = revision or data.get("git_revision")
@@ -2342,6 +2366,7 @@ def incremental_index(
             "modules": modules,
             "symbols": symbols,
             "references": references,
+            "symbol_references": symbol_references,
             "routes": routes,
             "database_map": database_map,
             "incremental": summary,

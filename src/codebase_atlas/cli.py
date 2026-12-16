@@ -117,6 +117,8 @@ from atlas.symbol_impact_report import analyze as analyze_symbol_impact_report
 from atlas.symbol_impact_report import render_markdown as render_symbol_impact_markdown
 from atlas.symbol_impact_report import render_text as render_symbol_impact_text
 from atlas.symbol_search import search as search_symbols
+from atlas.symbol_usage import analyze as analyze_symbol_usage
+from atlas.symbol_usage import render_markdown as render_symbol_usage_markdown
 from atlas.todo_browser import filter_todos
 from atlas.todo_browser import scan_todos as scan_todo_browser
 from atlas.todo_map import scan_todos as scan_todo_map
@@ -268,6 +270,20 @@ def _parser() -> argparse.ArgumentParser:
         "--output",
         type=Path,
         help="将所选格式写入文件（默认输出到终端）",
+    )
+
+    symbol_usage_command = commands.add_parser(
+        "symbol-usage", help="查看已索引符号的引用位置并导出 Markdown 报告"
+    )
+    symbol_usage_command.add_argument("symbol", help="符号名称、限定名或符号 ID")
+    symbol_usage_command.add_argument(
+        "--atlas",
+        type=Path,
+        required=True,
+        help="已有 Atlas 索引目录或 index.json 文件",
+    )
+    symbol_usage_command.add_argument(
+        "--output", type=Path, help="将 Markdown 报告写入文件（默认输出到终端）"
     )
 
     tour_command = commands.add_parser("tour", help="编排并导出源码阅读路线")
@@ -2296,6 +2312,23 @@ def main(argv: list[str] | None = None) -> int:
                     render_symbol_impact_markdown(report), encoding="utf-8"
                 )
                 print(f"已写入 Markdown 报告：{output}")
+            return 0
+        if args.command == "symbol-usage":
+            try:
+                report = analyze_symbol_usage(args.symbol, index_path=args.atlas)
+            except ValueError as error:
+                if not str(error).startswith("未找到符号："):
+                    raise
+                rendered = f"没有找到符号“{args.symbol}”的定义或引用。\n"
+            else:
+                rendered = render_symbol_usage_markdown(report)
+            if args.output is not None:
+                output = args.output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(rendered, encoding="utf-8")
+                print(f"已保存符号引用报告：{output}")
+            else:
+                print(rendered, end="")
             return 0
         if args.command == "symbol-call-path":
             report = analyze_symbol_call_path(

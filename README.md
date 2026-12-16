@@ -12,6 +12,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `incremental-index` 在首次扫描后只更新新增或修改的文件，处理删除文件，并在解析失败后保留可用的旧索引以便重试。
 - 使用 `api-route-map` 生成可离线搜索的 FastAPI 和 Flask 路由地图，查看 HTTP 方法、处理函数及可点击的源码行号。
 - 使用 `search` 按名称片段或字符顺序模糊查找函数、类、方法和文件；函数、类和方法的终端结果默认附上带真实行号的定义源码片段，浏览器结果可点击跳转到源码。
+- 使用 `symbol-usage` 查询已索引符号的引用位置，并将带有项目相对路径、行号和引用片段的结果输出为 Markdown。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
 - 使用 `module-deps` 查询指定模块的依赖关系，并以文本或 Mermaid 格式输出，便于在终端查看或继续编辑图表。
@@ -67,10 +68,11 @@ atlas --version
 ```sh
 atlas scan examples/reading_tours/project --out "$ATLAS_DEMO_DIR/index"
 atlas search Library --atlas "$ATLAS_DEMO_DIR/index" --kind class
+atlas symbol-usage load_library --atlas "$ATLAS_DEMO_DIR/index" --output "$ATLAS_DEMO_DIR/load-library-usage.md"
 atlas serve "$ATLAS_DEMO_DIR/index"
 ```
 
-打开终端显示的地址，默认是 `http://127.0.0.1:8000`。搜索 `Library` 或 `load_library`，点击结果查看定义和源码。按 `Ctrl+C` 停止服务。端口已被占用时，可给 `serve` 加上 `--port 8001`。CLI 也提供等价入口 `codebase-atlas`。[源码阅读路线示例](examples/reading_tours/README.md)
+打开终端显示的地址，默认是 `http://127.0.0.1:8000`。搜索 `Library` 或 `load_library`，点击结果查看定义和源码。符号引用清单会保存为 `$ATLAS_DEMO_DIR/load-library-usage.md`。按 `Ctrl+C` 停止服务。端口已被占用时，可给 `serve` 加上 `--port 8001`。CLI 也提供等价入口 `codebase-atlas`。[源码阅读路线示例](examples/reading_tours/README.md)
 
 ### 分析自己的项目
 
@@ -229,6 +231,21 @@ uv run python scripts/smoke_symbol_search.py
 ```
 
 仓库级端到端烟测会从实际源码建立索引，执行 CLI 搜索，并通过本地 HTTP 服务验证阅读页的源码导航；运行 `uv run pytest -q tests/test_symbol_search_smoke.py` 即可复查，全程使用真实索引而不依赖 Mock。
+
+## 查询符号引用并导出 Markdown
+
+`atlas symbol-usage SYMBOL --atlas INDEX [--output PATH]` 从已有索引中查找符号的引用位置，生成 Markdown 报告。先用 `scan` 建立索引，之后查询时必须传入索引目录或其中的 `index.json`；该命令不会自行扫描项目。`SYMBOL` 可填写符号名称、限定名或索引中的符号 ID；名称有歧义时可改用限定名或 ID。报告列出项目相对路径、行号及引用片段，省略 `--output` 时直接打印到终端，指定 `--output PATH` 时保存为 Markdown 文件。
+
+以下命令使用仓库内的图书馆示例，展示建立索引、查询符号和导出 Markdown 的完整流程：
+
+```sh
+uv run atlas scan examples/reading_tours/project --out .atlas
+uv run atlas search load_library --atlas .atlas --kind function
+uv run atlas symbol-usage load_library --atlas .atlas
+uv run atlas symbol-usage load_library --atlas .atlas --output .atlas/load-library-usage.md
+```
+
+第二条命令确认索引中的符号名称和定义位置，第三条命令在终端查看引用报告，第四条命令将同一报告保存为 Markdown。修改源码后应重新扫描或运行 `incremental-index`，再查询最新的引用位置。
 
 ## 编排源码阅读路线
 

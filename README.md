@@ -16,6 +16,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
 - 使用 `module-deps` 查询指定模块的依赖关系，或用 `module-impact` 查找依赖该模块的直接模块；结果可在终端查看或导出。
+- 使用 `module-risk-heatmap` 综合模块依赖复杂度与近期提交频率，排序查看值得优先关注的变更风险模块，并可导出 Markdown。
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
 - 使用 `change-review-map` 汇总当前工作区相对于 Git 基准版本的文件差异、变更符号、源码证据和直接调用者，生成 Markdown 或 JSON 报告。
@@ -428,6 +429,19 @@ uv run atlas module-impact examples/dependency_map/project sample_store/catalog.
 ```
 
 若模块不存在、路径无法匹配或项目没有已索引模块，命令会报告未找到模块并提供可用候选；若模块存在但没有直接依赖者，则返回正常的空结果。结果仅覆盖项目内可静态解析的直接导入和调用关系，不展开多层传递影响；外部依赖、未解析引用以及反射、动态导入或运行时派发等关系可能缺失。
+
+## 生成模块变更风险热力图
+
+`atlas module-risk-heatmap PROJECT [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--format text|markdown] [--out PATH]` 按模块汇总依赖关系复杂度和近期 Git 提交频率，并综合排序。排在前面的模块表示更值得优先检查的候选，不等同于缺陷概率或质量评级。`PROJECT` 是本地 Git 项目目录；`--since` 和 `--until` 可限定提交统计的日期范围；默认输出为终端文本，指定 `--format markdown` 可生成 Markdown，配合 `--out PATH` 保存报告。
+
+在本仓库查看 2026 年的模块风险排序，或将结果导出为 Markdown：
+
+```sh
+uv run atlas module-risk-heatmap . --since 2026-01-01 --until 2027-01-01
+uv run atlas module-risk-heatmap . --format markdown --out /tmp/module-risk-heatmap.md
+```
+
+若提示没有可用的 Git 历史，请确认 `PROJECT` 指向正确的本地仓库，并检查该仓库是否包含提交记录；没有提交历史时无法反映近期提交频率。
 
 需要 JSON 数据时，可使用 `atlas graph` 扫描并同时导出 JSON 和 HTML。图中箭头从模块指向其依赖项，节点显示模块名、源码位置和关系数量；同一模块对的多次导入或调用会合并到一条边。
 

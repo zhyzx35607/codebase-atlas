@@ -3,7 +3,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from atlas.affected import analyze as analyze_affected
@@ -41,6 +43,12 @@ from atlas.change_impact import (
 )
 from atlas.change_impact import (
     render_terminal as render_change_impact_terminal,
+)
+from atlas.change_review_map import (
+    analyze as analyze_change_review_map,
+)
+from atlas.change_review_map import (
+    render_markdown as render_change_review_map_markdown,
 )
 from atlas.config_usage import analyze as analyze_config_usage
 from atlas.config_usage import filter_report as filter_config_usage_report
@@ -791,6 +799,37 @@ def _parser() -> argparse.ArgumentParser:
         help="生成离线 HTML 报告（默认：仓库/.atlas/change-impact.html）",
     )
 
+    change_review_map_command = commands.add_parser(
+        "change-review-map",
+        help="按文件差异、变更符号和直接调用者生成审查地图",
+        description="比较基准版本与当前工作区，汇总文件差异、源码证据和直接影响位置。",
+    )
+    change_review_map_command.add_argument(
+        "--repo", type=Path, required=True, help="本地 Git 仓库目录"
+    )
+    change_review_map_command.add_argument(
+        "--base",
+        default="HEAD",
+        metavar="基准版本",
+        help="与当前工作区比较的提交、分支或标签（默认：HEAD）",
+    )
+    change_review_map_command.add_argument(
+        "--file",
+        action="append",
+        default=[],
+        metavar="路径",
+        help="只分析指定的变更文件，可重复指定",
+    )
+    change_review_map_command.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="输出格式（默认：markdown）",
+    )
+    change_review_map_command.add_argument(
+        "--output", type=Path, metavar="报告路径", help="将报告保存到仓库外的文件"
+    )
+
     impact_command = commands.add_parser(
         "impact", help="查看符号的调用者、导入者、相关测试和受影响路由"
     )
@@ -1115,6 +1154,49 @@ def _render_file_history_text(report: dict[str, object]) -> str:
             f"\n无法查看指定提交差异：{selected.get('reason', '无法读取指定提交。')}"
         )
     return "\n".join(lines) + "\n"
+
+
+def _write_change_review_map(repo: Path, output: Path, content: str) -> Path:
+    repo = repo.expanduser().resolve()
+    output = output.expanduser()
+    try:
+        target = output.resolve()
+        parent = output.parent.resolve()
+    except RuntimeError as error:
+        raise ValueError(f"无法解析报告路径：{output}") from error
+
+    protected = [repo]
+    for option in ("--absolute-git-dir", "--git-common-dir"):
+        result = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", option],
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode:
+            detail = os.fsdecode(result.stderr).strip()
+            raise ValueError(f"无法确定 Git 元数据目录：{detail or repo}")
+        path = repo / os.fsdecode(result.stdout.removesuffix(b"\n"))
+        protected.append(path.resolve())
+
+    candidates = (Path(os.path.abspath(output)), parent / output.name, target)
+    if any(path.is_relative_to(root) for path in candidates for root in protected):
+        raise ValueError("报告路径必须位于被分析仓库和 Git 元数据目录之外。")
+    if target.exists() and not target.is_file():
+        raise ValueError(f"报告路径必须指向普通文件：{target}")
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=target.parent, delete=False
+        ) as handle:
+            temporary = Path(handle.name)
+            handle.write(content)
+        temporary.replace(target)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return target
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1979,6 +2061,29 @@ def main(argv: list[str] | None = None) -> int:
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(render_change_impact_html(report), encoding="utf-8")
             print(f"已生成离线 HTML 报告：{output}")
+            return 0
+        if args.command == "change-review-map":
+            try:
+                report = analyze_change_review_map(
+                    args.repo,
+                    base=args.base,
+                    files=args.file,
+                )
+                content = (
+                    render_change_review_map_markdown(report)
+                    if args.format == "markdown"
+                    else json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+                )
+                if args.output is None:
+                    print(content, end="" if content.endswith("\n") else "\n")
+                else:
+                    output = _write_change_review_map(
+                        Path(report["repo"]), args.output, content
+                    )
+                    print(f"已生成变更审查地图：{output}")
+            except (OSError, ValueError) as error:
+                print(f"无法生成变更审查地图：{error}", file=sys.stderr)
+                return 2
             return 0
         if args.command == "impact":
             legacy_invocation = args.symbol is not None

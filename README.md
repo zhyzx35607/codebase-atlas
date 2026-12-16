@@ -15,7 +15,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `symbol-usage` 查询已索引符号的引用位置，并将带有项目相对路径、行号和引用片段的结果输出为 Markdown。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
-- 使用 `module-deps` 查询指定模块的依赖关系，并以文本或 Mermaid 格式输出，便于在终端查看或继续编辑图表。
+- 使用 `module-deps` 查询指定模块的依赖关系，或用 `module-impact` 查找依赖该模块的直接模块；结果可在终端查看或导出。
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
 - 使用 `change-review-map` 汇总当前工作区相对于 Git 基准版本的文件差异、变更符号、源码证据和直接调用者，生成 Markdown 或 JSON 报告。
@@ -406,6 +406,28 @@ uv run atlas module-deps examples/dependency_map/project sample_store.checkout -
 ```
 
 结果只包含已解析的项目内直接依赖；没有匹配到依赖时会明确显示空结果。箭头从指定模块指向其依赖模块。若提示找不到模块，请检查命令输出中的候选 module id 和源码路径，并确认 `<project>` 指向包含目标源码的项目根目录。
+
+## 查询依赖某个模块的直接影响范围
+
+`atlas module-impact <project> <module> [--format markdown] [--out PATH]` 查询项目中直接依赖指定模块的模块，并列出可定位到的关系源码位置。`<project>` 是项目源码根目录；`<module>` 可使用 module id（例如 `sample_store.catalog`）或精确的项目相对源码路径（例如 `sample_store/catalog.py`）。默认结果输出到终端；使用 `--format markdown` 可生成 Markdown，配合 `--out` 可写入文件：
+
+```sh
+uv run atlas module-impact examples/dependency_map/project sample_store.catalog
+uv run atlas module-impact examples/dependency_map/project sample_store/catalog.py --format markdown --out /tmp/catalog-impact.md
+```
+
+查询 `sample_store.catalog` 的结果示意如下；每个依赖者下列出可定位的 `路径:行号`：
+
+```text
+模块：sample_store.catalog（sample_store/catalog.py）
+直接依赖者（2）：
+  sample_store.app（sample_store/app.py）
+    sample_store/app.py:1, sample_store/app.py:6
+  sample_store.checkout（sample_store/checkout.py）
+    sample_store/checkout.py:1, sample_store/checkout.py:6
+```
+
+若模块不存在、路径无法匹配或项目没有已索引模块，命令会报告未找到模块并提供可用候选；若模块存在但没有直接依赖者，则返回正常的空结果。结果仅覆盖项目内可静态解析的直接导入和调用关系，不展开多层传递影响；外部依赖、未解析引用以及反射、动态导入或运行时派发等关系可能缺失。
 
 需要 JSON 数据时，可使用 `atlas graph` 扫描并同时导出 JSON 和 HTML。图中箭头从模块指向其依赖项，节点显示模块名、源码位置和关系数量；同一模块对的多次导入或调用会合并到一条边。
 

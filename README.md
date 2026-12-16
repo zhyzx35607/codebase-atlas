@@ -30,7 +30,7 @@ Atlas 适合在本机快速阅读代码、浏览模块关系，以及根据 Git 
 
 ## 安装与快速开始
 
-需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库根目录（包含 `pyproject.toml` 和 `uv.lock`）运行以下命令，安装锁定的运行和开发依赖，为待分析项目建立索引并查询符号。先将 `PROJECT` 设置为待分析项目根目录，将 `INDEX` 设置为索引输出目录。再把 `ActualSymbol` 替换为项目中已有的函数、类或方法名，并把 `src/module.py` 替换为源码修改文件相对于项目根目录的路径。源码修改后运行增量刷新，再执行同一条搜索即可查看最新结果。最后一条 `serve` 命令会以前台方式启动本地浏览器服务。
+需要 Python 3.10 或更新版本，以及已安装的 [uv](https://docs.astral.sh/uv/)。请在本仓库根目录（包含 `pyproject.toml` 和 `uv.lock`）运行 `uv sync --frozen --dev`，按锁文件安装运行依赖和开发依赖（包括 Ruff）。之后可为待分析项目建立索引并查询符号：先将 `PROJECT` 设置为待分析项目根目录，将 `INDEX` 设置为索引输出目录；再把 `ActualSymbol` 替换为项目中已有的函数、类或方法名，并把 `src/module.py` 替换为源码修改文件相对于项目根目录的路径。源码修改后运行增量刷新，再执行同一条搜索即可查看最新结果。最后一条 `serve` 命令会以前台方式启动本地浏览器服务。
 
 ```sh
 uv sync --frozen --dev
@@ -689,7 +689,7 @@ uv run atlas change-impact --repo /path/to/repo --working-tree --file src/servic
 
 ## 开发
 
-安装开发依赖后，可运行完整测试、代码检查和构建：
+在本仓库根目录运行 `uv sync --frozen --dev` 安装锁定的开发依赖后，可运行完整测试、Ruff 代码检查与格式检查，以及构建：
 
 ```sh
 uv sync --frozen --dev
@@ -698,6 +698,17 @@ uv run ruff check .
 uv run ruff format --check .
 uv build
 ```
+
+若要复现并检查 Ruff 相关问题，可先运行全仓库检查，再执行真实 CLI 冒烟脚本，最后再次检查 Ruff：
+
+```sh
+uv sync --frozen --dev
+uv run ruff check .
+uv run python scripts/smoke_ruff_recurrence.py
+uv run ruff check .
+```
+
+`scripts/smoke_ruff_recurrence.py` 使用临时示例项目调用真实 Atlas CLI：首次建立索引、查询符号、修改源码、运行 `incremental-index` 刷新索引，再次查询并确认结果反映源码更新；该流程不使用 Mock。前后两次 `ruff check .` 可用于确认运行复现流程前后代码检查是否通过。
 
 以下冒烟脚本通过命令行入口验证临时项目。增量刷新冒烟会实际调用 CLI 建立索引、查询符号、修改文件并刷新索引，再次查询以确认文件路径、符号和源码均已更新。其他脚本检查索引搜索结果的源码位置，以及多文件符号调用路径中的上下游关系、行号和调用语句：
 

@@ -1,5 +1,36 @@
 # Validation record
 
+## 2026-12-16 Round 3：Ruff 修复与索引刷新复核
+
+本轮代码验证对象为 `b7d517e0f18bae94383374937ab6b7265556e116`。CI 指定 Python 3.12 环境（uv `0.13.10`；pytest 环境 Python `3.12.16`）。依赖同步成功后，按 `.github/workflows/ci.yml` 顺序执行：
+
+| 工作流命令 | 结果 |
+| --- | --- |
+| `uv sync --dev` | 通过 |
+| `uv run pytest` | 通过，124 项（99.61 秒） |
+| `uv run python scripts/smoke_current_pytest_recovery.py` | 通过，正式 `atlas` CLI 建立索引并定位 `src/recovery.py:1` |
+| `uv run python scripts/smoke_symbol_search.py` | 通过，真实 CLI 查询函数、类及无匹配结果 |
+| `uv run python scripts/smoke_incremental_index.py` | 通过，真实 Git 工作区增量索引定位 `app.py:1` 的 `helper` |
+| `uv run python scripts/smoke_incremental_index_refresh.py` | 通过，真实 CLI 覆盖首次查询、修改后刷新与再次查询、新增、删除、路径范围、JSON 及重复刷新 |
+| `uv run ruff check .` | 通过，`All checks passed!` |
+| `uv run ruff format --check .` | 通过，284 个文件格式正确 |
+| `uv build` | 通过，生成 sdist 与 wheel；由于运行环境无法连接 PyPI，使用已缓存依赖以 `UV_CACHE_DIR=/root/.cache/uv UV_OFFLINE=1` 执行该命令 |
+
+独立的脱敏输出摘要（临时绝对路径归一化为 `[TEMP]`）：
+
+```text
+已索引 1 个模块和 1 个符号，索引位置：[TEMP]/.atlas
+函数  recover_current_pytest_root_cause  src/recovery.py:1
+CLI 冒烟检查通过：recover_current_pytest_root_cause 准确定位到 src/recovery.py:1。
+增量索引刷新冒烟通过：真实 CLI 已验证首次查询、修改后刷新与再次查询、新增、删除、路径范围、JSON 查询和重复刷新。
+```
+
+测试改动审阅：对比 `origin/main...HEAD`，`tests/test_impact_report_smoke.py` 仅将扫描成功文案断言从英文更新为 CLI 当前使用的简体中文；后续索引内容断言保留。`tests/test_incremental_index_refresh.py` 新增两个符号链接范围测试；本轮 Ruff 提交只调整这两个测试的格式，既有输入与断言均未删减或弱化。
+
+脱敏与 secret 检查：`uv run python scripts/smoke_env_guide.py` 通过；敏感默认值脱敏测试 1 项通过；`gitleaks detect --source . --redact` 扫描 22 个提交且未发现泄漏；`git diff --check` 通过。
+
+P0 / WorkBuddy 放行：本地仓库没有本轮工单编号或外部放行记录，GitHub CLI 当前未认证，匿名 GitHub REST API 查询也返回 HTTP 403；因此本轮状态为**未验证（待外部负责人确认）**，无法提供绑定本轮 SHA 的 P0、WorkBuddy 外部放行证据。不将旧 SHA `5788ea5542258f2160584e4d24c1dc8ce87124d9` 的历史登记移作本轮放行证据。CI 通过不等同于 P0 或 WorkBuddy 工单放行。
+
 ## 2026-12-15 Round 3：CI 修复与 P0/WorkBuddy 双单放行
 
 本节按任务反馈中的“P0 单”和“WorkBuddy 单”分别登记同一轮验收证据；两单均绑定修复提交，不将共享结果误记为两次独立执行。仓库上下文未提供外部工单编号。

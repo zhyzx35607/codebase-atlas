@@ -210,16 +210,12 @@ def test_incremental_refresh_preserves_project_symlink_scope(tmp_path: Path) -> 
     source = project / "src"
     source.mkdir(parents=True)
     catalog = source / "catalog.py"
-    catalog.write_text(
-        "def old_lookup():\n    return 'before'\n", encoding="utf-8"
-    )
+    catalog.write_text("def old_lookup():\n    return 'before'\n", encoding="utf-8")
     (source / "alias.py").symlink_to(catalog.name)
     atlas = tmp_path / "atlas"
     scan(project, atlas)
 
-    catalog.write_text(
-        "def fresh_lookup():\n    return 'after'\n", encoding="utf-8"
-    )
+    catalog.write_text("def fresh_lookup():\n    return 'after'\n", encoding="utf-8")
 
     refreshed = incremental_index(project, atlas, paths=["src/alias.py"])
 
@@ -242,16 +238,12 @@ def test_incremental_refresh_resolves_directory_symlinks_before_parent_segments(
     nested = project / "physical" / "nested"
     nested.mkdir(parents=True)
     module = project / "physical" / "module.py"
-    module.write_text(
-        "def old_lookup():\n    return 'before'\n", encoding="utf-8"
-    )
+    module.write_text("def old_lookup():\n    return 'before'\n", encoding="utf-8")
     (project / "jump").symlink_to(nested, target_is_directory=True)
     atlas = tmp_path / "atlas"
     scan(project, atlas)
 
-    module.write_text(
-        "def fresh_lookup():\n    return 'after'\n", encoding="utf-8"
-    )
+    module.write_text("def fresh_lookup():\n    return 'after'\n", encoding="utf-8")
 
     refreshed = incremental_index(project, atlas, paths=["jump/../module.py"])
 

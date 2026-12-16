@@ -351,9 +351,7 @@ def _assert_search_json(
     )
     if match is None:
         raise AssertionError(f"搜索没有找到 {qualname}：{report!r}")
-    if match.get("path") != path or source_fragment not in str(
-        match.get("source", "")
-    ):
+    if match.get("path") != path or source_fragment not in str(match.get("source", "")):
         raise AssertionError(f"搜索结果没有反映预期文件与源码：{match!r}")
 
 
@@ -383,17 +381,13 @@ def _assert_symlink_refresh(command: list[str], root: Path) -> None:
     source = project / "src"
     source.mkdir(parents=True)
     catalog = source / "catalog.py"
-    catalog.write_text(
-        "def old_lookup():\n    return 'before'\n", encoding="utf-8"
-    )
+    catalog.write_text("def old_lookup():\n    return 'before'\n", encoding="utf-8")
     (source / "alias.py").symlink_to(catalog.name)
     atlas = project / ".atlas"
     index_path = atlas / "index.json"
     _run(command + ["scan", str(project), "--out", str(atlas)], cwd=REPOSITORY)
 
-    catalog.write_text(
-        "def fresh_lookup():\n    return 'after'\n", encoding="utf-8"
-    )
+    catalog.write_text("def fresh_lookup():\n    return 'after'\n", encoding="utf-8")
     refresh = _run(
         command
         + [

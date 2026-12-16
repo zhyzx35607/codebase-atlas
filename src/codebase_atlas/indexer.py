@@ -87,9 +87,9 @@ def _normalise_incremental_paths(
         if candidate.is_symlink() and candidate.suffix in {".py", ".rs"}:
             resolved_parent = candidate.parent.resolve()
             try:
-                relative = (resolved_parent / candidate.name).relative_to(
-                    project
-                ).as_posix()
+                relative = (
+                    (resolved_parent / candidate.name).relative_to(project).as_posix()
+                )
             except ValueError:
                 pass
         scopes.add(relative)

@@ -678,9 +678,9 @@ uv run atlas serve .atlas
 
 ## 变更审查地图
 
-`change-review-map` 比较 Git 基准版本与当前工作区，按文件汇总已跟踪文件的差异，并列出变更的 Python 符号、源码行号和可静态解析的直接调用位置。用 `--repo` 指定本地 Git 仓库。`--base` 接受提交、分支或标签，默认为 `HEAD`。可重复使用 `--file`，按仓库相对路径筛选差异文件。
+`change-review-map` 比较 Git 基准版本与当前工作区，按文件列出变更的 Python 函数、类、方法及可静态解析的直接调用位置。命令会临时建立索引，无需先运行 `scan`；只分析已跟踪文件（含已暂存和未暂存改动），不包含未跟踪文件。用 `--repo` 指定本地 Git 仓库；`--base` 接受提交、分支或标签，默认为 `HEAD`。
 
-默认输出 Markdown，可用 `--format json` 输出 JSON。使用 `--output` 时，请指定待分析仓库外的文件路径。省略 `--output` 可在终端直接查看报告。运行 `atlas change-review-map --help` 可查看完整参数。
+可重复使用 `--file`，按仓库相对路径筛选差异文件；调用者仍从整个仓库索引查找，指定未变更文件会报错。默认输出 Markdown，可用 `--format json` 输出 JSON。`--output` 必须位于待分析仓库及其 Git 元数据目录之外；省略时在终端查看报告。运行 `atlas change-review-map --help` 可查看完整参数。
 
 安装完成后，在同一终端的仓库根目录运行以下命令。示例会创建临时 Git 仓库，然后把 `feature` 分支里的折扣修改带到 `main` 分支的工作区。[安装步骤](#在新机器上安装)
 
@@ -696,12 +696,15 @@ atlas change-review-map --repo "$ATLAS_REVIEW_REPO" --base HEAD \
   --file src/shop/pricing.py --format json --output "$ATLAS_DEMO_DIR/change-review-map.json"
 ```
 
-打开 `$ATLAS_DEMO_DIR/change-review-map.md` 可查看 `src/shop/pricing.py` 第 2 行的折扣修改、`calculate_discount` 的定义，以及 `src/shop/checkout.py` 第 5 行 `build_invoice` 中的调用位置。JSON 报告还包含定义和调用者的模块名，可供脚本读取。
+打开 `$ATLAS_DEMO_DIR/change-review-map.md`，在“直接影响位置”中可找到 `calculate_discount` 的定义 `src/shop/pricing.py:1`，以及 `build_invoice` 中的调用点 `src/shop/checkout.py:5`。JSON 的 `impacts[].callers` 也提供调用者名称、模块、路径、行号和调用语句，便于脚本读取。
+
+没有已跟踪差异时，报告显示“没有发现已跟踪文件的变更。”；“未发现直接调用者。”仅表示索引未解析到直接调用，不代表符号未使用或改动没有风险。非 Python 文件、解析失败或未进入静态索引的文件会保留差异并说明分析限制。新增或修改符号的调用位置来自 `working-tree` 快照，删除符号使用 `base` 快照；结果不追踪多层调用链，也不完整覆盖反射、动态派发等运行时关系。
 
 可在已激活的虚拟环境中运行冒烟脚本，验证真实 Git 差异、CLI 报告和导出前后的工作区状态。
 
 ```sh
 TMPDIR="$ATLAS_DEMO_DIR" python scripts/smoke_change_review_map.py
+TMPDIR="$ATLAS_DEMO_DIR" python scripts/smoke_changed_symbol_impact.py
 ```
 
 ## 审查拉取请求

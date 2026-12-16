@@ -615,6 +615,28 @@ def _parser() -> argparse.ArgumentParser:
     )
     module_impact_command.add_argument("--out", type=Path, help="输出文件路径")
 
+    module_risk_heatmap_command = commands.add_parser(
+        "module-risk-heatmap",
+        help="按 Git 历史分析模块风险热图",
+        description="生成模块风险热图报告；可按指定日期范围统计 Git 变更。",
+    )
+    module_risk_heatmap_command.add_argument(
+        "project", type=Path, help="本地 Git 项目目录"
+    )
+    module_risk_heatmap_command.add_argument(
+        "--since", help="统计起始日期（YYYY-MM-DD，包含当天）"
+    )
+    module_risk_heatmap_command.add_argument(
+        "--until", help="统计结束日期（YYYY-MM-DD，包含当天）"
+    )
+    module_risk_heatmap_command.add_argument(
+        "--format",
+        choices=("text", "markdown"),
+        default="text",
+        help="输出格式（默认：text）",
+    )
+    module_risk_heatmap_command.add_argument("--out", type=Path, help="输出文件路径")
+
     dependency_map_command = commands.add_parser(
         "dependency-map", help="扫描项目并生成可点击的模块依赖图"
     )
@@ -1886,6 +1908,33 @@ def main(argv: list[str] | None = None) -> int:
                 output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_text(contents, encoding="utf-8")
                 print(f"已写入模块影响报告：{output}")
+            else:
+                print(contents, end="")
+            return 0
+        if args.command == "module-risk-heatmap":
+            from atlas.module_risk_heatmap import analyze as analyze_module_risk_heatmap
+            from atlas.module_risk_heatmap import (
+                render_markdown as render_module_risk_heatmap_markdown,
+            )
+            from atlas.module_risk_heatmap import (
+                render_terminal as render_module_risk_heatmap_terminal,
+            )
+
+            report = analyze_module_risk_heatmap(
+                args.project.expanduser().resolve(),
+                since=args.since,
+                until=args.until,
+            )
+            contents = (
+                render_module_risk_heatmap_markdown(report)
+                if args.format == "markdown"
+                else render_module_risk_heatmap_terminal(report)
+            )
+            if args.out is not None:
+                output = args.out.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(contents, encoding="utf-8")
+                print(f"已写入模块风险热图报告：{output}")
             else:
                 print(contents, end="")
             return 0

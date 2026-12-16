@@ -368,13 +368,15 @@ def analyze_path(
             }
         )
 
-    edge_key = lambda edge: (
-        edge["path"],
-        edge["line"],
-        edge["caller"]["id"],
-        edge["callee"]["id"],
-        edge["source"],
-    )
+    def edge_key(edge: dict[str, Any]) -> tuple[str, int, str, str, str]:
+        return (
+            edge["path"],
+            edge["line"],
+            edge["caller"]["id"],
+            edge["callee"]["id"],
+            edge["source"],
+        )
+
     for edges in outgoing.values():
         edges.sort(key=edge_key)
 
@@ -547,7 +549,10 @@ def render_path_text(report: dict[str, Any]) -> str:
 
 def render_html(report: dict[str, Any], project_root: str | Path | None = None) -> str:
     """Render an offline, expandable two-level report with source inspection."""
-    esc = lambda value: html.escape(str(value), quote=True)
+
+    def esc(value: object) -> str:
+        return html.escape(str(value), quote=True)
+
     nodes: dict[str, dict[str, Any]] = {report["symbol"]["id"]: report["symbol"]}
     call_sites: dict[str, dict[str, Any]] = {}
     for edge in [*report["callers"], *report["callees"]]:

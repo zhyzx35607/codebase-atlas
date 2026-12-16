@@ -98,6 +98,9 @@ from atlas.symbol_calls import render_path_text as render_symbol_call_path_text
 from atlas.symbol_calls import (
     render_text as render_symbol_calls_text,
 )
+from atlas.symbol_impact_report import analyze as analyze_symbol_impact_report
+from atlas.symbol_impact_report import render_markdown as render_symbol_impact_markdown
+from atlas.symbol_impact_report import render_text as render_symbol_impact_text
 from atlas.symbol_search import search as search_symbols
 from atlas.todo_browser import filter_todos
 from atlas.todo_browser import scan_todos as scan_todo_browser
@@ -891,6 +894,25 @@ def _parser() -> argparse.ArgumentParser:
     )
     calls_command.add_argument(
         "--out", type=Path, help="报告保存路径；HTML 格式建议指定此参数"
+    )
+
+    symbol_impact_command = commands.add_parser(
+        "symbol-impact", help="分析已索引符号的调用者、被调用函数和未解析调用"
+    )
+    symbol_impact_command.add_argument("project", type=Path, help="项目目录")
+    symbol_impact_command.add_argument(
+        "--atlas",
+        type=Path,
+        help="已有 Atlas 索引目录或 index.json（默认：项目/.atlas；不会重新索引）",
+    )
+    symbol_impact_command.add_argument(
+        "--symbol", required=True, help="函数或方法名称、限定名或符号 ID"
+    )
+    symbol_impact_command.add_argument(
+        "--depth", type=int, default=1, help="调用关系展开层数（默认：1）"
+    )
+    symbol_impact_command.add_argument(
+        "--markdown", type=Path, help="将 Markdown 报告写入指定文件；文本仍输出到终端"
     )
 
     call_path_command = commands.add_parser(
@@ -2080,6 +2102,23 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"已写入报告：{output}")
             else:
                 print(rendered, end="")
+            return 0
+        if args.command == "symbol-impact":
+            index_path = args.atlas or args.project / ".atlas"
+            report = analyze_symbol_impact_report(
+                args.project,
+                args.symbol,
+                index_path=index_path,
+                depth=args.depth,
+            )
+            print(render_symbol_impact_text(report), end="")
+            if args.markdown is not None:
+                output = args.markdown.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(
+                    render_symbol_impact_markdown(report), encoding="utf-8"
+                )
+                print(f"已写入 Markdown 报告：{output}")
             return 0
         if args.command == "symbol-call-path":
             report = analyze_symbol_call_path(

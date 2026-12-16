@@ -253,6 +253,16 @@ uv run atlas symbol-calls examples/symbol_calls/project --symbol sample_app.bill
 uv run python examples/symbol_calls/smoke.py
 ```
 
+## 从已有索引生成符号影响报告
+
+`symbol-impact` 使用 `scan` 已生成的 Atlas 索引查询符号，不会为这次查询重新扫描源码。报告将调用者（`caller`）、被调用者（`callee`）和未解析调用分开列出，并为关系记录提供项目内文件路径、行号和关系类型。可用 `--depth` 限制调用关系展开层数，并用 `--markdown` 将报告写入 Markdown 文件：
+
+```sh
+SYMBOL_ATLAS="${TMPDIR:-/tmp}/symbol-calls-atlas"
+uv run atlas scan examples/symbol_calls/project --out "$SYMBOL_ATLAS"
+uv run atlas symbol-impact examples/symbol_calls/project --atlas "$SYMBOL_ATLAS" --symbol sample_app.billing.calculate_total --depth 2 --markdown "${TMPDIR:-/tmp}/symbol-impact.md"
+```
+
 ## 审阅无调用者函数候选
 
 `dead-code-candidates` 会利用 Python 代码索引和静态调用关系，列出当前未发现可解析的项目内直接调用者的函数，并在报告中提供文件路径、行号和符号名称。HTML 清单可浏览并跳转到源码，CSV 文件可用于筛选和维护者规划清理工作。`__all__` 中声明的导出函数、导出类及其方法和已识别的路由处理函数会附带审阅标记；扫描范围目前限于 Python 函数。

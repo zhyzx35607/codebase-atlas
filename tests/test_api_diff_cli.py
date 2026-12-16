@@ -16,6 +16,43 @@ def _git(repository: Path, *arguments: str) -> str:
     return result.stdout.strip()
 
 
+def test_api_diff_cli_fails_for_unresolvable_versions(tmp_path: Path) -> None:
+    workspace = Path(__file__).parents[1]
+    repository = tmp_path / "sample-api"
+    source = repository / "src" / "sample_api" / "api.py"
+    source.parent.mkdir(parents=True)
+    _git(repository, "init", "--quiet")
+    _git(repository, "config", "user.name", "Atlas Fixture")
+    _git(repository, "config", "user.email", "fixture@localhost")
+    source.write_text("def public_api() -> None:\n    pass\n", encoding="utf-8")
+    _git(repository, "add", "src")
+    _git(repository, "commit", "--quiet", "-m", "建立接口基准")
+
+    output = tmp_path / "reports" / "api-change.md"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "atlas",
+            "api-diff",
+            "missing-version",
+            "HEAD",
+            "--repo",
+            str(repository),
+            "--output",
+            str(output),
+        ],
+        cwd=workspace,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
+    assert "missing-version" in result.stderr
+    assert not output.exists()
+
+
 def test_api_diff_cli_reports_public_changes_with_source_locations(
     tmp_path: Path,
 ) -> None:

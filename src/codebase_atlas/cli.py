@@ -2010,6 +2010,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "api-diff":
             report = compare_api_versions(args.repo, args.base, args.head)
+            if not report.get("available"):
+                raise ValueError(report.get("reason") or "无法生成接口差异报告。")
             content = (
                 render_api_diff_markdown(report)
                 if args.format == "markdown"

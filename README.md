@@ -4,6 +4,8 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
+[安装与快速开始](#安装与快速开始) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [开发](#开发)
+
 ## 功能亮点
 
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
@@ -15,6 +17,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `module-deps` 查询指定模块的依赖关系，并以文本或 Mermaid 格式输出，便于在终端查看或继续编辑图表。
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
+- 使用 `change-review-map` 汇总当前工作区相对于 Git 基准版本的文件差异、变更符号、源码证据和直接调用者，生成 Markdown 或 JSON 报告。
 - 使用 `history file` 按路径查看 Git 提交时间、作者、说明和代码差异；也可生成离线报告，并用 `history view` 浏览文件、Python 类或函数的演进时间线。
 - 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
 - 使用 `module-reference` 为指定 Python 模块生成中文接口速查页，集中查看公开类、函数、参数和可跳转的源码位置。
@@ -30,7 +33,47 @@ Atlas 适合在本机快速阅读代码、浏览模块关系，以及根据 Git 
 
 ## 安装与快速开始
 
-需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库根目录（包含 `pyproject.toml` 和 `uv.lock`）运行以下命令，安装锁定的运行和开发依赖，为待分析项目建立索引并查询符号。先将 `PROJECT` 设置为待分析项目根目录，将 `INDEX` 设置为索引输出目录。再把 `ActualSymbol` 替换为项目中已有的函数、类或方法名，并把 `src/module.py` 替换为源码修改文件相对于项目根目录的路径。源码修改后运行增量刷新，再执行同一条搜索即可查看最新结果。最后一条 `serve` 命令会以前台方式启动本地浏览器服务。
+### 在新机器上安装
+
+以下步骤适用于 macOS 和 Linux。示例需要 Git 2.28 或更新版本。在 Debian 或 Ubuntu 上可运行 `sudo apt update && sudo apt install -y git curl`。在 macOS 上可运行 `xcode-select --install` 安装 Git，并使用系统自带的 `curl`。
+
+通过 Git 获取源码。已有源码时，直接进入包含 `pyproject.toml` 和 `uv.lock` 的仓库根目录。
+
+```sh
+git clone https://github.com/zhyzx35607/codebase-atlas.git codebase-atlas
+cd codebase-atlas
+```
+
+项目需要 Python 3.10 或更新版本。下面用 uv 安装 Python 3.12，并按 `uv.lock` 安装项目和开发依赖。工具、虚拟环境和缓存放在系统临时目录中。[uv 安装文档](https://docs.astral.sh/uv/getting-started/installation/)
+
+```sh
+ATLAS_DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/atlas-demo.XXXXXX")
+curl -fsSL https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$ATLAS_DEMO_DIR/bin" sh
+export PATH="$ATLAS_DEMO_DIR/bin:$PATH"
+export UV_CACHE_DIR="$ATLAS_DEMO_DIR/uv-cache"
+export UV_PYTHON_INSTALL_DIR="$ATLAS_DEMO_DIR/python"
+export UV_PROJECT_ENVIRONMENT="$ATLAS_DEMO_DIR/venv"
+uv python install --no-bin 3.12
+uv sync --frozen --dev --python 3.12
+. "$UV_PROJECT_ENVIRONMENT/bin/activate"
+atlas --version
+```
+
+### 一键运行内置示例
+
+安装后在同一终端、仓库根目录运行以下命令，为自带的图书馆项目建立索引，查询 `Library` 并启动本地阅读页。
+
+```sh
+atlas scan examples/reading_tours/project --out "$ATLAS_DEMO_DIR/index"
+atlas search Library --atlas "$ATLAS_DEMO_DIR/index" --kind class
+atlas serve "$ATLAS_DEMO_DIR/index"
+```
+
+打开终端显示的地址，默认是 `http://127.0.0.1:8000`。搜索 `Library` 或 `load_library`，点击结果查看定义和源码。按 `Ctrl+C` 停止服务。端口已被占用时，可给 `serve` 加上 `--port 8001`。CLI 也提供等价入口 `codebase-atlas`。[源码阅读路线示例](examples/reading_tours/README.md)
+
+### 分析自己的项目
+
+在本仓库根目录运行以下命令，为待分析项目建立索引并查询符号。先将 `PROJECT` 设置为待分析项目根目录，将 `INDEX` 设置为索引输出目录。再把 `ActualSymbol` 替换为项目中已有的函数、类或方法名，并把 `src/module.py` 替换为源码修改文件相对于项目根目录的路径。源码修改后运行增量刷新，再执行同一条搜索即可查看最新结果。最后一条 `serve` 命令会以前台方式启动本地浏览器服务。
 
 ```sh
 uv sync --frozen --dev
@@ -64,18 +107,6 @@ TMPDIR="$PWD/.tmp" UV_PROJECT_ENVIRONMENT="$PWD/.tmp/venv" \
 ```
 
 脚本会同时检查终端报告中的变更符号、调用者和模块摘要，以及 HTML 报告中的源码定位链接。
-
-### 一键运行内置示例
-
-没有待分析项目也可以立即体验。在本仓库根目录复制执行以下命令，即可安装依赖、为内置图书馆示例生成索引并启动浏览器服务：
-
-```sh
-uv sync --frozen --dev && \
-  uv run atlas scan examples/reading_tours/project --out .atlas && \
-  uv run atlas serve .atlas
-```
-
-打开终端打印的地址（默认 `http://127.0.0.1:8000`），搜索 `Library` 或 `load_library`，选择结果即可阅读定义源码。服务在前台运行，按 `Ctrl+C` 停止；若默认端口被占用，可改用 `uv run atlas serve .atlas --port 8001`。索引保存在当前目录的 `.atlas/` 中；分析自己的项目时，只需将扫描路径替换为项目根目录。CLI 同时提供等价入口 `atlas` 和 `codebase-atlas`。
 
 ## 冷启动与增量索引
 
@@ -644,6 +675,34 @@ uv run atlas serve .atlas
 ```
 
 浏览器服务仅在运行它的本机提供访问。索引包含用于源码导航的代码片段；如果源仓库是私有的，请妥善保管生成的索引目录。
+
+## 变更审查地图
+
+`change-review-map` 比较 Git 基准版本与当前工作区，按文件汇总已跟踪文件的差异，并列出变更的 Python 符号、源码行号和可静态解析的直接调用位置。用 `--repo` 指定本地 Git 仓库。`--base` 接受提交、分支或标签，默认为 `HEAD`。可重复使用 `--file`，按仓库相对路径筛选差异文件。
+
+默认输出 Markdown，可用 `--format json` 输出 JSON。使用 `--output` 时，请指定待分析仓库外的文件路径。省略 `--output` 可在终端直接查看报告。运行 `atlas change-review-map --help` 可查看完整参数。
+
+安装完成后，在同一终端的仓库根目录运行以下命令。示例会创建临时 Git 仓库，然后把 `feature` 分支里的折扣修改带到 `main` 分支的工作区。[安装步骤](#在新机器上安装)
+
+```sh
+ATLAS_REVIEW_REPO=$(mktemp -d "$ATLAS_DEMO_DIR/review-repo.XXXXXX")
+sh examples/change_impact/setup_git.sh "$ATLAS_REVIEW_REPO"
+git -C "$ATLAS_REVIEW_REPO" switch --quiet main
+git -C "$ATLAS_REVIEW_REPO" restore --source feature -- src/shop/pricing.py
+
+atlas change-review-map --repo "$ATLAS_REVIEW_REPO" --base HEAD \
+  --output "$ATLAS_DEMO_DIR/change-review-map.md"
+atlas change-review-map --repo "$ATLAS_REVIEW_REPO" --base HEAD \
+  --file src/shop/pricing.py --format json --output "$ATLAS_DEMO_DIR/change-review-map.json"
+```
+
+打开 `$ATLAS_DEMO_DIR/change-review-map.md` 可查看 `src/shop/pricing.py` 第 2 行的折扣修改、`calculate_discount` 的定义，以及 `src/shop/checkout.py` 第 5 行 `build_invoice` 中的调用位置。JSON 报告还包含定义和调用者的模块名，可供脚本读取。
+
+可在已激活的虚拟环境中运行冒烟脚本，验证真实 Git 差异、CLI 报告和导出前后的工作区状态。
+
+```sh
+TMPDIR="$ATLAS_DEMO_DIR" python scripts/smoke_change_review_map.py
+```
 
 ## 审查拉取请求
 

@@ -600,6 +600,21 @@ def _parser() -> argparse.ArgumentParser:
     )
     module_deps_command.add_argument("--out", type=Path, help="输出文件路径")
 
+    module_impact_command = commands.add_parser(
+        "module-impact", help="分析指定模块的依赖方及影响范围"
+    )
+    module_impact_command.add_argument("project", type=Path, help="要分析的项目目录")
+    module_impact_command.add_argument(
+        "module", help="模块 ID 或项目相对路径，例如 sample_store.checkout"
+    )
+    module_impact_command.add_argument(
+        "--format",
+        choices=("text", "markdown"),
+        default="text",
+        help="输出格式（默认：text）",
+    )
+    module_impact_command.add_argument("--out", type=Path, help="输出文件路径")
+
     dependency_map_command = commands.add_parser(
         "dependency-map", help="扫描项目并生成可点击的模块依赖图"
     )
@@ -1849,6 +1864,28 @@ def main(argv: list[str] | None = None) -> int:
                 output.write_text(contents, encoding="utf-8")
                 label = "Mermaid 图" if args.format == "mermaid" else "查询结果"
                 print(f"已写入{label}：{output.resolve()}")
+            else:
+                print(contents, end="")
+            return 0
+        if args.command == "module-impact":
+            from atlas.module_impact import analyze as analyze_module_impact
+            from atlas.module_impact import (
+                render_markdown as render_module_impact_markdown,
+            )
+            from atlas.module_impact import render_text as render_module_impact_text
+
+            root = args.project.expanduser().resolve()
+            report = analyze_module_impact(root, args.module)
+            contents = (
+                render_module_impact_markdown(report)
+                if args.format == "markdown"
+                else render_module_impact_text(report)
+            )
+            if args.out is not None:
+                output = args.out.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(contents, encoding="utf-8")
+                print(f"已写入模块影响报告：{output}")
             else:
                 print(contents, end="")
             return 0

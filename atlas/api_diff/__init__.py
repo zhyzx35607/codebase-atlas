@@ -36,11 +36,20 @@ def _git(repo: Path, *args: str, input: bytes | None = None) -> bytes:
 
 
 def _commit(repo: Path, ref: str) -> str:
-    return (
-        _git(repo, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
-        .decode()
-        .strip()
-    )
+    try:
+        return (
+            _git(
+                repo,
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                f"{ref}^{{commit}}",
+            )
+            .decode()
+            .strip()
+        )
+    except ValueError as error:
+        raise ValueError(f"无法解析 Git 版本 {ref!r}：{error}") from error
 
 
 def _source_files(repo: Path, commit: str) -> dict[str, bytes]:

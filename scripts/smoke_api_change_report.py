@@ -68,6 +68,8 @@ def main() -> int:
                 "HEAD",
                 "--repo",
                 str(project),
+                "--format",
+                "markdown",
                 "--output",
                 str(output),
             ],

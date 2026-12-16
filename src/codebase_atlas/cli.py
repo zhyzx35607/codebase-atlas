@@ -50,6 +50,13 @@ from atlas.change_review_map import (
 from atlas.change_review_map import (
     render_markdown as render_change_review_map_markdown,
 )
+from atlas.changed_files_test_map import analyze as analyze_changed_files_test_map
+from atlas.changed_files_test_map import (
+    render_markdown as render_changed_files_test_map_markdown,
+)
+from atlas.changed_files_test_map import (
+    render_terminal as render_changed_files_test_map_terminal,
+)
 from atlas.config_usage import analyze as analyze_config_usage
 from atlas.config_usage import filter_report as filter_config_usage_report
 from atlas.dead_code_candidates import analyze as analyze_dead_code_candidates
@@ -828,6 +835,43 @@ def _parser() -> argparse.ArgumentParser:
     )
     change_review_map_command.add_argument(
         "--output", type=Path, metavar="报告路径", help="将报告保存到仓库外的文件"
+    )
+
+    changed_files_test_map_command = commands.add_parser(
+        "changed-files-test-map",
+        help="为 Git 变更文件映射相关测试",
+        description="分析工作区或提交范围内的变更文件，并查找相关测试。",
+    )
+    changed_files_test_map_command.add_argument(
+        "--repo",
+        type=Path,
+        required=True,
+        metavar="仓库目录",
+        help="本地 Git 仓库目录",
+    )
+    changed_files_test_map_command.add_argument(
+        "--working-tree", action="store_true", help="比较 HEAD 与当前工作区"
+    )
+    changed_files_test_map_command.add_argument(
+        "--base", metavar="基准版本", help="比较范围的起始提交、分支或标签"
+    )
+    changed_files_test_map_command.add_argument(
+        "--head",
+        metavar="目标版本",
+        help="比较范围的目标提交、分支或标签（需同时指定 --base）",
+    )
+    changed_files_test_map_command.add_argument(
+        "--file",
+        action="append",
+        default=[],
+        metavar="路径",
+        help="只分析指定的变更文件，可重复指定",
+    )
+    changed_files_test_map_command.add_argument(
+        "--markdown",
+        type=Path,
+        metavar="报告路径",
+        help="将 Markdown 报告写入指定路径",
     )
 
     impact_command = commands.add_parser(
@@ -2086,6 +2130,32 @@ def main(argv: list[str] | None = None) -> int:
             except (OSError, ValueError) as error:
                 print(f"无法生成变更审查地图：{error}", file=sys.stderr)
                 return 2
+            return 0
+        if args.command == "changed-files-test-map":
+            if args.working_tree and (args.base is not None or args.head is not None):
+                parser.error("--working-tree 不能与 --base 或 --head 同时使用")
+            if args.base is None and args.head is None and not args.working_tree:
+                parser.error("必须指定 --working-tree，或同时指定 --base 和 --head")
+            if args.base is None and args.head is not None:
+                parser.error("使用 --head 时必须同时指定 --base")
+            if args.base is not None and args.head is None:
+                parser.error("使用 --base 时必须同时指定 --head")
+
+            report = analyze_changed_files_test_map(
+                args.repo,
+                working_tree=args.working_tree,
+                base=args.base,
+                head=args.head,
+                files=args.file,
+            )
+            print(render_changed_files_test_map_terminal(report), end="")
+            if args.markdown is not None:
+                output = args.markdown.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(
+                    render_changed_files_test_map_markdown(report), encoding="utf-8"
+                )
+                print(f"已生成变更文件测试地图：{output}")
             return 0
         if args.command == "impact":
             legacy_invocation = args.symbol is not None

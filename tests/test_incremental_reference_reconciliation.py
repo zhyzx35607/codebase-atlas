@@ -47,3 +47,69 @@ def test_incremental_index_clears_reference_to_deleted_symbol(
     assert imported["resolved"] is False
     assert imported["target"] is None
     assert "symbol" not in imported
+
+
+def test_incremental_index_re_resolves_unchanged_symbol_references(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "provider.py").write_text(
+        "def target():\n    return 1\n",
+        encoding="utf-8",
+    )
+    (project / "consumer.py").write_text(
+        "from provider import target\n\ntarget\n",
+        encoding="utf-8",
+    )
+    atlas = tmp_path / "atlas"
+    scan(project, atlas)
+
+    (project / "provider.py").write_text(
+        "# moved definition\ndef target():\n    return 1\n",
+        encoding="utf-8",
+    )
+    refreshed = incremental_index(project, atlas, paths=["provider.py"])
+
+    consumer = next(
+        module for module in refreshed["modules"] if module["path"] == "consumer.py"
+    )
+    references = consumer["symbol_references"]
+    assert len(references) == 1
+    assert references[0]["to"] == "provider:target@2"
+    assert references[0]["resolved"] is True
+
+
+def test_incremental_index_upgrades_legacy_symbol_reference_index(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "provider.py").write_text(
+        "def target():\n    return 1\n",
+        encoding="utf-8",
+    )
+    (project / "consumer.py").write_text(
+        "from provider import target\n\ntarget\n",
+        encoding="utf-8",
+    )
+    atlas = tmp_path / "atlas"
+    scan(project, atlas)
+
+    index_path = atlas / "index.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    index.pop("symbol_references")
+    for module in index["modules"]:
+        module.pop("symbol_references")
+    index_path.write_text(json.dumps(index), encoding="utf-8")
+
+    refreshed = incremental_index(project, atlas, paths=["provider.py"])
+
+    consumer = next(
+        module for module in refreshed["modules"] if module["path"] == "consumer.py"
+    )
+    references = consumer["symbol_references"]
+    assert len(references) == 1
+    assert references[0]["to"] == "provider:target@1"
+    assert references[0]["line"] == 3
+    assert refreshed["incremental"]["updated"] == 2

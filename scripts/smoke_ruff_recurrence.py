@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -32,7 +33,21 @@ def _environment() -> dict[str, str]:
     return environment
 
 
-def _run_atlas(*arguments: str) -> subprocess.CompletedProcess[str]:
+def _print_command(
+    command: list[str], *, temporary_root: Path, stdout: str, stderr: str
+) -> None:
+    root = str(temporary_root)
+    rendered = [argument.replace(root, "[TEMP]") for argument in command]
+    print(f"$ {shlex.join(rendered)}")
+    if stdout:
+        print(stdout.replace(root, "[TEMP]").rstrip())
+    if stderr:
+        print(stderr.replace(root, "[TEMP]").rstrip(), file=sys.stderr)
+
+
+def _run_atlas(
+    *arguments: str, temporary_root: Path
+) -> subprocess.CompletedProcess[str]:
     command = [*_cli_command(), *arguments]
     result = subprocess.run(
         command,
@@ -44,16 +59,24 @@ def _run_atlas(*arguments: str) -> subprocess.CompletedProcess[str]:
         timeout=120,
     )
     if result.returncode:
-        rendered = " ".join(command)
+        rendered = shlex.join(command)
         raise RuntimeError(
             f"命令失败（{result.returncode}）：{rendered}\n"
             f"stdout:\n{result.stdout}\n"
             f"stderr:\n{result.stderr}"
         )
+    _print_command(
+        command,
+        temporary_root=temporary_root,
+        stdout=result.stdout,
+        stderr=result.stderr,
+    )
     return result
 
 
-def _search(project_index: Path, query: str) -> list[dict[str, Any]]:
+def _search(
+    project_index: Path, query: str, *, temporary_root: Path
+) -> list[dict[str, Any]]:
     result = _run_atlas(
         "search",
         query,
@@ -63,6 +86,7 @@ def _search(project_index: Path, query: str) -> list[dict[str, Any]]:
         "function",
         "--format",
         "json",
+        temporary_root=temporary_root,
     )
     try:
         report = json.loads(result.stdout)
@@ -94,7 +118,8 @@ def main() -> int:
     old_symbol = "recurrence_original_marker"
     new_symbol = "recurrence_refreshed_marker"
     with tempfile.TemporaryDirectory(prefix="atlas-ruff-recurrence-") as temporary:
-        project = Path(temporary) / "project"
+        temporary_root = Path(temporary)
+        project = temporary_root / "project"
         project.mkdir()
         source = project / "example.py"
         source.write_text(
@@ -103,21 +128,50 @@ def main() -> int:
         )
         atlas = project / ".atlas"
 
-        _run_atlas("scan", str(project), "--out", str(atlas))
+        print("建立临时仓索引：")
+        _run_atlas(
+            "scan",
+            str(project),
+            "--out",
+            str(atlas),
+            temporary_root=temporary_root,
+        )
         if not (atlas / "index.json").is_file():
             raise AssertionError("scan 没有生成临时项目的 .atlas/index.json")
-        _assert_symbol(_search(atlas, old_symbol), old_symbol, present=True)
+        print("首次符号查询（旧符号应存在）：")
+        _assert_symbol(
+            _search(atlas, old_symbol, temporary_root=temporary_root),
+            old_symbol,
+            present=True,
+        )
 
         source.write_text(
             f"def {new_symbol}(value):\n    return value + 2\n",
             encoding="utf-8",
         )
-        _run_atlas("incremental-index", str(project), "--atlas", str(atlas))
+        print("修改源码并增量刷新：")
+        _run_atlas(
+            "incremental-index",
+            str(project),
+            "--atlas",
+            str(atlas),
+            temporary_root=temporary_root,
+        )
 
-        _assert_symbol(_search(atlas, new_symbol), new_symbol, present=True)
-        _assert_symbol(_search(atlas, old_symbol), old_symbol, present=False)
+        print("刷新后查询（新符号应存在）：")
+        _assert_symbol(
+            _search(atlas, new_symbol, temporary_root=temporary_root),
+            new_symbol,
+            present=True,
+        )
+        print("刷新后查询（旧符号应不存在）：")
+        _assert_symbol(
+            _search(atlas, old_symbol, temporary_root=temporary_root),
+            old_symbol,
+            present=False,
+        )
 
-    print("Ruff 复发诊断冒烟通过：真实 CLI 增量刷新后，新符号可检索，旧符号已消失。")
+    print("冒烟通过：索引已建立，增量刷新后新符号可检索，旧符号已消失。")
     return 0
 
 

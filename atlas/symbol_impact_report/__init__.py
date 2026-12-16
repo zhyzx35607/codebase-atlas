@@ -270,9 +270,7 @@ def render_text(report: dict[str, Any]) -> str:
     lines.append("未解析引用：")
     if report["unresolved_references"]:
         for item in report["unresolved_references"]:
-            relation = (
-                "潜在调用者" if item["relation"] == "caller" else "潜在被调用者"
-            )
+            relation = "潜在调用者" if item["relation"] == "caller" else "潜在被调用者"
             lines.append(
                 f"  {item['target']}（{item['path']}:{item['line']}，"
                 f"关系类型：{item['relation_type']}，关系：{relation}，"
@@ -298,8 +296,10 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"# 符号影响报告：`{symbol.get('qualname')}`",
         "",
         f"- 项目：`{report['project']}`",
-        f"- 目标位置：[`{symbol.get('path')}:{symbol.get('line')}`]"
-        f"(<{symbol.get('path')}#L{symbol.get('line')}>)",
+        (
+            f"- 目标位置：[`{symbol.get('path')}:{symbol.get('line')}`]"
+            f"(<{symbol.get('path')}#L{symbol.get('line')}>)"
+        ),
         f"- 展开深度：`{report['depth']}`",
     ]
     for key, title, field in (
@@ -321,9 +321,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines.extend(["", "## 未解析引用"])
     if report["unresolved_references"]:
         for item in report["unresolved_references"]:
-            relation = (
-                "潜在调用者" if item["relation"] == "caller" else "潜在被调用者"
-            )
+            relation = "潜在调用者" if item["relation"] == "caller" else "潜在被调用者"
             lines.append(
                 f"- `{item['target']}` — "
                 f"[`{item['path']}:{item['line']}`](<{item['path']}#L{item['line']}>)；"

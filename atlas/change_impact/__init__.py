@@ -587,7 +587,10 @@ def render_changed_symbols_json(report: dict[str, Any]) -> str:
 
 def render_html(report: dict[str, Any]) -> str:
     """Render a self-contained report with links to exact source excerpts."""
-    esc = lambda value: html.escape(str(value), quote=True)
+
+    def esc(value: object) -> str:
+        return html.escape(str(value), quote=True)
+
     impact_ids: dict[str, str] = {}
     for index, impact in enumerate(report["impacts"], 1):
         impact_ids.setdefault(impact["symbol"]["path"], f"#impact-{index}")

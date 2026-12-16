@@ -7,6 +7,8 @@ from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .render import render_html
+
 
 def _git_file_changes(
     repo: Path, revision_range: str
@@ -151,7 +153,5 @@ def analyze(repo: str | Path, revision_range: str) -> dict[str, Any]:
         "modules": module_rows,
     }
 
-
-from .render import render_html
 
 __all__ = ["analyze", "render_html"]

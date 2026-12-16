@@ -25,6 +25,7 @@ jobs:
       - run: uv run python scripts/smoke_incremental_index.py
       - run: uv run python scripts/smoke_incremental_index_refresh.py
       - run: uv run python scripts/smoke_change_review_map.py
+      - run: uv run python scripts/smoke_changed_files_test_map.py
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv build

@@ -18,6 +18,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
 - 使用 `change-review-map` 汇总当前工作区相对于 Git 基准版本的文件差异、变更符号、源码证据和直接调用者，生成 Markdown 或 JSON 报告。
+- 使用 `changed-files-test-map` 根据 Git 工作区或两个提交之间的文件改动查找相关测试，并可按文件筛选或导出 Markdown 报告。
 - 使用 `history file` 按路径查看 Git 提交时间、作者、说明和代码差异；也可生成离线报告，并用 `history view` 浏览文件、Python 类或函数的演进时间线。
 - 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
 - 使用 `module-reference` 为指定 Python 模块生成中文接口速查页，集中查看公开类、函数、参数和可跳转的源码位置。
@@ -743,6 +744,21 @@ uv run atlas git-changed-symbols --repo examples/sample-project --base main --he
 ```
 
 命令按 `base` 到 `head` 的顺序比较提交，可用 `--format json` 输出 JSON，或用 `--output PATH` 将报告保存到文件。符号定位会显示名称、类型和源码位置；无法映射到符号的变更行也会列出。
+
+### 为变更文件查找相关测试
+
+`changed-files-test-map` 根据 Git 改动文件，通过静态引用、导入或文件名匹配查找相关 Python 测试，不保证覆盖全部相关测试。可检查当前工作区，也可比较两个提交，默认在终端显示摘要：
+
+```sh
+atlas changed-files-test-map --repo . --working-tree
+atlas changed-files-test-map --repo . --base HEAD~1 --head HEAD
+```
+
+可重复使用 `--file PATH` 筛选本次差异中的文件，路径相对于仓库根目录；使用 `--markdown PATH` 将报告导出为 Markdown，终端摘要仍会显示。
+
+```sh
+atlas changed-files-test-map --repo . --working-tree --file src/codebase_atlas/cli.py --markdown changed-tests.md
+```
 
 ## 查看 Git 改动影响
 

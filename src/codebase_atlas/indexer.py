@@ -68,17 +68,30 @@ def _normalise_incremental_paths(
     for raw_path in paths:
         requested = Path(raw_path).expanduser()
         candidate = requested if requested.is_absolute() else project / requested
-        candidate = candidate.resolve()
+        resolved_candidate = candidate.resolve()
         try:
-            relative = candidate.relative_to(project).as_posix()
+            relative = resolved_candidate.relative_to(project).as_posix()
         except ValueError as error:
             raise ValueError(
                 f"incremental path must be inside project directory: {raw_path}"
             ) from error
-        if candidate.is_file() and candidate.suffix not in {".py", ".rs"}:
+
+        if resolved_candidate.is_file() and resolved_candidate.suffix not in {
+            ".py",
+            ".rs",
+        }:
             raise ValueError(
                 f"incremental path must be a Python or Rust source file or directory: {raw_path}"
             )
+
+        if candidate.is_symlink() and candidate.suffix in {".py", ".rs"}:
+            resolved_parent = candidate.parent.resolve()
+            try:
+                relative = (
+                    (resolved_parent / candidate.name).relative_to(project).as_posix()
+                )
+            except ValueError:
+                pass
         scopes.add(relative)
 
     ordered_scopes = sorted(scopes)

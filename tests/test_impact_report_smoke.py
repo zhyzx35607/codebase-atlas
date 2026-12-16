@@ -34,7 +34,7 @@ def test_real_index_and_impact_report_walkthrough(tmp_path: Path) -> None:
         capture_output=True,
         text=True,
     )
-    assert "Indexed" in indexed.stdout
+    assert "已索引" in indexed.stdout
     index_data = json.loads((index / "index.json").read_text(encoding="utf-8"))
     assert any(symbol["name"] == "CheckoutService" for symbol in index_data["symbols"])
     assert any(symbol["name"] == "rust_total" for symbol in index_data["symbols"])

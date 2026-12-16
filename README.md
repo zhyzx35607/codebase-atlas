@@ -30,14 +30,19 @@ Atlas 适合在本机快速阅读代码、浏览模块关系，以及根据 Git 
 
 ## 安装与快速开始
 
-需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库根目录（包含 `pyproject.toml` 和 `uv.lock`）运行以下命令，安装锁定的运行和开发依赖，再为待分析项目建立索引并启动本地浏览器。将 `./project` 替换为实际项目根目录；`.atlas` 是索引输出目录，`/tmp/dependency-map.html` 是示例报告路径。也可直接为 Python 或 Rust 仓库生成模块依赖图。
+需要 Python 3.10 或更新版本，并安装 [uv](https://docs.astral.sh/uv/)。在本仓库根目录（包含 `pyproject.toml` 和 `uv.lock`）运行以下命令，安装锁定的运行和开发依赖，为待分析项目建立索引并查询符号。先将 `PROJECT` 设置为待分析项目根目录，将 `INDEX` 设置为索引输出目录。再把 `ActualSymbol` 替换为项目中已有的函数、类或方法名，并把 `src/module.py` 替换为源码修改文件相对于项目根目录的路径。源码修改后运行增量刷新，再执行同一条搜索即可查看最新结果。最后一条 `serve` 命令会以前台方式启动本地浏览器服务。
 
 ```sh
 uv sync --frozen --dev
-uv run atlas scan ./project --out .atlas
-uv run atlas serve .atlas
-uv run atlas graph --root ./project
+PROJECT=/path/to/project
+INDEX=/path/to/project-atlas
+uv run atlas scan "$PROJECT" --out "$INDEX"
+uv run atlas search ActualSymbol --atlas "$INDEX" --kind function
+uv run atlas incremental-index "$PROJECT" --atlas "$INDEX" --path src/module.py
+uv run atlas search ActualSymbol --atlas "$INDEX" --kind function
+uv run atlas graph --root "$PROJECT"
 uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependency-map.html
+uv run atlas serve "$INDEX"
 ```
 
 打开 `serve` 打印的本地地址，搜索函数或路由并选择结果即可查看源码。`graph` 会在项目的 `.atlas/` 目录生成 JSON 数据和可离线打开的 HTML 图谱。依赖和影响分析会显示直接导入者与已解析的调用者；无法静态确认的引用会单独标注。
@@ -684,9 +689,13 @@ uv run ruff format --check .
 uv build
 ```
 
-以下冒烟脚本通过命令行入口验证临时项目。第一个检查索引和搜索结果的源码位置；第二个检查多文件符号调用路径中的上下游关系、行号和调用语句：
+以下冒烟脚本通过命令行入口验证临时项目。增量刷新冒烟会实际调用 CLI 建立索引、查询符号、修改文件并刷新索引，再次查询以确认文件路径、符号和源码均已更新。其他脚本检查索引搜索结果的源码位置，以及多文件符号调用路径中的上下游关系、行号和调用语句：
 
 ```sh
+mkdir -p .tmp
+export TMPDIR="$PWD/.tmp"
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
+uv run python scripts/smoke_incremental_index_refresh.py
 uv run python scripts/smoke_current_pytest_recovery.py
 uv run python scripts/smoke_symbol_call_path.py
 ```

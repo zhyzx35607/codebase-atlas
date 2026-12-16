@@ -328,26 +328,31 @@ def _assert_affected_json(result: subprocess.CompletedProcess[str]) -> None:
         raise AssertionError("affected JSON 返回了已删除文件中的旧符号")
 
 
-def _assert_search_json(result: subprocess.CompletedProcess[str]) -> None:
+def _assert_search_json(
+    result: subprocess.CompletedProcess[str],
+    *,
+    query: str,
+    path: str,
+    qualname: str,
+    source_fragment: str,
+) -> None:
     report = _parse_json_output(result, description="search --format json")
     if report.get("schema") != "codebase-atlas.symbol-search.v1":
         raise AssertionError(f"search JSON schema 不兼容：{report!r}")
     data = report.get("data")
-    if not isinstance(data, dict) or data.get("query") != "freshly_added":
+    if not isinstance(data, dict) or data.get("query") != query:
         raise AssertionError(f"search JSON 查询数据错误：{report!r}")
     results = data.get("results")
     if not isinstance(results, list):
         raise TypeError(f"search JSON 缺少 results 列表：{report!r}")
     match = next(
-        (item for item in results if item.get("qualname") == "freshly_added"),
+        (item for item in results if item.get("qualname") == qualname),
         None,
     )
     if match is None:
-        raise AssertionError(f"搜索没有找到 freshly_added：{report!r}")
-    if match.get("path") != "src/fresh.py" or "fresh:{item}" not in str(
-        match.get("source", "")
-    ):
-        raise AssertionError(f"搜索结果没有反映 fresh.py 的最新源码：{match!r}")
+        raise AssertionError(f"搜索没有找到 {qualname}：{report!r}")
+    if match.get("path") != path or source_fragment not in str(match.get("source", "")):
+        raise AssertionError(f"搜索结果没有反映预期文件与源码：{match!r}")
 
 
 def _assert_old_symbol_not_searchable(result: subprocess.CompletedProcess[str]) -> None:
@@ -371,6 +376,81 @@ def _assert_no_change_refresh(atlas: Path) -> None:
         raise AssertionError(f"重复刷新报告了不存在的变化：{summary!r}")
 
 
+def _assert_symlink_refresh(command: list[str], root: Path) -> None:
+    project = root / "symlink-project"
+    source = project / "src"
+    source.mkdir(parents=True)
+    catalog = source / "catalog.py"
+    catalog.write_text("def old_lookup():\n    return 'before'\n", encoding="utf-8")
+    (source / "alias.py").symlink_to(catalog.name)
+    atlas = project / ".atlas"
+    index_path = atlas / "index.json"
+    _run(command + ["scan", str(project), "--out", str(atlas)], cwd=REPOSITORY)
+
+    catalog.write_text("def fresh_lookup():\n    return 'after'\n", encoding="utf-8")
+    refresh = _run(
+        command
+        + [
+            "incremental-index",
+            str(project),
+            "--atlas",
+            str(atlas),
+            "--path",
+            "src/alias.py",
+            "--format",
+            "json",
+        ],
+        cwd=REPOSITORY,
+    )
+    _assert_incremental_json(refresh, {"src/alias.py": "modified"})
+
+    fresh_query = _run(
+        command
+        + [
+            "search",
+            "fresh_lookup",
+            "--atlas",
+            str(index_path),
+            "--kind",
+            "function",
+            "--format",
+            "json",
+        ],
+        cwd=REPOSITORY,
+    )
+    fresh_results = _parse_json_output(
+        fresh_query, description="符号链接路径 search --format json"
+    )["data"]["results"]
+    fresh_alias = next(
+        (item for item in fresh_results if item.get("path") == "src/alias.py"),
+        None,
+    )
+    if fresh_alias is None or "return 'after'" not in str(
+        fresh_alias.get("source", "")
+    ):
+        raise AssertionError(f"符号链接路径没有刷新为最新符号：{fresh_results!r}")
+
+    old_query = _run(
+        command
+        + [
+            "search",
+            "old_lookup",
+            "--atlas",
+            str(index_path),
+            "--kind",
+            "function",
+            "--format",
+            "json",
+        ],
+        cwd=REPOSITORY,
+    )
+    old_results = _parse_json_output(
+        old_query, description="旧符号 search --format json"
+    )["data"]["results"]
+    if any(item.get("path") == "src/alias.py" for item in old_results):
+        raise AssertionError(f"符号链接路径仍能搜索到旧符号：{old_results!r}")
+
+
 def main() -> int:
     command = _cli_command()
     with tempfile.TemporaryDirectory(prefix="atlas-index-refresh-") as temporary:
@@ -388,6 +468,27 @@ def main() -> int:
         if not index_path.is_file():
             raise AssertionError("scan 没有生成 .atlas/index.json")
         _assert_initial_scan(atlas)
+        initial_symbol = _run(
+            command
+            + [
+                "search",
+                "helper",
+                "--atlas",
+                str(index_path),
+                "--kind",
+                "function",
+                "--format",
+                "json",
+            ],
+            cwd=REPOSITORY,
+        )
+        _assert_search_json(
+            initial_symbol,
+            query="helper",
+            path="src/app.py",
+            qualname="helper",
+            source_fragment="return value + 1",
+        )
 
         _apply_fixture_changes(project)
         scoped_refresh = _run(
@@ -413,6 +514,28 @@ def main() -> int:
             },
         )
         _assert_incremental_refresh(atlas)
+
+        refreshed_symbol = _run(
+            command
+            + [
+                "search",
+                "helper",
+                "--atlas",
+                str(index_path),
+                "--kind",
+                "function",
+                "--format",
+                "json",
+            ],
+            cwd=REPOSITORY,
+        )
+        _assert_search_json(
+            refreshed_symbol,
+            query="helper",
+            path="src/app.py",
+            qualname="helper",
+            source_fragment="return value + 2",
+        )
 
         affected = _run(
             command
@@ -442,7 +565,13 @@ def main() -> int:
             ],
             cwd=REPOSITORY,
         )
-        _assert_search_json(new_symbol)
+        _assert_search_json(
+            new_symbol,
+            query="freshly_added",
+            path="src/fresh.py",
+            qualname="freshly_added",
+            source_fragment="fresh:{item}",
+        )
 
         old_symbol = _run(
             command
@@ -493,9 +622,11 @@ def main() -> int:
             cwd=REPOSITORY,
         )
         _assert_no_change_refresh(atlas)
+        _assert_symlink_refresh(command, Path(temporary))
 
     print(
-        "增量索引刷新冒烟通过：真实 CLI 已验证路径范围、新增、修改、删除、JSON 查询和重复刷新。"
+        "增量索引刷新冒烟通过：真实 CLI 已验证首次查询、修改后刷新与再次查询、"
+        "新增、删除、路径范围、JSON 查询和重复刷新。"
     )
     return 0
 

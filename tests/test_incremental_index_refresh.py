@@ -203,3 +203,51 @@ def test_incremental_refresh_rejects_paths_outside_project(tmp_path: Path) -> No
 
     with pytest.raises(ValueError, match="inside project directory"):
         incremental_index(project, atlas, paths=["../outside.py"])
+
+
+def test_incremental_refresh_preserves_project_symlink_scope(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    source = project / "src"
+    source.mkdir(parents=True)
+    catalog = source / "catalog.py"
+    catalog.write_text("def old_lookup():\n    return 'before'\n", encoding="utf-8")
+    (source / "alias.py").symlink_to(catalog.name)
+    atlas = tmp_path / "atlas"
+    scan(project, atlas)
+
+    catalog.write_text("def fresh_lookup():\n    return 'after'\n", encoding="utf-8")
+
+    refreshed = incremental_index(project, atlas, paths=["src/alias.py"])
+
+    assert refreshed["incremental"]["changed_files"] == ["src/alias.py"]
+    assert refreshed["incremental"]["changed_file_details"] == [
+        {"path": "src/alias.py", "status": "modified"}
+    ]
+    assert search(refreshed, "fresh_lookup", kind="function")[0]["path"] == (
+        "src/alias.py"
+    )
+    assert search(refreshed, "old_lookup", kind="function")[0]["path"] == (
+        "src/catalog.py"
+    )
+
+
+def test_incremental_refresh_resolves_directory_symlinks_before_parent_segments(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    nested = project / "physical" / "nested"
+    nested.mkdir(parents=True)
+    module = project / "physical" / "module.py"
+    module.write_text("def old_lookup():\n    return 'before'\n", encoding="utf-8")
+    (project / "jump").symlink_to(nested, target_is_directory=True)
+    atlas = tmp_path / "atlas"
+    scan(project, atlas)
+
+    module.write_text("def fresh_lookup():\n    return 'after'\n", encoding="utf-8")
+
+    refreshed = incremental_index(project, atlas, paths=["jump/../module.py"])
+
+    assert refreshed["incremental"]["changed_files"] == ["physical/module.py"]
+    assert search(refreshed, "fresh_lookup", kind="function")[0]["path"] == (
+        "physical/module.py"
+    )

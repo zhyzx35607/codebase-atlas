@@ -84,6 +84,13 @@ from atlas.impact_report import analyze as analyze_impact_report
 from atlas.impact_report import render_html as render_impact_html
 from atlas.impact_report import render_json as render_impact_json
 from atlas.impact_report import render_terminal as render_impact_terminal
+from atlas.module_change_impact import analyze as analyze_module_change_impact
+from atlas.module_change_impact import (
+    render_markdown as render_module_change_impact_markdown,
+)
+from atlas.module_change_impact import (
+    render_text as render_module_change_impact_text,
+)
 from atlas.module_reference import generate_module_reference
 from atlas.reading_tours import (
     add_range_step,
@@ -857,6 +864,47 @@ def _parser() -> argparse.ArgumentParser:
         "--html",
         type=Path,
         help="生成离线 HTML 报告（默认：仓库/.atlas/change-impact.html）",
+    )
+
+    module_change_impact_command = commands.add_parser(
+        "change-module-impact",
+        help="根据变更文件分析受影响模块",
+        description="使用已有 Atlas 索引分析 Git 改动或指定文件影响的模块。",
+    )
+    module_change_impact_command.add_argument(
+        "--repo", type=Path, required=True, metavar="仓库目录", help="本地仓库目录"
+    )
+    module_change_impact_command.add_argument(
+        "--file",
+        action="append",
+        default=[],
+        metavar="路径",
+        help="指定变更文件，可重复指定；与 --working-tree、--base/--head 互斥",
+    )
+    module_change_impact_command.add_argument(
+        "--working-tree", action="store_true", help="比较 HEAD 与当前工作区"
+    )
+    module_change_impact_command.add_argument(
+        "--base", metavar="基准版本", help="比较范围的起始提交、分支或标签"
+    )
+    module_change_impact_command.add_argument(
+        "--head",
+        metavar="目标版本",
+        help="比较范围的目标提交、分支或标签（需同时指定 --base）",
+    )
+    module_change_impact_command.add_argument(
+        "--atlas",
+        type=Path,
+        help="已有 Atlas 目录或 index.json 文件（默认：仓库/.atlas）",
+    )
+    module_change_impact_command.add_argument(
+        "--format",
+        choices=("text", "markdown"),
+        default="text",
+        help="报告格式（默认：text）",
+    )
+    module_change_impact_command.add_argument(
+        "--out", type=Path, metavar="报告路径", help="将报告写入指定路径"
     )
 
     change_review_map_command = commands.add_parser(
@@ -2209,6 +2257,101 @@ def main(argv: list[str] | None = None) -> int:
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(render_change_impact_html(report), encoding="utf-8")
             print(f"已生成离线 HTML 报告：{output}")
+            return 0
+        if args.command == "change-module-impact":
+            has_files = bool(args.file)
+            has_base = args.base is not None
+            has_head = args.head is not None
+            if args.working_tree and (has_files or has_base or has_head):
+                parser.error("--working-tree 不能与 --file、--base 或 --head 同时使用")
+            if has_files and (has_base or has_head):
+                parser.error("--file 不能与 --base 或 --head 同时使用")
+            if has_base != has_head:
+                parser.error("使用 --base 和 --head 时必须同时指定两者")
+            if not args.working_tree and not has_files and not (has_base and has_head):
+                parser.error(
+                    "必须指定 --file、--working-tree，或同时指定 --base 和 --head"
+                )
+
+            repo = args.repo.expanduser().resolve()
+            if has_files:
+                changed_files = args.file
+            else:
+                revision_range = (
+                    ["HEAD"] if args.working_tree else [args.base, args.head]
+                )
+                result = subprocess.run(
+                    [
+                        "git",
+                        "-C",
+                        str(repo),
+                        "diff",
+                        "--name-only",
+                        "-z",
+                        "--no-renames",
+                        "--diff-filter=ACDMRTUXB",
+                        *revision_range,
+                        "--",
+                    ],
+                    capture_output=True,
+                    check=False,
+                )
+                if result.returncode:
+                    detail = os.fsdecode(result.stderr).strip()
+                    raise ValueError(f"无法获取 Git 变更文件：{detail or repo}")
+                changed_files = [
+                    os.fsdecode(path) for path in result.stdout.split(b"\0") if path
+                ]
+                if args.working_tree:
+                    untracked = subprocess.run(
+                        [
+                            "git",
+                            "-C",
+                            str(repo),
+                            "ls-files",
+                            "--others",
+                            "--exclude-standard",
+                            "-z",
+                        ],
+                        capture_output=True,
+                        check=False,
+                    )
+                    if untracked.returncode:
+                        detail = os.fsdecode(untracked.stderr).strip()
+                        raise ValueError(f"无法获取 Git 未跟踪文件：{detail or repo}")
+                    changed_files.extend(
+                        os.fsdecode(path)
+                        for path in untracked.stdout.split(b"\0")
+                        if path
+                    )
+                    changed_files = sorted(set(changed_files))
+
+            atlas_path = args.atlas.expanduser() if args.atlas else repo / ".atlas"
+            atlas_path = atlas_path.resolve()
+            index_path = (
+                atlas_path
+                if atlas_path.is_file() or atlas_path.name == "index.json"
+                else atlas_path / "index.json"
+            )
+            if not index_path.is_file():
+                raise ValueError(
+                    f"索引文件不存在：{index_path}；请先运行 scan 命令 "
+                    f"（codebase-atlas scan {repo}）生成索引。"
+                )
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            report = analyze_module_change_impact(index, changed_files)
+            content = (
+                render_module_change_impact_markdown(report)
+                if args.format == "markdown"
+                else render_module_change_impact_text(report)
+            )
+            if args.out is None:
+                print(content, end="" if content.endswith("\n") else "\n")
+            else:
+                output = args.out.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(content, encoding="utf-8")
+                print(f"已写入变更模块影响报告：{output}")
             return 0
         if args.command == "change-review-map":
             try:

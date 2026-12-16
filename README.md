@@ -4,7 +4,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [开发](#开发)
 
 ## 功能亮点
 
@@ -16,6 +16,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
 - 使用 `module-deps` 查询指定模块的依赖关系，或用 `module-impact` 查找依赖该模块的直接模块；结果可在终端查看或导出。
+- 使用 `change-module-impact` 按指定文件、当前工作区或 Git 基准/目标版本分析变更文件的模块影响，并可导出 Markdown。
 - 使用 `module-risk-heatmap` 综合模块依赖复杂度与近期提交频率，排序查看值得优先关注的变更风险模块，并可导出 Markdown。
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
@@ -829,6 +830,21 @@ uv run atlas change-impact --repo /path/to/repo --working-tree --file src/servic
 ```
 
 示例命令初始化附带的小型 Git 项目，比较 `main` 到 `feature` 的提交差异。报告应列出变更函数 `shop.pricing.calculate_discount`、直接调用者 `shop.checkout.build_invoice`，以及两个模块摘要。HTML 中点击源码位置会跳到报告内嵌的源码摘录，并显示仓库相对路径和准确行号；新增或修改符号取目标版本源码，删除符号及其调用者取基准版本源码，因此无需先切换到报告涉及的提交。调用者仅列出索引能静态解析到该符号的直接调用点，不追踪多层调用链，也无法完整覆盖反射、动态派发等运行时关系。工作区模式会比较 `HEAD` 与当前工作区，包含已修改、已暂存和未跟踪的源码文件。可重复指定 `--file 相对路径`，只分析列出的差异文件。完整示例与端到端冒烟命令见[Git 改动影响示例](examples/change_impact/README.md)。
+
+## 查询变更文件的模块影响
+
+`atlas change-module-impact --repo PATH (--file PATH ... | --working-tree | --base BASE --head HEAD) [--atlas INDEX] [--format text|markdown] [--out PATH]` 根据指定文件或 Git 改动分析相关模块的影响范围。三种输入方式任选其一：可重复传入 `--file` 指定仓库内路径，使用 `--working-tree` 检查当前工作区，或用 `--base` 与 `--head` 比较两个提交、分支或标签。默认索引为仓库下的 `.atlas`；也可用 `--atlas INDEX` 指定其他已生成的索引。默认输出文本，指定 `--format markdown` 可生成 Markdown；配合 `--out PATH` 保存报告，否则输出到终端。
+
+首次使用前先为目标仓库建立索引。以下示例展示直接指定文件、分析工作区，以及比较 Git 版本并导出 Markdown：
+
+```sh
+atlas scan /path/to/repo --out /path/to/repo/.atlas
+atlas change-module-impact --repo /path/to/repo --file src/service.py --file src/api.py
+atlas change-module-impact --repo /path/to/repo --working-tree
+atlas change-module-impact --repo /path/to/repo --base main --head feature --format markdown --out module-impact.md
+```
+
+若提示索引不存在，先运行 `atlas scan` 为该仓库生成索引，或用 `--atlas` 指向现有索引；本命令不会自动扫描。命令成功但没有匹配结果时，表示当前输入未从索引中解析出可报告的模块影响，并不等同于索引缺失；请确认文件路径属于该仓库，并在源码更新后刷新索引。
 
 ## 开发
 

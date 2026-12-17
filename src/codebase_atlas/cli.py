@@ -138,6 +138,8 @@ from atlas.symbol_query import analyze as analyze_symbol_query
 from atlas.symbol_query import render_json as render_symbol_query_json
 from atlas.symbol_query import render_text as render_symbol_query_text
 from atlas.symbol_search import search as search_symbols
+from atlas.symbol_search.render import render_html as render_symbol_search_html
+from atlas.symbol_search.render import render_json as render_symbol_search_json
 from atlas.symbol_usage import analyze as analyze_symbol_usage
 from atlas.symbol_usage import render_markdown as render_symbol_usage_markdown
 from atlas.todo_browser import filter_todos
@@ -191,6 +193,16 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
 
     def format_usage(self) -> str:
         return super().format_usage().replace("usage: ", "用法：", 1)
+
+
+def _nonnegative_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("必须为非负整数") from error
+    if number < 0:
+        raise argparse.ArgumentTypeError("必须为非负整数")
+    return number
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -276,10 +288,12 @@ def _parser() -> argparse.ArgumentParser:
 
     search_command = commands.add_parser(
         "search",
-        help="在已有 Atlas 索引中模糊搜索符号和文件",
-        description="按名称片段或字符序列搜索符号和文件，显示路径、行号及源码片段。",
+        help="在已有 Atlas 索引中搜索符号、文件或源码正文",
+        description="按名称片段、字符序列或正文搜索索引，显示路径、行号及源码片段。",
     )
-    search_command.add_argument("query", metavar="搜索词", help="名称片段或字符序列")
+    search_command.add_argument(
+        "query", metavar="搜索词", help="名称片段、字符序列或源码正文"
+    )
     search_command.add_argument(
         "--atlas",
         type=Path,
@@ -287,18 +301,38 @@ def _parser() -> argparse.ArgumentParser:
         help="scan 生成的索引目录或 index.json 文件（默认：.atlas）",
     )
     search_command.add_argument(
+        "--mode",
+        choices=("symbol", "text"),
+        default="symbol",
+        help="搜索模式：symbol（符号名称）或 text（源码正文；默认：symbol）",
+    )
+    search_command.add_argument(
         "--kind",
         choices=("class", "function", "method", "file", "类", "函数", "方法", "文件"),
         help="按类型筛选：类、函数、方法或文件",
+    )
+    search_command.add_argument(
+        "--path", metavar="路径", help="按项目相对路径筛选，支持路径子串或 glob 模式"
+    )
+    search_command.add_argument(
+        "--language",
+        choices=("python", "rust", "py", "rs"),
+        help="按语言筛选：python（别名 py）或 rust（别名 rs）",
+    )
+    search_command.add_argument(
+        "--context",
+        type=_nonnegative_int,
+        metavar="行数",
+        help="匹配位置前后各显示的上下文行数，必须为非负整数（省略时保留默认片段）",
     )
     search_command.add_argument(
         "--limit", type=int, default=20, help="最多显示的结果数（默认：20）"
     )
     search_command.add_argument(
         "--format",
-        choices=("text", "json"),
+        choices=("text", "json", "html"),
         default="text",
-        help="输出格式：text（文本）或 json（JSON；默认：text）",
+        help="输出格式：text（文本）、json（JSON）或 html（离线阅读页；默认：text）",
     )
     search_command.add_argument(
         "--output",
@@ -1384,6 +1418,31 @@ def _render_symbol_search_result(result: dict[str, object]) -> str:
     return "\n".join(lines)
 
 
+def _render_symbol_search_context_result(result: dict[str, object]) -> str:
+    line = int(result["line"])
+    lines = [f"{result['type']}  {result['qualname']}  {result['path']}:{line}"]
+    lines.append(f"  语言：{result.get('language') or '未知'}")
+    related = result.get("related_symbols") or []
+    related_names = [
+        str(symbol.get("qualname") or symbol.get("name") or symbol.get("id"))
+        for symbol in related
+    ]
+    lines.append(f"  相关符号：{'、'.join(related_names) if related_names else '无'}")
+    source = str(result.get("snippet") or result.get("source") or "")
+    if not source:
+        lines.append("  （索引未包含可显示的源码片段）")
+        return "\n".join(lines)
+
+    source_start = int(result.get("source_line") or line)
+    source_lines = source.splitlines()
+    width = len(str(source_start + len(source_lines) - 1))
+    lines.extend(
+        f"  {number:>{width}} | {source_line}"
+        for number, source_line in enumerate(source_lines, start=source_start)
+    )
+    return "\n".join(lines)
+
+
 def _render_file_history_text(report: dict[str, object]) -> str:
     path = str(report.get("path") or report.get("query") or "")
     lines = [f"文件历史：{path}"]
@@ -1633,10 +1692,55 @@ def main(argv: list[str] | None = None) -> int:
             if not index_path.is_file():
                 raise ValueError(f"索引文件不存在：{index_path}；请先运行 atlas scan。")
             index = json.loads(index_path.read_text(encoding="utf-8"))
-            results = search_symbols(
-                index, args.query, kind=args.kind, limit=args.limit
+            extended = (
+                args.mode == "text"
+                or args.path is not None
+                or args.language is not None
+                or args.context is not None
+                or args.format == "html"
             )
-            if args.format == "json":
+            context = 3 if extended and args.context is None else args.context
+            results = search_symbols(
+                index,
+                args.query,
+                kind=args.kind,
+                limit=args.limit,
+                mode=args.mode,
+                path=args.path,
+                language=args.language,
+                context=context,
+            )
+            if extended:
+                report = {
+                    "query": args.query,
+                    "kind": args.kind,
+                    "mode": args.mode,
+                    "path": args.path,
+                    "language": args.language,
+                    "context": context,
+                    "results": results,
+                }
+                if args.format == "json":
+                    rendered = render_symbol_search_json(report)
+                elif args.format == "html":
+                    source_root = index.get("source_root")
+                    rendered = render_symbol_search_html(
+                        report,
+                        source_root=(
+                            index_path.parent / source_root if source_root else None
+                        ),
+                    )
+                elif not results:
+                    rendered = f"没有找到与“{args.query}”匹配的符号或文件。\n"
+                else:
+                    rendered = (
+                        "\n".join(
+                            _render_symbol_search_context_result(result)
+                            for result in results
+                        )
+                        + "\n"
+                    )
+            elif args.format == "json":
                 result_fields = (
                     "id",
                     "name",

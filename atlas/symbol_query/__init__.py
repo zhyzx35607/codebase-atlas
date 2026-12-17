@@ -26,7 +26,11 @@ def _index_for_search(data: dict[str, Any]) -> dict[str, Any]:
     symbols = data.get("symbols")
     if not isinstance(symbols, list) or not symbols:
         symbols = [
-            symbol
+            {
+                "path": module.get("path", ""),
+                "module": module.get("id") or module.get("name", ""),
+                **symbol,
+            }
             for module in modules
             for symbol in module.get("symbols", [])
             if isinstance(symbol, dict)
@@ -126,11 +130,22 @@ def analyze(
     kind: str | None = None,
     limit: int = 20,
     with_calls: bool = False,
+    exact: bool = False,
+    path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Search an existing Atlas index and optionally attach static callers."""
+    """Search an Atlas index, optionally matching identities and attaching callers."""
     _, _, data = _read_atlas_index(index_path or Path(".atlas"))
     index = _index_for_search(data)
-    matches = search_symbols(index, query, kind=kind, limit=limit)
+    search_options = {"kind": kind, "exact": exact, "path": path}
+    matches = search_symbols(index, query, limit=limit, **search_options)
+    match_count = len(matches)
+    if match_count == limit:
+        all_match_limit = max(1, len(index["symbols"]) + len(index["modules"]))
+        all_matches = search_symbols(
+            index, query, limit=all_match_limit, **search_options
+        )
+        match_count = len(all_matches)
+        matches = all_matches[:limit]
 
     symbols_by_id = {
         str(symbol["id"]): symbol
@@ -160,6 +175,10 @@ def analyze(
         "query": query,
         "kind": kind,
         "with_calls": with_calls,
+        "call_scope": "static_resolved_direct_calls_only" if with_calls else None,
+        "exact": exact,
+        "path": str(path) if path is not None else None,
+        "match_count": match_count,
         "results": results,
     }
 
@@ -170,7 +189,10 @@ def render_text(report: dict[str, Any]) -> str:
     if not results:
         return f"没有找到与“{report.get('query', '')}”匹配的符号或文件。\n"
 
-    lines: list[str] = []
+    match_count = report.get("match_count", len(results))
+    lines = [f"匹配数量：{match_count}"]
+    if match_count > len(results):
+        lines[0] += f"（当前显示前 {len(results)} 项）"
     for index, result in enumerate(results):
         if index:
             lines.append("")
@@ -196,7 +218,7 @@ def render_text(report: dict[str, Any]) -> str:
 
         if report.get("with_calls"):
             calls = result.get("calls") or []
-            lines.append(f"  调用位置（{len(calls)}）")
+            lines.append(f"  调用位置（{len(calls)}，仅已静态解析的直接调用）")
             for call in calls:
                 caller = call.get("caller") or {}
                 caller_name = caller.get("qualname") or "模块级代码"

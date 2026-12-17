@@ -1,4 +1,4 @@
-"""按 Git 提交记录汇总目录维护者并生成离线 HTML 报告。"""
+"""按 Git 提交记录汇总目录贡献者并生成离线 HTML 报告。"""
 
 from __future__ import annotations
 
@@ -64,12 +64,28 @@ def _commit_records(output: str) -> list[dict[str, Any]]:
     return commits
 
 
-def analyze(repo: str | Path, *, since: str, until: str) -> dict[str, Any]:
+def _normalize_directory(directory: str | None) -> str | None:
+    if directory is None:
+        return None
+    path = PurePosixPath(directory)
+    if path.is_absolute() or ".." in path.parts:
+        raise ValueError("--directory 必须是仓库内的相对目录路径。")
+    return path.as_posix()
+
+
+def analyze(
+    repo: str | Path,
+    *,
+    since: str,
+    until: str,
+    directory: str | None = None,
+) -> dict[str, Any]:
     """按提交时间范围汇总每个目录的提交、贡献者和变更文件。"""
     start_date = _parse_date(since, "--since")
     end_date = _parse_date(until, "--until")
     if start_date > end_date:
         raise ValueError("--since 不能晚于 --until。")
+    directory = _normalize_directory(directory)
 
     project = Path(repo).expanduser().resolve()
     if not project.is_dir():
@@ -85,9 +101,20 @@ def analyze(repo: str | Path, *, since: str, until: str) -> dict[str, Any]:
         f"--until={until}T23:59:59",
         "--format=%x1e%H%x1f%an%x1f%cI%x1f%ct%x1f%s",
         "--name-only",
+        "--no-renames",
         "-z",
     )
     commits = _commit_records(log)
+    if directory not in (None, "."):
+        prefix = f"{directory}/"
+        commits = [
+            {
+                **commit,
+                "files": [path for path in commit["files"] if path.startswith(prefix)],
+            }
+            for commit in commits
+        ]
+        commits = [commit for commit in commits if commit["files"]]
     modules: dict[str, dict[str, Any]] = {}
     for commit in commits:
         seen_modules: set[str] = set()
@@ -143,6 +170,7 @@ def analyze(repo: str | Path, *, since: str, until: str) -> dict[str, Any]:
         "project": str(git_root),
         "since": since,
         "until": until,
+        "directory": directory,
         "commit_count": len(commits),
         "modules": report_modules,
     }
@@ -151,8 +179,9 @@ def analyze(repo: str | Path, *, since: str, until: str) -> dict[str, Any]:
 def render_text(report: dict[str, Any]) -> str:
     """渲染终端摘要。"""
     lines = [
-        f"Git 模块维护者报告（{report['since']} 至 {report['until']}）",
+        f"Git 目录贡献者报告（{report['since']} 至 {report['until']}）",
         f"仓库：{report['project']}",
+        f"统计目录：{_directory_label(report.get('directory'))}",
         f"提交：{report['commit_count']} 次，目录：{len(report['modules'])} 个",
     ]
     for module in report["modules"]:
@@ -169,8 +198,21 @@ def render_text(report: dict[str, Any]) -> str:
         for path in module["files"]:
             lines.append(f"  源码：{path}")
     if not report["modules"]:
-        lines.append("指定时间范围内没有包含文件变更的提交。")
+        if report.get("directory") is not None:
+            lines.append(
+                f"目录“{_directory_label(report['directory'])}”在指定时间范围内没有提交记录。"
+            )
+        else:
+            lines.append("指定时间范围内没有包含文件变更的提交。")
     return "\n".join(lines) + "\n"
+
+
+def _directory_label(directory: str | None) -> str:
+    if directory is None:
+        return "全部目录"
+    if directory == ".":
+        return "仓库根目录"
+    return f"{directory}（含子目录）"
 
 
 def render_html(report: dict[str, Any]) -> str:
@@ -222,7 +264,11 @@ def render_html(report: dict[str, Any]) -> str:
             f"<ul>{commits}</ul></details></section>"
         )
     if not sections:
-        sections.append('<p class="empty">指定时间范围内没有包含文件变更的提交。</p>')
+        if report.get("directory") is not None:
+            empty_message = f"目录“{_directory_label(report['directory'])}”在指定时间范围内没有提交记录。"
+        else:
+            empty_message = "指定时间范围内没有包含文件变更的提交。"
+        sections.append(f'<p class="empty">{esc(empty_message)}</p>')
     script = """
 const filter = document.querySelector('#module-filter');
 filter.addEventListener('change', () => {
@@ -233,15 +279,15 @@ filter.addEventListener('change', () => {
 """
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Git 模块维护者报告</title>
+<title>Git 目录贡献者报告</title>
 <style>
 body{{font:16px/1.6 system-ui,sans-serif;max-width:1080px;margin:2rem auto;padding:0 1rem;color:#172033;background:#f5f7fa}}
 header,.module{{background:white;border:1px solid #dce3ec;border-radius:12px;padding:1.2rem 1.5rem;margin:1rem 0}}
 h1{{margin-top:0}}h2{{border-bottom:1px solid #e3e8ef;padding-bottom:.4rem}}table{{border-collapse:collapse;width:100%}}
 th,td{{text-align:left;padding:.45rem .65rem;border-bottom:1px solid #e3e8ef}}a{{color:#1457a6}}code{{color:#536174}}
 </style></head><body>
-<header><h1>Git 模块维护者报告</h1>
-<p>{esc(report["project"])} · {esc(report["since"])} 至 {esc(report["until"])} · {report["commit_count"]} 次提交</p>
+<header><h1>Git 目录贡献者报告</h1>
+<p>{esc(report["project"])} · {esc(report["since"])} 至 {esc(report["until"])} · {esc(_directory_label(report.get("directory")))} · {report["commit_count"]} 次提交</p>
 <label for="module-filter">按目录筛选</label> <select id="module-filter">{"".join(module_options)}</select></header>
 {"".join(sections)}
 <script>{script}</script></body></html>

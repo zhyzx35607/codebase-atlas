@@ -5,6 +5,7 @@ import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
 
+from atlas.git_ownership import analyze
 from codebase_atlas.cli import main
 
 
@@ -104,6 +105,19 @@ def test_git_ownership_cli_generates_filtered_html_for_real_repository(
     )
 
     (repository / "src" / "payments" / "tax.py").write_text(
+        "def tax(price):\n    return price * 0.09\n", encoding="utf-8"
+    )
+    _git(repository, "add", "src/payments/tax.py")
+    _git(
+        repository,
+        "commit",
+        "-m",
+        "再次调整税率规则",
+        author="林青",
+        date="2024-01-25T11:15:00+00:00",
+    )
+
+    (repository / "src" / "payments" / "tax.py").write_text(
         "def tax(price):\n    return price * 0.08\n", encoding="utf-8"
     )
     _git(repository, "add", "src/payments/tax.py")
@@ -158,3 +172,102 @@ def test_git_ownership_cli_generates_filtered_html_for_real_repository(
     assert all("retired.py" not in href for href in markup.links)
     assert "src/catalog/retired.py" in html
     assert "addEventListener('change'" in html or 'addEventListener("change"' in html
+
+    filtered_path = tmp_path / "payments.html"
+    assert (
+        main(
+            [
+                "git-ownership",
+                str(repository),
+                "--since",
+                "2024-01-01",
+                "--until",
+                "2024-01-31",
+                "--directory",
+                "src/payments",
+                "--html",
+                str(filtered_path),
+            ]
+        )
+        == 0
+    )
+    filtered_terminal = capsys.readouterr().out
+    assert "统计目录：src/payments（含子目录）" in filtered_terminal
+    assert "提交：3 次，目录：1 个" in filtered_terminal
+    assert "src/catalog" not in filtered_terminal
+    assert filtered_terminal.index("林青：2 次") < filtered_terminal.index("周宁：1 次")
+
+    assert (
+        main(
+            [
+                "git-ownership",
+                str(repository),
+                "--since",
+                "2024-01-01",
+                "--until",
+                "2024-01-31",
+                "--directory",
+                "src/docs",
+                "--html",
+                str(tmp_path / "empty.html"),
+            ]
+        )
+        == 0
+    )
+    empty_terminal = capsys.readouterr().out
+    assert "目录“src/docs（含子目录）”在指定时间范围内没有提交记录。" in (
+        empty_terminal
+    )
+
+
+def test_git_ownership_counts_cross_directory_rename_once_per_directory(
+    tmp_path: Path,
+) -> None:
+    repository = tmp_path / "project"
+    repository.mkdir()
+    subprocess.run(["git", "init", "-q", str(repository)], check=True)
+    _git(repository, "config", "diff.renames", "true")
+
+    source = repository / "src" / "old" / "value.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("VALUE = 1\n", encoding="utf-8")
+    _git(repository, "add", "src/old/value.py")
+    _git(
+        repository,
+        "commit",
+        "-m",
+        "Add value",
+        author="Alice",
+        date="2024-01-01T12:00:00+00:00",
+    )
+
+    (repository / "src" / "new").mkdir()
+    _git(repository, "mv", "src/old/value.py", "src/new/value.py")
+    _git(
+        repository,
+        "commit",
+        "-m",
+        "Move value",
+        author="Alice",
+        date="2024-01-20T12:00:00+00:00",
+    )
+    assert _git(repository, "show", "--format=", "--name-status", "HEAD") == (
+        "R100\tsrc/old/value.py\tsrc/new/value.py"
+    )
+
+    for directory in (None, "src/old", "src/new"):
+        report = analyze(
+            repository,
+            since="2024-01-20",
+            until="2024-01-20",
+            directory=directory,
+        )
+        assert report["commit_count"] == 1
+        expected_directories = (
+            {"src/old", "src/new"} if directory is None else {directory}
+        )
+        assert {module["path"] for module in report["modules"]} == expected_directories
+        for module in report["modules"]:
+            assert module["commit_count"] == 1
+            assert module["contributors"][0]["commits"] == 1
+            assert module["files"] == [f"{module['path']}/value.py"]

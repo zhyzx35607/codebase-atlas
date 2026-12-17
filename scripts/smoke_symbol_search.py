@@ -40,6 +40,21 @@ def _write_fixture(project: Path) -> None:
         "    return Catalog(items)\n",
         encoding="utf-8",
     )
+    (project / "checkout.py").write_text(
+        "from catalog import build_catalog\n"
+        "\n"
+        "def checkout(items):\n"
+        "    return build_catalog(items)\n",
+        encoding="utf-8",
+    )
+    (project / "catalog_primary.py").write_text(
+        "def find_product(product_id):\n    return product_id\n",
+        encoding="utf-8",
+    )
+    (project / "catalog_archive.py").write_text(
+        "def find_product(product_id):\n    return None\n",
+        encoding="utf-8",
+    )
 
 
 def _assert_search_result(
@@ -101,6 +116,45 @@ def main() -> int:
             class_search, "类", "Catalog", "catalog.py:1", "class Catalog:"
         )
 
+        symbol_calls = _run_cli(
+            "symbol-query",
+            "build_catalog",
+            "--atlas",
+            str(atlas),
+            "--kind",
+            "function",
+            "--calls",
+        )
+        for expected in (
+            "build_catalog",
+            "checkout.py:4",
+            "build_catalog(items)",
+        ):
+            if expected not in symbol_calls.stdout:
+                raise AssertionError(
+                    f"symbol-query --calls 未显示 {expected!r}：\n{symbol_calls.stdout}"
+                )
+
+        duplicate_search = _run_cli(
+            "symbol-query",
+            "find_product",
+            "--atlas",
+            str(atlas),
+            "--kind",
+            "function",
+        )
+        for expected in (
+            "catalog_primary.find_product",
+            "catalog_primary.py:1",
+            "catalog_archive.find_product",
+            "catalog_archive.py:1",
+        ):
+            if expected not in duplicate_search.stdout:
+                raise AssertionError(
+                    f"重复名称查询未显示限定名和位置 {expected!r}：\n"
+                    f"{duplicate_search.stdout}"
+                )
+
         missing_search = _run_cli(
             "search",
             "does_not_exist",
@@ -111,7 +165,7 @@ def main() -> int:
         if missing_search.stdout.strip() != expected_hint:
             raise AssertionError(f"CLI 没有给出无匹配提示：\n{missing_search.stdout}")
 
-    print("符号搜索冒烟通过：真实 CLI 已核对函数/类的源码位置、片段及无匹配提示。")
+    print("符号搜索冒烟通过：真实 CLI 已核对定义位置、重复名称、调用位置和无匹配提示。")
     return 0
 
 

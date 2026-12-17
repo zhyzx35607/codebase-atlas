@@ -4,7 +4,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [仓库导览](#生成仓库导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [文件或符号影响查询](#查询文件或符号的影响范围) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [文件或符号影响查询](#查询文件或符号的影响范围) · [开发](#开发)
 
 ## 功能亮点
 
@@ -17,7 +17,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `repository-tour` 扫描项目并生成模块清单、静态模块依赖和常见入口点的 Markdown 或 JSON 导览。
 - 使用 `module-overview` 按包汇总已有索引中的文件数和语言分布，并可导出 Markdown。
 - 使用 `large-files` 按文件大小或源码行数排序，生成可筛选、可离线浏览并链接回源码的大文件审查清单。
-- 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
+- 使用 `dependency-map` 为 Python 或 Rust 项目生成可编辑、可分享的 Mermaid 模块依赖图，或可离线浏览的 HTML 图表。Mermaid 节点显示直接依赖与被依赖数量，帮助定位依赖集中的模块。`graph` 还可同时导出 JSON 数据。
 - 使用 `module-deps` 查询指定模块的依赖关系，或用 `module-impact` 查找依赖该模块的直接模块；结果可在终端查看或导出。
 - 使用 `change-module-impact` 按指定文件、当前工作区或 Git 基准/目标版本分析变更文件的模块影响，并可导出 Markdown。
 - 使用 `change-impact-query` 根据已索引文件或符号查询直接调用者和受影响模块，并可将 Markdown 报告导出到文件。
@@ -112,7 +112,8 @@ uv run atlas search ActualSymbol --atlas "$INDEX" --kind function
 uv run atlas incremental-index "$PROJECT" --atlas "$INDEX" --path src/module.py
 uv run atlas search ActualSymbol --atlas "$INDEX" --kind function
 uv run atlas graph --root "$PROJECT"
-uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependency-map.html
+uv run atlas dependency-map "$PROJECT" --format mermaid --out /tmp/dependency-map.mmd
+uv run atlas dependency-map "$PROJECT" --html /tmp/dependency-map.html
 uv run atlas serve "$INDEX"
 ```
 
@@ -543,21 +544,56 @@ uv run atlas module-overview
 uv run atlas module-overview --atlas .atlas --output reports/module-overview.md
 ```
 
-## 生成可点击的模块依赖图
+## 生成可分享的模块依赖图
 
-`atlas dependency-map PROJECT --html PATH` 扫描 Python 或 Rust 项目并生成独立的 HTML 图表，复用 Atlas 的代码索引与模块依赖分析。图中展示项目内可静态解析的导入和调用关系，排除外部依赖及无法确认的关系。节点会显示模块的关系数量，可帮助发现连接较多的区域。
+`atlas dependency-map PROJECT [--format html|mermaid] [--out PATH | --html PATH]` 直接扫描 Python 或 Rust 项目，复用 Atlas 的代码索引与模块依赖分析，生成 Mermaid 或独立 HTML 图表。
 
-从仓库根目录运行示例命令：
+箭头从引用方指向被依赖模块，同一模块对的导入和调用关系会合并，依赖数量按不同模块统计。Mermaid 节点显示完整模块名、直接依赖数和被依赖数，便于定位依赖较多的模块，以及被多个模块共同使用的模块。图中只包含可静态解析的项目内关系。
+
+从仓库根目录运行以下命令，在终端查看 Mermaid 图，或将图保存为文件。
+
+```sh
+uv run atlas dependency-map examples/dependency_map/project --format mermaid
+uv run atlas dependency-map examples/dependency_map/project --format mermaid --out /tmp/dependency-map.mmd
+```
+
+Mermaid 格式省略 `--out` 时，标准输出只包含图表，可直接重定向到文件。生成的 `.mmd` 文件可粘贴到支持 Mermaid 的 Markdown 文档或编辑器中继续编辑和分享。
+
+内置示例的实际输出包含 7 个模块和 6 条依赖边。`sample_store.app` 与 `sample_store.checkout` 各直接依赖 2 个模块，`sample_store.catalog` 被 2 个模块直接依赖。
+
+```mermaid
+flowchart LR
+  subgraph c0["sample_store"]
+    n0["sample_store · 直接依赖 0 · 被依赖 0 · 无已解析的项目内直接依赖"]
+    n1["sample_store.__main__ · 直接依赖 1 · 被依赖 0"]
+    n2["sample_store.app · 直接依赖 2 · 被依赖 1"]
+    n3["sample_store.catalog · 直接依赖 1 · 被依赖 2"]
+    n4["sample_store.checkout · 直接依赖 2 · 被依赖 1"]
+    n5["sample_store.inventory · 直接依赖 0 · 被依赖 1 · 无已解析的项目内直接依赖"]
+    n6["sample_store.pricing · 直接依赖 0 · 被依赖 1 · 无已解析的项目内直接依赖"]
+  end
+  n1 --> n2
+  n2 --> n3
+  n2 --> n4
+  n3 --> n5
+  n4 --> n3
+  n4 --> n6
+```
+
+Mermaid 图中，模块没有已解析的项目内直接依赖时，节点会注明“无已解析的项目内直接依赖”，并继续显示已有的被依赖关系。未识别到可分析的 Python 或 Rust 模块时，图中会显示“未识别到可分析的 Python 或 Rust 模块”。外部依赖、动态导入和无法静态确认的关系可能缺失。
+
+省略 `--format` 时默认生成 HTML。可用 `--out PATH` 或 `--html PATH` 指定 HTML 路径，两种路径参数互斥。Mermaid 文件路径使用 `--out`。生成可离线打开的 HTML 图表可运行以下命令。
 
 ```sh
 uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependency-map.html
 ```
 
-省略 `--html` 时，文件默认写入项目的 `.atlas/dependency-map.html`。生成后可在文件管理器中双击 HTML，或在浏览器中打开该文件；页面可离线浏览，无需启动 `serve` 或访问在线服务。你可以按软件包、目录或语言筛选，点击模块节点查看模块名称、它直接依赖的模块及直接依赖它的模块，也可浏览源码、符号和关系。源码链接包含文件路径与行号。示例项目见 [`examples/dependency_map/`](examples/dependency_map/README.md)。
+HTML 省略输出路径时，默认写入项目的 `.atlas/dependency-map.html`。生成后可在文件管理器中双击 HTML，或在浏览器中打开该文件。页面支持离线浏览，可按软件包、目录或语言筛选，点击模块节点查看模块名称、直接依赖、直接依赖者、源码、符号和关系。源码链接包含文件路径与行号。示例项目见 [`examples/dependency_map/`](examples/dependency_map/README.md)。
 
-在临时真实 Git 仓库中运行端到端冒烟检查，核对 CLI 导出的网页、模块节点及依赖边：
+以下冒烟脚本在临时目录创建真实 Git 仓库，通过 CLI 核对 Mermaid 模块与依赖边、依赖数量、无依赖及无可识别模块提示、未知模块候选和 HTML 默认导出。原有 HTML 冒烟脚本可继续核对网页节点、依赖边和源码链接。
 
 ```sh
+python scripts/smoke_module_dependency_map.py
 python scripts/smoke_dependency_graph.py
 ```
 

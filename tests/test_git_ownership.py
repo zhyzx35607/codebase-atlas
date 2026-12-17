@@ -104,6 +104,19 @@ def test_git_ownership_cli_generates_filtered_html_for_real_repository(
     )
 
     (repository / "src" / "payments" / "tax.py").write_text(
+        "def tax(price):\n    return price * 0.09\n", encoding="utf-8"
+    )
+    _git(repository, "add", "src/payments/tax.py")
+    _git(
+        repository,
+        "commit",
+        "-m",
+        "再次调整税率规则",
+        author="林青",
+        date="2024-01-25T11:15:00+00:00",
+    )
+
+    (repository / "src" / "payments" / "tax.py").write_text(
         "def tax(price):\n    return price * 0.08\n", encoding="utf-8"
     )
     _git(repository, "add", "src/payments/tax.py")
@@ -158,3 +171,49 @@ def test_git_ownership_cli_generates_filtered_html_for_real_repository(
     assert all("retired.py" not in href for href in markup.links)
     assert "src/catalog/retired.py" in html
     assert "addEventListener('change'" in html or 'addEventListener("change"' in html
+
+    filtered_path = tmp_path / "payments.html"
+    assert (
+        main(
+            [
+                "git-ownership",
+                str(repository),
+                "--since",
+                "2024-01-01",
+                "--until",
+                "2024-01-31",
+                "--directory",
+                "src/payments",
+                "--html",
+                str(filtered_path),
+            ]
+        )
+        == 0
+    )
+    filtered_terminal = capsys.readouterr().out
+    assert "统计目录：src/payments（含子目录）" in filtered_terminal
+    assert "提交：3 次，目录：1 个" in filtered_terminal
+    assert "src/catalog" not in filtered_terminal
+    assert filtered_terminal.index("林青：2 次") < filtered_terminal.index("周宁：1 次")
+
+    assert (
+        main(
+            [
+                "git-ownership",
+                str(repository),
+                "--since",
+                "2024-01-01",
+                "--until",
+                "2024-01-31",
+                "--directory",
+                "src/docs",
+                "--html",
+                str(tmp_path / "empty.html"),
+            ]
+        )
+        == 0
+    )
+    empty_terminal = capsys.readouterr().out
+    assert "目录“src/docs（含子目录）”在指定时间范围内没有提交记录。" in (
+        empty_terminal
+    )

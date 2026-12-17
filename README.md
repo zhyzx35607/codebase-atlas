@@ -26,6 +26,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `change-review-map` 汇总当前工作区相对于 Git 基准版本的文件差异、变更符号、源码证据和直接调用者，生成 Markdown 或 JSON 报告。
 - 使用 `changed-files-test-map` 根据 Git 工作区或两个提交之间的文件改动查找相关测试，并可按文件筛选或导出 Markdown 报告。
 - 使用 `history file` 按路径查看 Git 提交时间、作者、说明和代码差异；也可生成离线报告，并用 `history view` 浏览文件、Python 类或函数的演进时间线。
+- 使用 `git-ownership` 按日期汇总目录贡献者、提交数和最近提交时间，可限定仓库子路径并生成离线 HTML 排行报告。
 - 使用 `churn` 按提交范围或日期统计变更最频繁的文件，快速定位需要重点审阅的代码区域，并导出 Markdown 报告。
 - 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
 - 使用 `module-reference` 为指定 Python 模块生成中文接口速查页，集中查看公开类、函数、参数和可跳转的源码位置。
@@ -675,18 +676,25 @@ TMPDIR="$PWD/.tmp" UV_PROJECT_ENVIRONMENT="$PWD/.tmp/venv" uv run python example
 
 初始化脚本也支持传入自定义仓库目录；若要重新生成默认示例，请先删除 `examples/history_view/repository`。
 
-## 按 Git 贡献记录查看模块维护者
+## 按目录查看近期代码贡献者
 
-`atlas git-ownership` 会按指定的提交时间范围汇总本地 Git 项目的目录贡献者、提交数量和最近提交时间，并生成可按模块筛选的离线 HTML 报告。报告中的源码路径可点击打开对应文件，便于联系熟悉相关代码的贡献者。
+`atlas git-ownership` 会按指定的提交时间范围汇总本地 Git 项目的目录贡献者、提交数量和最近提交时间，并生成可按目录筛选的离线 HTML 报告。报告中的源码路径可点击打开对应文件，便于联系熟悉相关代码的贡献者。使用 `--directory` 可将统计范围限定为仓库内某个路径及其子目录；总提交数只计入至少修改了范围内文件的提交。
 
-仓库附带一个包含多次提交的原创 Git 示例项目。生成项目维护者报告：
+仓库附带一个包含多次提交的原创 Git 示例项目。生成目录贡献者报告：
 
 ```sh
 sh examples/git_ownership/setup_git.sh
 uv run atlas git-ownership examples/git_ownership/repository --since 2026-04-12 --until 2026-06-21 --html examples/git_ownership/repository/.atlas/git-ownership.html
+uv run atlas git-ownership examples/git_ownership/repository --since 2026-04-12 --until 2026-06-21 --directory src/payments
 ```
 
-打开 `examples/git_ownership/repository/.atlas/git-ownership.html` 后，可选择目录筛选模块并查看贡献者、提交数、最近提交时间和源码路径。时间范围使用提交时间，`--since` 和 `--until` 均按 `YYYY-MM-DD` 指定且包含当天，日期边界按运行环境的本地时区解析。
+打开 `examples/git_ownership/repository/.atlas/git-ownership.html` 后，可选择目录筛选并查看贡献者、提交数、最近提交时间和源码路径。命令行输出按提交数从高到低排列贡献者；限定子路径时会包含其下的子目录，路径使用相对于仓库根目录的正斜杠写法。若范围内没有提交，会明确显示所选目录和日期范围。时间范围使用提交时间，`--since` 和 `--until` 均按 `YYYY-MM-DD` 指定且包含当天，日期边界按运行环境的本地时区解析。
+
+可运行真实 Git 仓库的端到端冒烟验证：
+
+```sh
+uv run python scripts/smoke_directory_contributors.py
+```
 
 ## 生成可搜索的 API 路由地图
 

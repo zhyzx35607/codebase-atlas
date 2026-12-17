@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 import subprocess
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -93,6 +93,14 @@ class GitHistory:
             return value
 
     @staticmethod
+    def _normalize_date_bound(value: str, *, end_of_day: bool) -> str:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            return value
+        day = date.fromisoformat(value)
+        time = "23:59:59" if end_of_day else "00:00:00"
+        return f"{day.isoformat()}T{time}Z"
+
+    @staticmethod
     def _records(output: str) -> list[dict[str, str]]:
         commits = []
         for line in output.splitlines():
@@ -145,6 +153,108 @@ class GitHistory:
                 files.append({"path": fields[index], "status": status})
                 index += 1
         return files
+
+    def file_churn(
+        self,
+        *,
+        revision_range: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        limit: int = 20,
+    ) -> dict[str, Any]:
+        """Count how many commits changed each file in the selected scope."""
+        if revision_range is not None and (since is not None or until is not None):
+            scope = f"提交范围：{revision_range}"
+            return {
+                "available": False,
+                "reason": "提交范围和日期范围不能同时指定。",
+                "scope": scope,
+                "files": [],
+            }
+
+        if revision_range is not None:
+            scope = f"提交范围：{revision_range}"
+        elif since is not None or until is not None:
+            scope = f"日期范围：{since or '最早提交'} 至 {until or '当前时间'}"
+        else:
+            scope = "HEAD 可达的全部提交"
+
+        if not self.available:
+            return {
+                "available": False,
+                "reason": self.reason,
+                "scope": scope,
+                "files": [],
+            }
+
+        try:
+            if revision_range is not None and not revision_range.strip():
+                raise HistoryError("A non-empty Git revision range is required.")
+            bounded_limit = min(max(int(limit), 1), 100)
+            project_prefix = self.project.relative_to(self.git_root).as_posix()
+            log_args = [
+                "log",
+                "--format=%H%x00",
+                "--name-status",
+                "-z",
+                "--no-renames",
+            ]
+            if since is not None:
+                log_args.append(
+                    f"--since={self._normalize_date_bound(since, end_of_day=False)}"
+                )
+            if until is not None:
+                log_args.append(
+                    f"--until={self._normalize_date_bound(until, end_of_day=True)}"
+                )
+            if revision_range is not None:
+                log_args.extend(["--end-of-options", revision_range])
+            if project_prefix != ".":
+                log_args.extend(["--", f":(top,literal){project_prefix}/"])
+
+            output = self._run(*log_args)
+            changes: dict[str, int] = {}
+            commit_paths: set[str] = set()
+            expecting_path = False
+
+            def count_commit_paths() -> None:
+                for path in commit_paths:
+                    if project_prefix != ".":
+                        prefix = f"{project_prefix}/"
+                        if not path.startswith(prefix):
+                            continue
+                        path = path[len(prefix) :]
+                    changes[path] = changes.get(path, 0) + 1
+                commit_paths.clear()
+
+            for field in output.split("\x00"):
+                if expecting_path:
+                    if field:
+                        commit_paths.add(field)
+                    expecting_path = False
+                    continue
+                normalized = field.strip("\r\n")
+                if re.fullmatch(r"[0-9a-f]{40,64}", normalized):
+                    count_commit_paths()
+                elif normalized in {"A", "D", "M", "T", "U", "X", "B"}:
+                    expecting_path = True
+
+            count_commit_paths()
+
+            files = [
+                {"path": path, "changes": count}
+                for path, count in sorted(
+                    changes.items(), key=lambda item: (-item[1], item[0])
+                )[:bounded_limit]
+            ]
+            return {"available": True, "scope": scope, "files": files}
+        except (HistoryError, ValueError) as error:
+            return {
+                "available": False,
+                "reason": str(error),
+                "scope": scope,
+                "files": [],
+            }
 
     def file_history(
         self,

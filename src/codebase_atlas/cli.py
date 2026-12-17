@@ -684,6 +684,30 @@ def _parser() -> argparse.ArgumentParser:
         help="HTML 报告输出路径（默认：仓库/.atlas/change-hotspots.html）",
     )
 
+    churn_command = commands.add_parser("churn", help="统计 Git 范围内变更最频繁的文件")
+    churn_command.add_argument(
+        "--repo", type=Path, default=Path("."), help="Git 仓库目录（默认：当前目录）"
+    )
+    churn_range = churn_command.add_mutually_exclusive_group(required=True)
+    churn_range.add_argument(
+        "--range",
+        dest="revision_range",
+        metavar="REVISION_RANGE",
+        help="Git 提交范围，例如 HEAD~20..HEAD",
+    )
+    churn_range.add_argument(
+        "--since", metavar="DATE", help="统计起始日期（YYYY-MM-DD，包含当天）"
+    )
+    churn_command.add_argument(
+        "--until",
+        metavar="DATE",
+        help="统计截止日期（YYYY-MM-DD，包含当天；需与 --since 同用）",
+    )
+    churn_command.add_argument(
+        "--limit", type=int, default=20, help="最多显示的文件数（默认：20）"
+    )
+    churn_command.add_argument("--output", type=Path, help="Markdown 报告输出路径")
+
     module_reference_command = commands.add_parser(
         "module-reference", help="为指定模块生成中文接口速查页"
     )
@@ -1298,6 +1322,54 @@ def _render_file_history_text(report: dict[str, object]) -> str:
         lines.append(
             f"\n无法查看指定提交差异：{selected.get('reason', '无法读取指定提交。')}"
         )
+    return "\n".join(lines) + "\n"
+
+
+def _file_churn_entries(report: dict[str, object]) -> list[dict[str, object]]:
+    files = report.get("files")
+    if not isinstance(files, list):
+        return []
+    return [item for item in files if isinstance(item, dict)]
+
+
+def _render_file_churn_text(report: dict[str, object]) -> str:
+    lines = ["文件变更热点"]
+    scope = report.get("scope")
+    if scope:
+        lines.append(f"统计范围：{scope}")
+    if not report.get("available"):
+        lines.append(str(report.get("reason") or "无法读取 Git 变更历史。"))
+        return "\n".join(lines) + "\n"
+
+    files = _file_churn_entries(report)
+    lines.append(f"文件数：{len(files)}")
+    for entry in files:
+        lines.append(
+            f"{entry.get('path', '未知文件')}：{entry.get('changes', 0)} 次变更"
+        )
+    if not files:
+        lines.append("该范围内没有文件变更。")
+    return "\n".join(lines) + "\n"
+
+
+def _render_file_churn_markdown(report: dict[str, object]) -> str:
+    lines = ["# 文件变更热点", ""]
+    scope = report.get("scope")
+    if scope:
+        lines.extend([f"统计范围：`{scope}`", ""])
+    if not report.get("available"):
+        lines.append(str(report.get("reason") or "无法读取 Git 变更历史。"))
+        return "\n".join(lines) + "\n"
+
+    files = _file_churn_entries(report)
+    lines.extend([f"文件数：{len(files)}", ""])
+    if files:
+        lines.extend(["| 文件 | 变更次数 |", "| --- | ---: |"])
+        for entry in files:
+            path = str(entry.get("path", "未知文件")).replace("|", "\\|")
+            lines.append(f"| `{path}` | {entry.get('changes', 0)} |")
+    else:
+        lines.append("该范围内没有文件变更。")
     return "\n".join(lines) + "\n"
 
 
@@ -2046,6 +2118,23 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"已分析提交范围 {args.revision_range}，生成变更热点报告：{html_output}"
             )
+            return 0
+        if args.command == "churn":
+            if args.until is not None and args.since is None:
+                raise ValueError("--until 必须与 --since 一起使用。")
+            history = GitHistory(args.repo)
+            report = history.file_churn(
+                revision_range=args.revision_range,
+                since=args.since,
+                until=args.until,
+                limit=args.limit,
+            )
+            print(_render_file_churn_text(report), end="")
+            if args.output is not None:
+                output = args.output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(_render_file_churn_markdown(report), encoding="utf-8")
+                print(f"已写入 Markdown 报告：{output.resolve()}")
             return 0
         if args.command == "module-reference":
             root = args.project.expanduser().resolve()

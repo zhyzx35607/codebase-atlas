@@ -767,13 +767,25 @@ def _parser() -> argparse.ArgumentParser:
     module_risk_heatmap_command.add_argument("--out", type=Path, help="输出文件路径")
 
     dependency_map_command = commands.add_parser(
-        "dependency-map", help="扫描项目并生成可点击的模块依赖图"
+        "dependency-map", help="扫描项目并生成 HTML 或 Mermaid 模块依赖图"
     )
     dependency_map_command.add_argument("project", type=Path, help="要扫描的项目目录")
     dependency_map_command.add_argument(
+        "--format",
+        choices=("html", "mermaid"),
+        default="html",
+        help="输出格式，默认为 html",
+    )
+    dependency_map_output = dependency_map_command.add_mutually_exclusive_group()
+    dependency_map_output.add_argument(
+        "--out",
+        type=Path,
+        help="输出文件路径，HTML 默认保存至项目目录/.atlas/dependency-map.html，Mermaid 默认输出到终端",
+    )
+    dependency_map_output.add_argument(
         "--html",
         type=Path,
-        help="离线 HTML 输出路径（默认：项目目录/.atlas/dependency-map.html）",
+        help="HTML 输出路径，兼容已有用法，仅适用于 --format html",
     )
 
     architecture_report_command = commands.add_parser(
@@ -2360,14 +2372,34 @@ def main(argv: list[str] | None = None) -> int:
                 print(contents, end="")
             return 0
         if args.command == "dependency-map":
+            if args.format == "mermaid" and args.html is not None:
+                parser.error(
+                    "--html 仅适用于 HTML 输出，请将 Mermaid 输出路径传给 --out"
+                )
+
             from atlas.dependency_map import analyze as analyze_dependency_map
             from atlas.dependency_map import render_html as render_dependency_map_html
+            from atlas.dependency_map import (
+                render_mermaid as render_dependency_map_mermaid,
+            )
 
             root = args.project.expanduser().resolve()
             graph = analyze_dependency_map(root)
+            if args.format == "mermaid":
+                contents = render_dependency_map_mermaid(graph)
+                if args.out is None:
+                    print(contents, end="")
+                else:
+                    output = args.out.expanduser().resolve()
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    output.write_text(contents, encoding="utf-8")
+                    print(f"已生成模块依赖 Mermaid 图 {output}")
+                return 0
+
+            output_path = args.out if args.out is not None else args.html
             html_output = (
-                args.html.expanduser().resolve()
-                if args.html is not None
+                output_path.expanduser().resolve()
+                if output_path is not None
                 else root / ".atlas" / "dependency-map.html"
             )
             source_root = Path(os.path.relpath(root, html_output.parent)).as_posix()

@@ -7,5 +7,6 @@ consistent.
 
 from atlas.module_graph import analyze
 from atlas.module_graph.render import render_html
+from codebase_atlas.dependency_map import render_mermaid
 
-__all__ = ["analyze", "render_html"]
+__all__ = ["analyze", "render_html", "render_mermaid"]

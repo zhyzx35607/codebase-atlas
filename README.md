@@ -127,14 +127,13 @@ uv run atlas serve "$INDEX"
 - “未找到符号/文件”表示索引已经读到，但查询没有匹配项；“索引不存在”或“找不到路径”通常表示路径拼写错误、当前工作目录不对，或 `scan --out` 与 `search --atlas` 指向了不同位置。
 - 修改源码后，重新运行 `scan`，或对已有索引运行 `incremental-index PROJECT --atlas INDEX`，再查询最新结果。报告的输出路径应位于存在且可写的目录中；需要时先创建父目录。
 
-如果只想快速确认变更影响功能已经可用，可直接运行仓库附带的真实 Git 示例（脚本会在临时目录创建提交，不使用 Mock）：
+如果只想快速确认变更影响功能已经可用，可运行仓库附带的端到端冒烟脚本。脚本会在临时目录创建 Git 仓库和真实提交，再调用 CLI 检查改动、无改动及无法定位到代码符号的提示，不使用 Mock：
 
 ```sh
-TMPDIR="$PWD/.tmp" UV_PROJECT_ENVIRONMENT="$PWD/.tmp/venv" \
-  uv run python examples/change_impact/smoke.py
+python scripts/smoke_change_impact.py
 ```
 
-脚本会同时检查终端报告中的变更符号、调用者和模块摘要，以及 HTML 报告中的源码定位链接。
+`change-impact` 在工作区没有差异时会提示“没有发现差异文件。”；有差异但未能从变更行定位到函数或模块时，会提示“未在差异行中发现可定位的函数或模块符号。”。可结合报告中的差异文件路径确认这类文件是否属于 Atlas 可解析的源码范围。
 
 ## 冷启动与增量索引
 
@@ -1027,7 +1026,7 @@ atlas changed-files-test-map --repo . --working-tree --file src/codebase_atlas/c
 
 ## 查看 Git 改动影响
 
-`change-impact` 根据 Git 差异定位变更涉及的函数，列出这些函数的直接调用者和相关模块，并在终端摘要与离线 HTML 报告中显示源码路径和行号。可以比较任意两个提交、分支或标签，也可以分析当前工作区中尚未提交的改动：
+`change-impact` 根据 Git 差异定位变更涉及的函数，列出这些函数的定义位置、静态解析到的直接调用点和相关模块，并在终端摘要与离线 HTML 报告中显示源码路径和行号。可以比较任意两个提交、分支或标签，也可以分析当前工作区中尚未提交的改动：
 
 ```sh
 mkdir -p .tmp
@@ -1040,7 +1039,7 @@ uv run atlas change-impact --repo /path/to/repo --working-tree --html .tmp/workt
 uv run atlas change-impact --repo /path/to/repo --working-tree --file src/service.py --file src/api.py
 ```
 
-示例命令初始化附带的小型 Git 项目，比较 `main` 到 `feature` 的提交差异。报告应列出变更函数 `shop.pricing.calculate_discount`、直接调用者 `shop.checkout.build_invoice`，以及两个模块摘要。HTML 中点击源码位置会跳到报告内嵌的源码摘录，并显示仓库相对路径和准确行号；新增或修改符号取目标版本源码，删除符号及其调用者取基准版本源码，因此无需先切换到报告涉及的提交。调用者仅列出索引能静态解析到该符号的直接调用点，不追踪多层调用链，也无法完整覆盖反射、动态派发等运行时关系。工作区模式会比较 `HEAD` 与当前工作区，包含已修改、已暂存和未跟踪的源码文件。可重复指定 `--file 相对路径`，只分析列出的差异文件。完整示例与端到端冒烟命令见[Git 改动影响示例](examples/change_impact/README.md)。
+示例命令初始化附带的小型 Git 项目，比较 `main` 到 `feature` 的提交差异。报告应列出变更函数 `shop.pricing.calculate_discount`、直接调用者 `shop.checkout.build_invoice`，以及两个模块摘要。HTML 中点击源码位置会跳到报告内嵌的源码摘录，并显示仓库相对路径和准确行号；新增或修改符号取目标版本源码，删除符号及其调用者取基准版本源码，因此无需先切换到报告涉及的提交。调用者仅列出 Atlas 静态解析到该符号的直接调用点，不追踪多层调用链，也无法完整覆盖反射、动态派发等运行时关系。工作区模式会比较 `HEAD` 与当前工作区，包含已修改、已暂存和未跟踪的源码文件。可重复指定 `--file 相对路径`，只分析列出的差异文件。无差异时会提示“没有发现差异文件。”；若改动没有可识别的函数或模块符号，则会明确提示。完整示例与端到端冒烟命令见[Git 改动影响示例](examples/change_impact/README.md)。
 
 ## 查询变更文件的模块影响
 

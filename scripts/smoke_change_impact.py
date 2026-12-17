@@ -1,4 +1,4 @@
-"""Smoke-check indexed file/symbol change-impact queries and Markdown export."""
+"""在临时 Git 仓库中实跑 Git 改动影响 CLI。"""
 
 from __future__ import annotations
 
@@ -47,54 +47,62 @@ def _assert_contains(output: str, *expected: str) -> None:
 
 
 def _write_fixture(project: Path) -> None:
-    package = project / "sample_store"
-    package.mkdir()
-    (package / "__init__.py").write_text("", encoding="utf-8")
-    (package / "pricing.py").write_text(
+    source = project / "src"
+    source.mkdir()
+    (source / "pricing.py").write_text(
         "def calculate_discount(amount):\n    return amount * 0.1\n",
         encoding="utf-8",
     )
-    (package / "checkout.py").write_text(
-        "from sample_store.pricing import calculate_discount\n"
+    (source / "checkout.py").write_text(
+        "from pricing import calculate_discount\n"
         "\n"
         "def build_invoice(amount):\n"
-        "    return amount - calculate_discount(amount)\n",
+        "    discount = calculate_discount(amount)\n"
+        "    return amount - discount\n",
         encoding="utf-8",
     )
+    (project / "README.md").write_text("# 示例仓库\n", encoding="utf-8")
+
+
+def _run_working_tree(project: Path, report: Path) -> str:
+    result = _run_cli(
+        "change-impact",
+        "--repo",
+        str(project),
+        "--working-tree",
+        "--html",
+        str(report),
+    )
+    if not report.is_file():
+        raise AssertionError(f"change-impact 没有生成 HTML 报告：{report}")
+    return result.stdout
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory(prefix="atlas-change-impact-query-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="atlas-change-impact-") as temporary:
         root = Path(temporary)
-        project = root / "project"
+        project = root / "shop"
         project.mkdir()
         _git(project, "init", "--quiet", "--template=")
         _git(project, "config", "user.name", "Atlas Smoke")
         _git(project, "config", "user.email", "atlas-smoke@example.invalid")
         _write_fixture(project)
         _git(project, "add", "--all")
-        _git(project, "commit", "--quiet", "-m", "建立折扣与结账调用关系")
+        _git(project, "commit", "--quiet", "-m", "建立折扣计算与结账调用关系")
 
         index = root / "atlas-index"
         _run_cli("scan", str(project), "--out", str(index))
-        index_file = index / "index.json"
-        if not index_file.is_file():
-            raise AssertionError(f"scan 没有生成索引：{index_file}")
-
         file_query = _run_cli(
             "change-impact-query",
             "--repo",
             str(project),
             "--file",
-            "sample_store/pricing.py",
+            "src/pricing.py",
             "--atlas",
             str(index),
         )
         _assert_contains(
-            file_query.stdout,
-            "sample_store/pricing.py",
-            "calculate_discount",
-            "build_invoice",
+            file_query.stdout, "src/pricing.py", "calculate_discount", "build_invoice"
         )
 
         markdown_path = root / "reports" / "discount-impact.md"
@@ -103,27 +111,61 @@ def main() -> int:
             "--repo",
             str(project),
             "--symbol",
-            "sample_store.pricing.calculate_discount",
+            "calculate_discount",
             "--atlas",
             str(index),
             "--markdown",
             str(markdown_path),
         )
-        _assert_contains(
-            symbol_query.stdout,
-            "sample_store.pricing.calculate_discount",
-            "build_invoice",
-        )
+        _assert_contains(symbol_query.stdout, "calculate_discount", "build_invoice")
         if not markdown_path.is_file():
             raise AssertionError("change-impact-query 没有写出 Markdown 报告")
         _assert_contains(
             markdown_path.read_text(encoding="utf-8"),
-            "sample_store.pricing.calculate_discount",
+            "calculate_discount",
             "build_invoice",
-            "sample_store/checkout.py",
+            "src/checkout.py",
+            "src/pricing.py",
         )
 
-    print("变更影响查询冒烟通过：已核对文件查询、符号调用者和 Markdown 导出。")
+        pricing = project / "src" / "pricing.py"
+        pricing.write_text(
+            pricing.read_text(encoding="utf-8").replace("0.1", "0.2"),
+            encoding="utf-8",
+        )
+        impact_report = root / "reports" / "working-tree-impact.html"
+        impact = _run_working_tree(project, impact_report)
+        _assert_contains(
+            impact,
+            "M src/pricing.py",
+            "calculate_discount（src/pricing.py:1）",
+            "调用者：checkout.build_invoice（src/checkout.py:4）",
+        )
+        _assert_contains(
+            impact_report.read_text(encoding="utf-8"),
+            "calculate_discount",
+            "src/pricing.py:1",
+            "build_invoice",
+            "src/checkout.py:4",
+        )
+
+        _git(project, "restore", "--worktree", "--staged", "--", "src/pricing.py")
+        clean_report = root / "reports" / "clean-working-tree.html"
+        clean = _run_working_tree(project, clean_report)
+        _assert_contains(clean, "没有发现差异文件。")
+
+        (project / "README.md").write_text(
+            "# 示例仓库\n\n补充纯文档说明。\n", encoding="utf-8"
+        )
+        unindexed_report = root / "reports" / "unindexed-change.html"
+        unindexed = _run_working_tree(project, unindexed_report)
+        _assert_contains(
+            unindexed,
+            "README.md",
+            "未在差异行中发现可定位的函数或模块符号。",
+        )
+
+    print("Git 改动影响冒烟通过：已核对变更符号、定义、调用位置及两类中文提示。")
     return 0
 
 

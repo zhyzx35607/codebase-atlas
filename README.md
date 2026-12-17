@@ -23,6 +23,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `change-review-map` 汇总当前工作区相对于 Git 基准版本的文件差异、变更符号、源码证据和直接调用者，生成 Markdown 或 JSON 报告。
 - 使用 `changed-files-test-map` 根据 Git 工作区或两个提交之间的文件改动查找相关测试，并可按文件筛选或导出 Markdown 报告。
 - 使用 `history file` 按路径查看 Git 提交时间、作者、说明和代码差异；也可生成离线报告，并用 `history view` 浏览文件、Python 类或函数的演进时间线。
+- 使用 `churn` 按提交范围或日期统计变更最频繁的文件，快速定位需要重点审阅的代码区域，并导出 Markdown 报告。
 - 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
 - 使用 `module-reference` 为指定 Python 模块生成中文接口速查页，集中查看公开类、函数、参数和可跳转的源码位置。
 - 使用 `config-usage` 静态查询 Python 环境变量的读取位置与源码默认值，也可列出项目识别到的变量。
@@ -519,6 +520,24 @@ uv run atlas hotspots --repo . --range HEAD~20..HEAD --html .atlas/change-hotspo
 ```
 
 `--repo` 指定本地 Git 仓库，省略时使用当前目录；`--range` 必填，接受 Git 修订范围，例如 `main..feature` 或 `HEAD~20..HEAD`；`--html` 指定报告文件，省略时写入仓库的 `.atlas/change-hotspots.html`。执行完成后，用浏览器打开生成的 HTML，查看文件和模块统计并点击路径定位源码。
+
+## 生成文件变更频率报告
+
+`atlas churn` 按选定的 Git 提交范围统计文件变更频率，并导出 Markdown 报告。每个路径在单次提交中只计一次；同一路径若在多个提交中变更，则每个提交各计一次。报告包含统计范围和按变更提交次数排序的文件清单，便于识别持续改动的文件。`--repo` 默认为当前目录。
+
+按提交范围统计最近 20 个提交，并将报告保存到 `.atlas/file-churn.md`：
+
+```sh
+uv run atlas churn --repo . --range HEAD~20..HEAD --limit 20 --output .atlas/file-churn.md
+```
+
+也可按提交日期筛选：
+
+```sh
+uv run atlas churn --repo . --since 2026-12-01 --until 2026-12-17
+```
+
+`--range` 接受 Git 修订范围；`--since` 和 `--until` 用于指定日期范围。若未指定 `--output`，报告输出到终端。
 
 ## 比较两个版本的公开接口
 

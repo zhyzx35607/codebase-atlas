@@ -45,6 +45,11 @@ from atlas.change_impact import (
 from atlas.change_impact import (
     render_terminal as render_change_impact_terminal,
 )
+from atlas.change_impact_query import analyze as analyze_change_impact_query
+from atlas.change_impact_query import (
+    render_markdown as render_change_impact_query_markdown,
+)
+from atlas.change_impact_query import render_text as render_change_impact_query_text
 from atlas.change_review_map import (
     analyze as analyze_change_review_map,
 )
@@ -993,6 +998,28 @@ def _parser() -> argparse.ArgumentParser:
     )
     module_change_impact_command.add_argument(
         "--out", type=Path, metavar="报告路径", help="将报告写入指定路径"
+    )
+
+    change_impact_query_command = commands.add_parser(
+        "change-impact-query",
+        help="按文件或符号查询直接调用方和受影响模块",
+        description="使用现有 Atlas 索引查询文件或符号的直接调用方和影响模块。",
+    )
+    change_impact_query_command.add_argument(
+        "--repo", type=Path, required=True, metavar="仓库目录", help="本地项目目录"
+    )
+    impact_query = change_impact_query_command.add_mutually_exclusive_group(
+        required=True
+    )
+    impact_query.add_argument("--file", metavar="路径", help="项目内文件路径")
+    impact_query.add_argument("--symbol", metavar="符号", help="符号名称或限定名")
+    change_impact_query_command.add_argument(
+        "--atlas",
+        type=Path,
+        help="已有 Atlas 索引目录或 index.json（默认：仓库/.atlas；不会重新索引）",
+    )
+    change_impact_query_command.add_argument(
+        "--markdown", type=Path, metavar="报告路径", help="同时导出 Markdown 报告"
     )
 
     change_review_map_command = commands.add_parser(
@@ -2553,6 +2580,22 @@ def main(argv: list[str] | None = None) -> int:
                 output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_text(content, encoding="utf-8")
                 print(f"已写入变更模块影响报告：{output}")
+            return 0
+        if args.command == "change-impact-query":
+            report = analyze_change_impact_query(
+                args.repo,
+                file_query=args.file,
+                symbol_query=args.symbol,
+                index_path=args.atlas,
+            )
+            print(render_change_impact_query_text(report), end="")
+            if args.markdown is not None:
+                output = args.markdown.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(
+                    render_change_impact_query_markdown(report), encoding="utf-8"
+                )
+                print(f"已写入 Markdown 报告：{output}")
             return 0
         if args.command == "change-review-map":
             try:

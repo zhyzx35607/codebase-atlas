@@ -4,7 +4,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [查询函数调用者](#查找-python-函数的调用者) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [开发](#开发)
 
 ## 功能亮点
 
@@ -14,6 +14,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `search` 按名称片段或字符顺序模糊查找函数、类、方法和文件；函数、类和方法的终端结果默认附上带真实行号的定义源码片段，浏览器结果可点击跳转到源码。
 - 使用 `symbol-usage` 查询已索引符号的引用位置，并将带有项目相对路径、行号和引用片段的结果输出为 Markdown。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
+- 使用 `module-overview` 按包汇总已有索引中的文件数和语言分布，并可导出 Markdown。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
 - 使用 `module-deps` 查询指定模块的依赖关系，或用 `module-impact` 查找依赖该模块的直接模块；结果可在终端查看或导出。
 - 使用 `change-module-impact` 按指定文件、当前工作区或 Git 基准/目标版本分析变更文件的模块影响，并可导出 Markdown。
@@ -411,6 +412,20 @@ uv run atlas architecture-report examples/architecture_report/project --html /tm
 ```
 
 省略 `--html` 时，报告默认写入目标项目的 `.atlas/architecture-report.html`。生成的页面可直接在浏览器中打开。示例项目位于 `examples/architecture_report/`。
+
+## 生成模块概览
+
+`atlas module-overview [--atlas INDEX] [--output PATH]` 复用已有索引生成模块概览，无需重新扫描项目。默认读取当前目录下的 `.atlas` 索引，在终端显示各模块的文件数和 Python、Rust 语言分布。指定 `--atlas INDEX` 可读取其他索引目录或 `index.json` 文件；指定 `--output PATH` 可将概览导出为 Markdown 文件。
+
+统计范围以已有索引为准，当前扫描器支持 Python、Rust，不代表目录内所有文件。模块按索引中的 `package` 字段聚合，未提供时按模块名称的顶层包聚合；未显式记录 `language` 的 Python 文件仍计入 Python 统计。
+
+如果索引尚不存在，先运行 `atlas scan PROJECT --out INDEX`，再通过 `--atlas INDEX` 读取同一索引。例如，在仓库根目录运行以下命令：
+
+```sh
+uv run atlas scan examples/dependency_map/project --out .atlas
+uv run atlas module-overview
+uv run atlas module-overview --atlas .atlas --output reports/module-overview.md
+```
 
 ## 生成可点击的模块依赖图
 

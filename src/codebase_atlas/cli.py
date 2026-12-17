@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -91,6 +92,9 @@ from atlas.module_change_impact import (
 from atlas.module_change_impact import (
     render_text as render_module_change_impact_text,
 )
+from atlas.module_overview import analyze as analyze_module_overview
+from atlas.module_overview import render_markdown as render_module_overview_markdown
+from atlas.module_overview import render_terminal as render_module_overview_terminal
 from atlas.module_reference import generate_module_reference
 from atlas.reading_tours import (
     add_range_step,
@@ -248,6 +252,19 @@ def _parser() -> argparse.ArgumentParser:
         choices=("table", "json"),
         default="table",
         help="输出格式（默认：table）",
+    )
+
+    module_overview_command = commands.add_parser(
+        "module-overview", help="从已有索引生成模块与语言概览"
+    )
+    module_overview_command.add_argument(
+        "--atlas",
+        type=Path,
+        default=Path(".atlas"),
+        help="已有 Atlas 目录或 index.json 文件（默认：.atlas）",
+    )
+    module_overview_command.add_argument(
+        "--output", type=Path, help="将 Markdown 概览保存到指定路径（默认输出到终端）"
     )
 
     search_command = commands.add_parser(
@@ -1520,6 +1537,39 @@ def main(argv: list[str] | None = None) -> int:
                 print(render_affected_json(report), end="")
             else:
                 print(render_affected_terminal(report), end="")
+            return 0
+        if args.command == "module-overview":
+            atlas_path = args.atlas.expanduser().resolve()
+            index_path = (
+                atlas_path
+                if atlas_path.is_file() or atlas_path.name == "index.json"
+                else atlas_path / "index.json"
+            )
+            if not index_path.is_file():
+                output_path = (
+                    index_path.parent if index_path.name == "index.json" else atlas_path
+                )
+                scan_command = shlex.join(
+                    ["atlas", "scan", "PROJECT", "--out", str(output_path)]
+                )
+                overview_command = shlex.join(
+                    ["atlas", "module-overview", "--atlas", str(atlas_path)]
+                )
+                raise ValueError(
+                    f"索引文件不存在：{index_path}；请先运行 `{scan_command}`，"
+                    f"再运行 `{overview_command}`。"
+                )
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+            report = analyze_module_overview(index)
+            if args.output is not None:
+                output = args.output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(
+                    render_module_overview_markdown(report), encoding="utf-8"
+                )
+                print(f"已导出模块概览：{output}")
+            else:
+                print(render_module_overview_terminal(report), end="")
             return 0
         if args.command == "search":
             atlas_path = args.atlas.expanduser().resolve()

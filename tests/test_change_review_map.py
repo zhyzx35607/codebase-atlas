@@ -139,6 +139,21 @@ def test_change_review_map_reports_unsupported_and_unchanged_comparisons(
     assert "没有发现已跟踪文件的变更。" in markdown.stdout
 
 
+def test_change_review_map_markdown_preserves_backticks_in_changed_source(
+    tmp_path: Path,
+) -> None:
+    repository = _init_repository(tmp_path / "project")
+    source = repository / "module.py"
+    source.write_text('def value():\n    return "old"\n', encoding="utf-8")
+    _commit(repository, "添加模块")
+    source.write_text('def value():\n    return "a`b"\n', encoding="utf-8")
+
+    result = _run_change_review_map("--repo", str(repository))
+
+    assert result.returncode == 0, result.stderr
+    assert '- + `module.py:2` ``    return "a`b"``' in result.stdout
+
+
 def test_change_review_map_rejects_output_to_tracked_source_without_mutation(
     tmp_path: Path,
 ) -> None:

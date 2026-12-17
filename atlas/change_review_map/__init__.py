@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tempfile
 from collections.abc import Iterable
@@ -386,12 +387,15 @@ def analyze(
 
 
 def _code(value: Any) -> str:
-    return chr(96) + str(value).replace(chr(96), "\\`") + chr(96)
+    value = str(value)
+    max_run = max((len(run) for run in re.findall(r"`+", value)), default=0)
+    delimiter = "`" * (max_run + 1)
+    padding = " " if value.startswith(" ") and value.endswith(" ") else ""
+    return f"{delimiter}{padding}{value}{padding}{delimiter}"
 
 
 def render_markdown(report: dict[str, Any]) -> str:
     """Render a concise Chinese review map with source line references."""
-    ticks = chr(96)
     lines = [
         "# 变更审查地图",
         "",
@@ -432,7 +436,7 @@ def render_markdown(report: dict[str, Any]) -> str:
                     marker = "+" if change["change"] == "added" else "−"
                     location = _code(f"{item['path']}:{change['line']}")
                     content = change.get("content", "")
-                    lines.append(f"- {marker} {location} {ticks}{content}{ticks}")
+                    lines.append(f"- {marker} {location} {_code(content)}")
 
     if report.get("impacts"):
         lines.extend(["", "## 直接影响位置"])
@@ -446,14 +450,14 @@ def render_markdown(report: dict[str, Any]) -> str:
                 ]
             )
             if symbol.get("source"):
-                lines.append(f"定义源码：{ticks}{symbol['source'].strip()}{ticks}")
+                lines.append(f"定义源码：{_code(symbol['source'].strip())}")
             callers = impact.get("callers", [])
             if callers:
                 lines.append("直接调用者：")
                 for caller in callers:
                     location = _code(f"{caller['path']}:{caller['line']}")
                     source = caller.get("source", "").strip()
-                    suffix = f"，{ticks}{source}{ticks}" if source else ""
+                    suffix = f"，{_code(source)}" if source else ""
                     lines.append(
                         f"- {_code(caller['qualname'])}，{location}（{caller['snapshot']}）{suffix}"
                     )

@@ -90,6 +90,8 @@ from atlas.impact_report import analyze as analyze_impact_report
 from atlas.impact_report import render_html as render_impact_html
 from atlas.impact_report import render_json as render_impact_json
 from atlas.impact_report import render_terminal as render_impact_terminal
+from atlas.large_file_report import analyze as analyze_large_file_report
+from atlas.large_file_report import render_html as render_large_file_report_html
 from atlas.module_change_impact import analyze as analyze_module_change_impact
 from atlas.module_change_impact import (
     render_markdown as render_module_change_impact_markdown,
@@ -733,6 +735,25 @@ def _parser() -> argparse.ArgumentParser:
         "--html",
         type=Path,
         help="离线 HTML 输出路径（默认：项目目录/.atlas/architecture-report.html）",
+    )
+
+    large_files_command = commands.add_parser(
+        "large-files", help="按文件大小或源码行数生成可筛选报告"
+    )
+    large_files_command.add_argument("project", type=Path, help="要扫描的项目目录")
+    large_files_command.add_argument(
+        "--sort",
+        choices=("size", "lines"),
+        default="size",
+        help="排序指标：size（文件大小）或 lines（源码行数；默认：size）",
+    )
+    large_files_command.add_argument(
+        "--limit", type=int, default=20, help="最多显示的文件数（默认：20）"
+    )
+    large_files_command.add_argument(
+        "--html",
+        type=Path,
+        help="离线 HTML 输出路径（默认：项目目录/.atlas/large-files.html）",
     )
 
     hotspots_command = commands.add_parser(
@@ -2230,6 +2251,28 @@ def main(argv: list[str] | None = None) -> int:
                 f"{len(report['frameworks'])} 个框架，"
                 f"{len(report['dependencies'])} 项依赖，"
                 f"{len(report['key_files'])} 个关键文件"
+            )
+            print(f"离线 HTML：{html_output}")
+            return 0
+        if args.command == "large-files":
+            root = args.project.expanduser().resolve()
+            report = analyze_large_file_report(
+                root, sort_by=args.sort, limit=args.limit
+            )
+            html_output = (
+                args.html.expanduser().resolve()
+                if args.html is not None
+                else root / ".atlas" / "large-files.html"
+            )
+            source_root = Path(os.path.relpath(root, html_output.parent)).as_posix()
+            html_output.parent.mkdir(parents=True, exist_ok=True)
+            html_output.write_text(
+                render_large_file_report_html(report, source_root=source_root),
+                encoding="utf-8",
+            )
+            print(
+                f"已生成大文件与代码行数报告：按{report['sort_label']}降序，"
+                f"显示 {len(report['files'])} / {report['total_files']} 个文件"
             )
             print(f"离线 HTML：{html_output}")
             return 0

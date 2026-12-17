@@ -19,6 +19,7 @@ jobs:
       - run: uv run pytest
       - run: uv run python scripts/smoke_module_overview.py
       - run: uv run python scripts/smoke_file_churn_report.py
+      - run: uv run python scripts/smoke_large_file_report.py
       - run: uv run python scripts/smoke_module_risk_heatmap.py
       - run: uv run python scripts/smoke_dependency_graph.py
       - run: uv run python scripts/smoke_api_change_report.py

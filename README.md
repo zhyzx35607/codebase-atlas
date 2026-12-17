@@ -4,7 +4,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [文件或符号影响查询](#查询文件或符号的影响范围) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询文件或符号的影响范围) · [开发](#开发)
 
 ## 功能亮点
 
@@ -13,6 +13,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `api-route-map` 生成可离线搜索的 FastAPI 和 Flask 路由地图，查看 HTTP 方法、处理函数及可点击的源码行号。
 - 使用 `search` 模糊查找 Python、Rust 符号定义，或以 `--mode text` 搜索源码内容；支持路径、语言、类型筛选及上下文片段，可导出 JSON 和带行号跳转的离线 HTML 报告。
 - 使用 `symbol-usage` 查询已索引符号的引用位置，并将带有项目相对路径、行号和引用片段的结果输出为 Markdown。
+- 使用 `symbol-context` 将函数或类型的定义、直接引用位置和代码片段整理为可直接用于评审或讨论的 Markdown 上下文包。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `repository-tour` 扫描项目并生成模块清单、静态模块依赖和常见入口点的 Markdown 或 JSON 导览。
 - 使用 `module-overview` 按包汇总已有索引中的文件数和语言分布，并可导出 Markdown。
@@ -371,6 +372,33 @@ uv run atlas symbol-usage load_library --atlas .atlas --output .atlas/load-libra
 ```
 
 第二条命令确认索引中的符号名称和定义位置，第三条命令在终端查看引用报告，第四条命令将同一报告保存为 Markdown。修改源码后应重新扫描或运行 `incremental-index`，再查询最新的引用位置。
+
+## 生成符号上下文包
+
+`atlas symbol-context SYMBOL --atlas INDEX [--output PATH]` 以指定索引为准，将函数或类型的定义、项目相对路径、行号、直接引用位置及代码片段汇总为 Markdown。定义和普通调用片段取自索引快照；对于导入引用，命令只读访问索引收录的项目内源码文件，并仅在文件 SHA-256 与索引记录一致时提取原始导入语句，否则明确标注片段不可用。命令不会重新扫描项目或上传代码；写入报告时也不会覆盖已索引源码或索引文件。报告会单独标注索引中可识别但无法解析到确定目标的引用，并说明静态索引覆盖范围有限；未列出的代码位置不代表仓库中不存在引用。
+
+在本仓库根目录运行以下两条命令，即可为内置示例建立索引，再将符号上下文包写入指定文件：
+
+```sh
+uv run atlas scan examples/reading_tours/project --out .atlas
+uv run atlas symbol-context load_library --atlas .atlas --output .atlas/load-library-context.md
+```
+
+修改源码后，应先重新运行 `scan` 或 `incremental-index` 更新索引，再生成上下文包。
+
+若符号名称对应多个定义，命令会列出候选及其相对路径、定义行号，不会任意选择。使用 `--path` 选择文件；同一文件中仍有多个定义时，再用 `--line` 指定定义行号。以下示例使用含两个同名函数的内置项目：
+
+```sh
+uv run atlas scan examples/callers/project --out .atlas
+uv run atlas symbol-context calculate_discount --atlas .atlas
+uv run atlas symbol-context calculate_discount --atlas .atlas --path sample_store/pricing.py --line 4 --output .atlas/pricing-context.md
+```
+
+可运行真实 CLI 端到端冒烟脚本，验证索引建立、Markdown 内容、同名消歧、未找到提示、排除目录和源码只读：
+
+```sh
+uv run python scripts/smoke_symbol_context_pack.py
+```
 
 ## 编排源码阅读路线
 

@@ -134,6 +134,10 @@ from atlas.symbol_calls import render_path_text as render_symbol_call_path_text
 from atlas.symbol_calls import (
     render_text as render_symbol_calls_text,
 )
+from atlas.symbol_context_pack import analyze as analyze_symbol_context_pack
+from atlas.symbol_context_pack import (
+    render_markdown as render_symbol_context_pack_markdown,
+)
 from atlas.symbol_impact_report import analyze as analyze_symbol_impact_report
 from atlas.symbol_impact_report import render_markdown as render_symbol_impact_markdown
 from atlas.symbol_impact_report import render_text as render_symbol_impact_text
@@ -166,7 +170,7 @@ from .api_catalog import (
 from .database_map_render import render_html as render_database_map_html
 from .database_map_render import render_mermaid as render_database_map_mermaid
 from .history import GitHistory
-from .indexer import incremental_index, index_project, scan
+from .indexer import _read_atlas_index, incremental_index, index_project, scan
 from .review_risk import analyze
 from .review_risk.render import (
     render_checklist,
@@ -205,6 +209,16 @@ def _nonnegative_int(value: str) -> int:
         raise argparse.ArgumentTypeError("必须为非负整数") from error
     if number < 0:
         raise argparse.ArgumentTypeError("必须为非负整数")
+    return number
+
+
+def _positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("必须为正整数") from error
+    if number <= 0:
+        raise argparse.ArgumentTypeError("必须为正整数")
     return number
 
 
@@ -413,6 +427,27 @@ def _parser() -> argparse.ArgumentParser:
     )
     symbol_usage_command.add_argument(
         "--output", type=Path, help="将 Markdown 报告写入文件（默认输出到终端）"
+    )
+
+    symbol_context_command = commands.add_parser(
+        "symbol-context",
+        help="为函数或类型生成定义与直接引用的 Markdown 上下文包",
+    )
+    symbol_context_command.add_argument("symbol", help="符号名称、限定名或符号 ID")
+    symbol_context_command.add_argument(
+        "--atlas",
+        type=Path,
+        required=True,
+        help="已有 Atlas 索引目录或 index.json 文件",
+    )
+    symbol_context_command.add_argument(
+        "--path", help="按项目相对路径筛选并选择同名定义"
+    )
+    symbol_context_command.add_argument(
+        "--line", type=_positive_int, help="按定义行号进一步选择（需同时指定 --path）"
+    )
+    symbol_context_command.add_argument(
+        "--output", type=Path, help="将 Markdown 上下文包写入文件（默认输出到终端）"
     )
 
     tour_command = commands.add_parser("tour", help="编排并导出源码阅读路线")
@@ -1618,6 +1653,49 @@ def _write_change_review_map(repo: Path, output: Path, content: str) -> Path:
         raise ValueError("报告路径必须位于被分析仓库和 Git 元数据目录之外。")
     if target.exists() and not target.is_file():
         raise ValueError(f"报告路径必须指向普通文件：{target}")
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=target.parent, delete=False
+        ) as handle:
+            temporary = Path(handle.name)
+            handle.write(content)
+        temporary.replace(target)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return target
+
+
+def _write_symbol_context_pack(index_path: Path, output: Path, content: str) -> Path:
+    atlas_index, atlas_directory, index = _read_atlas_index(index_path)
+    source_root = index.get("source_root")
+    root_file = atlas_directory / "source_root.txt"
+    if not source_root and root_file.is_file():
+        source_root = root_file.read_text(encoding="utf-8").strip()
+    if not isinstance(source_root, str) or not source_root:
+        raise ValueError("索引缺少源码根目录，无法安全写入上下文包。")
+
+    try:
+        root = (atlas_directory / source_root).resolve()
+        target = output.expanduser().resolve()
+        protected = [atlas_index.resolve(), root_file.resolve()]
+        protected.extend(
+            (root / module["path"]).resolve()
+            for module in index["modules"]
+            if isinstance(module, dict) and isinstance(module.get("path"), str)
+        )
+    except RuntimeError as error:
+        raise ValueError(f"无法解析上下文包输出或源码路径：{output}") from error
+    for source in protected:
+        if target == source or (
+            target.exists() and source.exists() and target.samefile(source)
+        ):
+            raise ValueError(f"上下文包输出不能覆盖已索引源码或索引文件：{output}")
+    if target.exists() and not target.is_file():
+        raise ValueError(f"上下文包输出必须指向普通文件：{output}")
 
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
@@ -3034,6 +3112,22 @@ def main(argv: list[str] | None = None) -> int:
                 output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_text(rendered, encoding="utf-8")
                 print(f"已保存符号引用报告：{output}")
+            else:
+                print(rendered, end="")
+            return 0
+        if args.command == "symbol-context":
+            if args.line is not None and args.path is None:
+                parser.error("使用 --line 时必须同时指定 --path")
+            report = analyze_symbol_context_pack(
+                args.symbol,
+                index_path=args.atlas,
+                path=args.path,
+                line=args.line,
+            )
+            rendered = render_symbol_context_pack_markdown(report)
+            if args.output is not None:
+                output = _write_symbol_context_pack(args.atlas, args.output, rendered)
+                print(f"已保存符号上下文包：{output}")
             else:
                 print(rendered, end="")
             return 0

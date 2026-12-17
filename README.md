@@ -4,7 +4,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [文件或符号影响查询](#查询文件或符号的影响范围) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [仓库导览](#生成仓库导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [文件或符号影响查询](#查询文件或符号的影响范围) · [开发](#开发)
 
 ## 功能亮点
 
@@ -14,6 +14,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `search` 模糊查找 Python、Rust 符号定义，或以 `--mode text` 搜索源码内容；支持路径、语言、类型筛选及上下文片段，可导出 JSON 和带行号跳转的离线 HTML 报告。
 - 使用 `symbol-usage` 查询已索引符号的引用位置，并将带有项目相对路径、行号和引用片段的结果输出为 Markdown。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
+- 使用 `repository-tour` 扫描项目并生成模块清单、静态模块依赖和常见入口点的 Markdown 或 JSON 导览。
 - 使用 `module-overview` 按包汇总已有索引中的文件数和语言分布，并可导出 Markdown。
 - 使用 `large-files` 按文件大小或源码行数排序，生成可筛选、可离线浏览并链接回源码的大文件审查清单。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
@@ -455,6 +456,19 @@ uv run atlas dead-code-candidates examples/dead_code_candidates/project --html /
 ```sh
 UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run python examples/dead_code_candidates/smoke.py
 ```
+
+## 生成仓库导览
+
+`atlas repository-tour PROJECT` 扫描项目目录，汇总可索引模块、静态解析的模块间依赖，以及识别到的常见项目入口点。默认将 Markdown 报告输出到终端；通过 `--format json` 可输出 JSON，通过 `--output PATH` 可将所选格式保存到文件。
+
+使用仓库内的依赖图示例生成导览：
+
+```sh
+uv run atlas repository-tour examples/dependency_map/project
+uv run atlas repository-tour examples/dependency_map/project --format json --output /tmp/repository-tour.json
+```
+
+Markdown 和 JSON 报告都包含模块路径、依赖关系和入口点信息；没有发现模块或常见入口时，Markdown 会注明相应情况。
 
 ## 浏览架构图
 

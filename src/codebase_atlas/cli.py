@@ -116,6 +116,9 @@ from atlas.reading_tours import (
 from atlas.reading_tours import (
     export_html as export_tour_html,
 )
+from atlas.repository_tour import analyze as analyze_repository_tour
+from atlas.repository_tour import render_json as render_repository_tour_json
+from atlas.repository_tour import render_markdown as render_repository_tour_markdown
 from atlas.symbol_calls import (
     analyze as analyze_symbol_calls,
 )
@@ -769,6 +772,20 @@ def _parser() -> argparse.ArgumentParser:
         "--html",
         type=Path,
         help="离线 HTML 输出路径（默认：项目目录/.atlas/architecture-report.html）",
+    )
+
+    repository_tour_command = commands.add_parser(
+        "repository-tour", help="扫描项目并生成 Markdown 或 JSON 仓库导览"
+    )
+    repository_tour_command.add_argument("project", type=Path, help="要分析的项目目录")
+    repository_tour_command.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="报告格式（默认：markdown）",
+    )
+    repository_tour_command.add_argument(
+        "--output", type=Path, metavar="报告路径", help="将报告保存到指定路径"
     )
 
     large_files_command = commands.add_parser(
@@ -2361,6 +2378,21 @@ def main(argv: list[str] | None = None) -> int:
                 f"{len(report['key_files'])} 个关键文件"
             )
             print(f"离线 HTML：{html_output}")
+            return 0
+        if args.command == "repository-tour":
+            report = analyze_repository_tour(args.project)
+            content = (
+                render_repository_tour_markdown(report)
+                if args.format == "markdown"
+                else render_repository_tour_json(report)
+            )
+            if args.output is None:
+                print(content, end="" if content.endswith("\n") else "\n")
+            else:
+                output = args.output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(content, encoding="utf-8")
+                print(f"已生成仓库导览：{output}")
             return 0
         if args.command == "large-files":
             root = args.project.expanduser().resolve()

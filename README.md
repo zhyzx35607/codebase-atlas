@@ -4,7 +4,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [文件或符号影响查询](#查询文件或符号的影响范围) · [开发](#开发)
 
 ## 功能亮点
 
@@ -18,6 +18,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可离线浏览的模块依赖图；使用 `graph` 还可同时导出 JSON 数据。
 - 使用 `module-deps` 查询指定模块的依赖关系，或用 `module-impact` 查找依赖该模块的直接模块；结果可在终端查看或导出。
 - 使用 `change-module-impact` 按指定文件、当前工作区或 Git 基准/目标版本分析变更文件的模块影响，并可导出 Markdown。
+- 使用 `change-impact-query` 根据已索引文件或符号查询直接调用者和受影响模块，并可将 Markdown 报告导出到文件。
 - 使用 `module-risk-heatmap` 综合模块依赖复杂度与近期提交频率，排序查看值得优先关注的变更风险模块，并可导出 Markdown。
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
@@ -907,6 +908,23 @@ atlas change-module-impact --repo /path/to/repo --base main --head feature --for
 ```
 
 若提示索引不存在，先运行 `atlas scan` 为该仓库生成索引，或用 `--atlas` 指向现有索引；本命令不会自动扫描。命令成功但没有匹配结果时，表示当前输入未从索引中解析出可报告的模块影响，并不等同于索引缺失；请确认文件路径属于该仓库，并在源码更新后刷新索引。
+
+## 查询文件或符号的影响范围
+
+`atlas change-impact-query --repo PROJECT (--file PATH | --symbol NAME) [--atlas INDEX] [--markdown REPORT.md]` 根据已生成的静态索引查询影响范围。`--file` 使用项目相对路径，报告该文件的直接调用方和受影响模块；`--symbol` 使用符号名称或限定名，报告该符号的直接调用者和相关模块。报告会显示在终端；指定 `--markdown REPORT.md` 时，还会将同一报告导出为 Markdown 文件。
+
+本命令依赖 `scan` 建立的静态索引，不会自动扫描项目。源码变化后先重新运行 `scan`（或更新索引），再查询。下面使用仓库自带的调用者示例，先索引项目，再分别查询文件和符号影响：
+
+```sh
+uv run atlas scan examples/callers/project --out .atlas/change-impact-query
+uv run atlas change-impact-query --repo examples/callers/project \
+  --file sample_store/pricing.py --atlas .atlas/change-impact-query
+uv run atlas change-impact-query --repo examples/callers/project \
+  --symbol sample_store.pricing.calculate_discount \
+  --atlas .atlas/change-impact-query --markdown .atlas/change-impact-query/discount-impact.md
+```
+
+符号查询可定位到 `sample_store.checkout.build_invoice` 对 `calculate_discount` 的直接调用；报告中的模块范围来自索引可解析的静态关系，不代表完整的运行时调用链。反射、动态派发等关系可能无法识别。
 
 ## 开发
 

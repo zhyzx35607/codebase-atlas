@@ -4,14 +4,14 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [文件或符号影响查询](#查询文件或符号的影响范围) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [文件或符号影响查询](#查询文件或符号的影响范围) · [开发](#开发)
 
 ## 功能亮点
 
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
 - 使用 `incremental-index` 在首次扫描后只更新新增或修改的文件，处理删除文件，并在解析失败后保留可用的旧索引以便重试。
 - 使用 `api-route-map` 生成可离线搜索的 FastAPI 和 Flask 路由地图，查看 HTTP 方法、处理函数及可点击的源码行号。
-- 使用 `search` 按名称片段或字符顺序模糊查找函数、类、方法和文件；函数、类和方法的终端结果默认附上带真实行号的定义源码片段，浏览器结果可点击跳转到源码。
+- 使用 `search` 模糊查找 Python、Rust 符号定义，或以 `--mode text` 搜索源码内容；支持路径、语言、类型筛选及上下文片段，可导出 JSON 和带行号跳转的离线 HTML 报告。
 - 使用 `symbol-usage` 查询已索引符号的引用位置，并将带有项目相对路径、行号和引用片段的结果输出为 Markdown。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `module-overview` 按包汇总已有索引中的文件数和语言分布，并可导出 Markdown。
@@ -68,18 +68,35 @@ uv sync --frozen --dev --python 3.12
 atlas --version
 ```
 
-### 一键运行内置示例
+### 已有 Python 时使用 pip 安装
 
-安装后在同一终端、仓库根目录运行以下命令，为自带的图书馆项目建立索引，查询 `Library` 并启动本地阅读页。
+如果本机已有 Python 3.10 或更新版本，也可以在克隆后的仓库根目录使用标准虚拟环境安装，无需另装 uv。下面的安装方式与上面的 uv 方式任选其一；`atlas` 和 `codebase-atlas` 是等价的命令入口。
 
 ```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+atlas --version
+```
+
+后续以 `uv run atlas` 开头的示例，在已激活上述虚拟环境时可直接写成 `atlas`。更换终端后，需要重新激活虚拟环境；如果提示找不到 `atlas`，先检查当前环境，而不是重新扫描项目。
+
+### 一键运行内置示例
+
+安装后在同一终端、仓库根目录运行以下命令，为自带的图书馆项目建立索引，查询定义和源码内容、导出 JSON 与 HTML，再启动本地阅读页。示例输出放在临时目录中，不会改动示例源码。
+
+```sh
+ATLAS_DEMO_DIR=${ATLAS_DEMO_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/atlas-demo.XXXXXX")}
 atlas scan examples/reading_tours/project --out "$ATLAS_DEMO_DIR/index"
 atlas search Library --atlas "$ATLAS_DEMO_DIR/index" --kind class
+atlas search 'keyword.lower()' --atlas "$ATLAS_DEMO_DIR/index" --mode text --path reading_app.py --language python --context 2
+atlas search load_library --atlas "$ATLAS_DEMO_DIR/index" --kind function --format json --output "$ATLAS_DEMO_DIR/search.json"
+atlas search load_library --atlas "$ATLAS_DEMO_DIR/index" --kind function --format html --output "$ATLAS_DEMO_DIR/search.html"
 atlas symbol-usage load_library --atlas "$ATLAS_DEMO_DIR/index" --output "$ATLAS_DEMO_DIR/load-library-usage.md"
 atlas serve "$ATLAS_DEMO_DIR/index"
 ```
 
-打开终端显示的地址，默认是 `http://127.0.0.1:8000`。搜索 `Library` 或 `load_library`，点击结果查看定义和源码。符号引用清单会保存为 `$ATLAS_DEMO_DIR/load-library-usage.md`。按 `Ctrl+C` 停止服务。端口已被占用时，可给 `serve` 加上 `--port 8001`。CLI 也提供等价入口 `codebase-atlas`。[源码阅读路线示例](examples/reading_tours/README.md)
+搜索 JSON 保存为 `$ATLAS_DEMO_DIR/search.json`；`$ATLAS_DEMO_DIR/search.html` 是可直接用浏览器打开的独立报告，无需启动服务。符号引用清单保存为 `$ATLAS_DEMO_DIR/load-library-usage.md`。最后一条命令启动完整阅读页，打开终端显示的地址，默认是 `http://127.0.0.1:8000`；搜索 `Library` 或 `load_library`，点击结果查看定义和源码。按 `Ctrl+C` 停止服务。端口已被占用时，可给 `serve` 加上 `--port 8001`。[源码阅读路线示例](examples/reading_tours/README.md)
 
 ### 分析自己的项目
 
@@ -179,7 +196,16 @@ uv run python scripts/smoke_incremental_index_refresh.py
 
 ## 模糊搜索函数、类、方法和文件
 
-`atlas search QUERY --atlas INDEX [--kind TYPE] [--limit N] [--format text|json] [--output PATH]` 从已有索引中查找符号和文件，不会自动扫描项目。输入名称片段或按顺序出现的几个字符即可查询；搜索不区分大小写，并优先显示完整匹配和连续片段匹配。查询会匹配名称、限定名和项目相对路径，不是全文内容搜索。默认使用适合终端阅读的文本格式；指定 `--format json` 可导出供脚本处理的 JSON，`--output PATH` 将结果写入文件，省略时输出到终端。
+`atlas search` 从已有索引中查找定义或源码内容，不会自动扫描项目。默认 `--mode symbol` 按名称片段或按顺序出现的几个字符模糊匹配符号、文件；搜索不区分大小写，并优先显示完整匹配和连续片段匹配。符号模式查询名称、限定名和项目相对路径；需要搜索函数体、注释或字符串时，使用 `--mode text`。
+
+```sh
+atlas search QUERY --atlas INDEX --mode symbol --format text
+atlas search QUERY --atlas INDEX --mode text --path '*.py' --language python --context 2
+```
+
+默认使用适合终端阅读的文本格式。指定 `--format json` 可导出供脚本处理的数据，指定 `--format html` 可生成独立离线报告；`--output PATH` 将所选格式写入文件，省略时输出到终端。
+
+### 终端搜索与类型筛选
 
 先运行 `atlas scan PROJECT --out INDEX` 建立索引，再将同一个 `INDEX` 传给 `search --atlas`。以下命令可直接在本仓库根目录运行，分别查询示例中的函数和类：
 
@@ -204,11 +230,15 @@ uv run atlas search Library --atlas .atlas --kind class
 
 | 参数 | 用法与默认值 |
 | --- | --- |
-| `QUERY` | 必填且不能为空；可使用名称片段、限定名、路径或字符序列。 |
+| `QUERY` | 必填且不能为空；符号模式接受名称片段、限定名、路径或字符序列；文本模式查询源码内容。 |
 | `--atlas INDEX` | 索引目录或 `index.json` 文件；默认读取当前目录下的 `.atlas`。 |
+| `--mode symbol\|text` | `symbol` 模糊查找定义与文件；`text` 搜索源码内容，默认 `symbol`。 |
 | `--kind TYPE` | 限制结果类型：`class`（类）、`function`（函数）、`method`（方法）、`file`（文件）；也接受对应中文名称，省略则搜索全部类型。 |
+| `--path PATH` | 按项目相对路径的子串或 glob 模式筛选，例如 `src/`、`'*.py'`、`'rust/src/*.rs'`。通配模式应加引号，避免被 shell 提前展开。 |
+| `--language python\|rust` | 按语言筛选；也接受 `py`、`rs` 别名，省略则搜索全部已索引语言。 |
+| `--context N` | 显示命中行前后各 `N` 行上下文，必须是非负整数；`0` 仅保留命中行。 |
 | `--limit N` | 最多显示的结果数，默认 `20`，必须是正整数。 |
-| `--format text|json` | 选择终端文本或 JSON 格式，默认 `text`。 |
+| `--format text\|json\|html` | 选择终端文本、JSON 或独立 HTML 报告，默认 `text`。 |
 | `--output PATH` | 将所选格式的结果写入文件；省略时输出到终端。 |
 
 同一索引还可以用于模糊匹配、方法筛选和文件查询：
@@ -219,7 +249,34 @@ uv run atlas search find --atlas .atlas --kind 方法
 uv run atlas search reading_app.py --atlas .atlas/index.json --kind file
 ```
 
-JSON 报告采用带版本标识的固定外层结构：`schema` 固定为 `codebase-atlas.symbol-search.v1`，`data` 保存查询数据。`data` 包含原始查询词 `query`、类型筛选 `kind`（未筛选时为 `null`）和按相关度排列的 `results`。每个结果包含 `id`（索引标识）、`name`（符号或文件名）、`qualname`（限定名或模块名）、`kind`（机器可读类型）、`type`（中文显示名称）、`path`（相对于项目根目录）、`line`（从 1 开始）、`source`（索引中的源码片段，不可用时为空字符串）和 `score`（匹配分数，越小越靠前）。没有匹配项时，JSON 仍保留相同结构，`results` 为空数组。
+默认终端结果最多显示 12 行源码，较长定义会提示片段已截断；未请求上下文扩展时，JSON 保留索引记录中的完整 `source` 字段。搜索不会导入或执行被扫描的 Python 文件，也不需要编译 Rust 项目。
+
+### 全文搜索与路径、语言筛选
+
+符号搜索适合“定义在哪里”；文本搜索适合“这段代码在哪里”。以下命令仍使用前面建立的图书馆索引，在函数体中查找 `keyword.lower()`，限制为 Python 文件，并显示命中行附近的上下文：
+
+```sh
+uv run atlas search 'keyword.lower()' --atlas .atlas --mode text --path '*.py' --language python --context 2
+uv run atlas search 'keyword.lower()' --atlas .atlas --mode text --path reading_app.py --language py --context 0
+```
+
+结果保留项目相对路径与实际命中行号，便于定位源码；能够定位所属定义时，还会给出相关符号。`--path`、`--language` 可组合使用，也可用于默认的符号模式。筛选后没有命中会正常返回空结果，不会自动改成全项目搜索。
+
+仓库另有同时包含 Python 和 Rust 的示例，可从仓库根目录运行：
+
+```sh
+uv run atlas scan examples/impact_report/sample_app --out .atlas-polyglot
+uv run atlas search apply_discount --atlas .atlas-polyglot --language rust --path 'rust/src/*.rs'
+uv run atlas search 'total / 10' --atlas .atlas-polyglot --mode text --language rs --path 'rust/src/*.rs' --context 1
+```
+
+搜索基于扫描时保存的源码快照。修改文件后，应重新运行 `scan` 或 `incremental-index`，而不是把旧索引的行号当作当前磁盘文件的位置。
+
+### 导出 JSON 供脚本使用
+
+JSON 报告采用带版本标识的固定外层结构：`schema` 固定为 `codebase-atlas.symbol-search.v1`，`data` 保存查询数据。不显式启用新搜索选项时，保持既有符号查询格式：`data` 包含原始查询词 `query`、类型筛选 `kind`（未筛选时为 `null`）和按相关度排列的 `results`。每个结果包含 `id`（索引标识）、`name`（符号或文件名）、`qualname`（限定名或模块名）、`kind`（机器可读类型）、`type`（中文显示名称）、`path`（相对于项目根目录）、`line`（从 1 开始）、`source`（索引中的源码片段，不可用时为空字符串）和 `score`（匹配分数，越小越靠前）。没有匹配项时，JSON 仍保留相同结构，`results` 为空数组。
+
+显式使用文本模式、路径或语言筛选、上下文选项时，报告还会携带相应的查询条件、语言、上下文与相关符号等扩展信息；原有路径与命中行号仍可用于跳转。已有脚本若只需要旧版符号结果，可继续省略这些新选项。
 
 以下本地示例先为仓库自带的图书馆项目建立索引，再将函数查询结果保存为 JSON 文件，并用 Python 格式化查看。命令均从仓库根目录运行：
 
@@ -227,11 +284,45 @@ JSON 报告采用带版本标识的固定外层结构：`schema` 固定为 `code
 uv run atlas scan examples/reading_tours/project --out .atlas
 uv run atlas search load_library --atlas .atlas --kind function --format json --output .atlas/search.json
 uv run python -m json.tool .atlas/search.json
+uv run atlas search 'keyword.lower()' --atlas .atlas --mode text --language python --context 2 --format json --output .atlas/text-search.json
+```
+
+也可以省略 `--output`，将标准输出直接交给下游程序。下面的命令只打印匹配定义的项目相对路径与行号：
+
+```sh
+uv run atlas search load_library --atlas .atlas --kind function --format json |
+  uv run python -c 'import json, sys; report = json.load(sys.stdin); print("\n".join("{}:{}".format(item["path"], item["line"]) for item in report["data"]["results"]))'
 ```
 
 未命中时，文本格式会明确提示没有找到匹配的符号或文件；JSON 格式则在 `data.results` 中返回空数组。若提示索引不存在，请先检查 `scan --out` 与 `search --atlas` 是否指向同一位置；源码修改后，应重新扫描或运行 `incremental-index` 更新索引，再查询最新定义。
 
-运行 `uv run atlas serve .atlas` 后，也可以在浏览器阅读页左侧的搜索框中模糊查找代码，并用“符号类型”筛选。结果显示类型、路径和行号；点击函数、类或方法可查看符号详情及定义源码，点击文件结果可打开该文件对应的源码位置。
+### 导出 HTML 离线报告
+
+为单次查询生成可独立打开的 HTML 文件，不必运行 `serve`，也不需要复制完整的索引目录：
+
+```sh
+uv run atlas search load_library --atlas .atlas --kind function --format html --output .atlas/search.html
+uv run atlas search 'keyword.lower()' --atlas .atlas --mode text --language python --context 2 --format html --output .atlas/text-search.html
+```
+
+直接用浏览器打开生成的 `.html` 文件。报告内嵌样式和源码片段，无需联网；点击结果的路径与行号可跳到报告中的对应源码行，行号自身也是可定位的锚点。同名符号会保留各自的路径和行号，不会合并。若报告提供“打开本机源码”链接，其目标依赖扫描项目仍位于原路径；浏览器可能限制本地文件跳转，不影响报告内的片段阅读。
+
+独立报告是本次查询的结果快照，不会重新扫描或自动更新。报告含有源码片段，请按项目源码的保密级别保存和分享。若需要交互式浏览完整索引和更多符号，使用下面的 HTML 阅读页。
+
+### 在 HTML 阅读页中搜索并跳转源码
+
+`scan` 除了生成 `index.json`，还会把 HTML 阅读页和所需的 JavaScript、样式文件写入同一个索引目录。保留整个目录，通过 `serve` 打开，不要只复制或直接双击其中的 `index.html`：阅读页需要通过本地 HTTP 读取索引。
+
+```sh
+uv run atlas scan examples/reading_tours/project --out .atlas
+uv run atlas serve .atlas --host 127.0.0.1 --port 8000
+```
+
+打开 `http://127.0.0.1:8000`，在左侧搜索框中输入 `load_library`、`Library` 或 `ldlbry`，再用“符号类型”选择函数、类、方法或文件。每条结果显示类型、项目相对路径和行号；点击函数、类或方法会打开符号详情及带行号的定义源码，点击文件结果可打开对应文件的源码位置。同名定义分别列出，可以根据路径辨认目标。
+
+HTML 阅读页与命令行使用同一个本地索引，无需将源码发送到在线服务。`serve` 默认只监听本机地址；索引包含源码片段，不要将索引目录发布到公开站点。服务在前台运行，按 `Ctrl+C` 停止；端口冲突时改用 `--port 8001`。这里的完整阅读页需要 `scan` 与 `serve`；前面由 `search --format html` 导出的独立报告则可以直接打开。
+
+### 验证搜索流程
 
 只验证符号搜索流程时，可从源码仓库直接运行以下冒烟脚本。脚本在临时目录创建真实 Python 示例，通过正式 CLI 建立索引，检查函数、类查询以及无匹配提示：
 

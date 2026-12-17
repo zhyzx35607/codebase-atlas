@@ -175,14 +175,17 @@ def search(
     path: str | Path | None = None,
     language: str | None = None,
     context: int | None = None,
+    exact: bool = False,
 ) -> list[dict[str, Any]]:
     """Search names or literal source text without opening source files.
 
     The default ``symbol`` mode accepts case-insensitive name/path substrings
-    and character subsequences. ``text`` mode finds literal case-insensitive
-    substrings in indexed source, returning one result per matching line with
-    its innermost symbol, or the file when outside a definition. Legacy indexes
-    without module source fall back to their existing symbol source snippets.
+    and character subsequences. With ``exact=True``, it instead matches symbol
+    IDs, names, qualified names, or module-qualified names exactly. ``text``
+    mode finds literal case-insensitive substrings in indexed source, returning
+    one result per matching line with its innermost symbol, or the file when
+    outside a definition. Legacy indexes without module source fall back to
+    their existing symbol source snippets.
 
     ``path`` accepts a project-relative path fragment or glob. Path, language,
     and kind filters apply before ``limit``. ``context`` is the number of source
@@ -192,7 +195,8 @@ def search(
     file), ``snippet``, and ``source_line`` (the excerpt's first real line).
     Calling with only the original options preserves the original result keys.
     """
-    normalized_query = query.strip().casefold()
+    raw_query = query.strip()
+    normalized_query = raw_query.casefold()
     if not normalized_query:
         raise ValueError("搜索词不能为空")
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
@@ -258,7 +262,14 @@ def search(
             and _entry_language(symbol, modules_by_path) != normalized_language
         ):
             continue
-        score = _match_score(normalized_query, [name, qualname, entry_path])
+        if exact:
+            module = str(symbol.get("module") or "")
+            identities = [str(symbol.get("id") or ""), name, qualname]
+            if module:
+                identities.append(f"{module}.{qualname}")
+            score = 0 if raw_query in identities else None
+        else:
+            score = _match_score(normalized_query, [name, qualname, entry_path])
         if score is None:
             continue
         matches.append(
@@ -287,7 +298,11 @@ def search(
                 continue
             name = Path(entry_path).name
             module_name = str(module.get("name", name))
-            score = _match_score(normalized_query, [name, module_name, entry_path])
+            if exact:
+                identities = [f"file:{entry_path}", name, module_name, entry_path]
+                score = 0 if raw_query in identities else None
+            else:
+                score = _match_score(normalized_query, [name, module_name, entry_path])
             if score is None:
                 continue
             matches.append(

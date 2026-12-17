@@ -346,10 +346,15 @@ def _parser() -> argparse.ArgumentParser:
     symbol_query_command = commands.add_parser(
         "symbol-query",
         help="搜索符号定义并可选显示调用位置",
-        description="在已有 Atlas 索引中模糊搜索符号定义，并可选显示调用位置。",
+        description="在已有 Atlas 索引中搜索符号定义，可精确匹配、按路径筛选并显示调用位置。",
     )
     symbol_query_command.add_argument(
-        "query", metavar="搜索词", help="符号名称片段或字符序列"
+        "query",
+        metavar="搜索词",
+        help=(
+            "默认按名称片段或字符序列搜索（不区分大小写）；"
+            "--exact 时使用完整名称、限定名、module.qualname 或符号 ID"
+        ),
     )
     symbol_query_command.add_argument(
         "--atlas",
@@ -373,6 +378,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     symbol_query_command.add_argument(
         "--limit", type=int, default=20, help="最多显示的结果数（默认：20）"
+    )
+    symbol_query_command.add_argument(
+        "--exact",
+        action="store_true",
+        help="精确匹配完整名称、限定名、module.qualname 或符号 ID（区分大小写）",
+    )
+    symbol_query_command.add_argument(
+        "--path",
+        help="按项目相对路径片段或 glob 筛选（可用于区分同名符号）",
     )
     symbol_query_command.add_argument(
         "--calls",
@@ -1806,6 +1820,8 @@ def main(argv: list[str] | None = None) -> int:
                 kind=args.kind,
                 limit=args.limit,
                 with_calls=args.with_calls,
+                exact=args.exact,
+                path=args.path,
             )
             rendered = (
                 render_symbol_query_json(report)

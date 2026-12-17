@@ -335,18 +335,27 @@ uv run python scripts/smoke_symbol_search.py
 
 ## 搜索符号定义并查看调用位置
 
-`atlas symbol-query QUERY --atlas INDEX` 在已有索引中模糊搜索符号定义，并显示限定名、项目相对路径、定义行号和源码片段。查询名称有重名时，每个定义会作为独立结果列出，可根据限定名、路径和行号辨别。添加 `--calls` 后，每项定义还会显示已解析的直接调用位置，包括调用者限定名、文件、行号和调用代码片段。该命令不会扫描项目，需先用 `scan` 建立索引。
+`atlas symbol-query QUERY --atlas INDEX` 在已有索引中进行不区分大小写的模糊搜索，并显示符号限定名、项目相对路径、定义行号和源码片段。添加 `--exact` 可改为区分大小写地完整匹配符号名称、限定名、`module.qualname` 或符号 ID；添加 `--path` 可按项目相对路径片段或 glob 筛选，便于区分同名定义。添加 `--calls` 后，每项定义还会显示按符号 ID 关联的已静态解析的直接调用位置，包括调用者限定名、文件、行号和调用代码片段。该命令不会扫描项目，需先用 `scan` 建立索引。
 
-下面的示例使用调用者查询项目，其中 `sample_store.pricing` 和 `sample_store.reporting` 各有一个 `calculate_discount` 定义：
+在仓库根目录运行以下示例；示例项目中的 `sample_store.pricing` 和 `sample_store.reporting` 各有一个 `calculate_discount` 定义：
 
 ```sh
 uv run atlas scan examples/callers/project --out .atlas
 uv run atlas symbol-query calculate_discount --atlas .atlas --kind function
-uv run atlas symbol-query calculate_discount --atlas .atlas --kind function --calls
-uv run atlas symbol-query calculate_discount --atlas .atlas --kind function --calls --format json
+uv run atlas symbol-query sample_store.pricing.calculate_discount --atlas .atlas --exact
+uv run atlas symbol-query calculate_discount --atlas .atlas --exact --path sample_store/pricing.py
+uv run atlas symbol-query calculate_discount --atlas .atlas --kind function --exact --calls
+uv run atlas symbol-query calculate_discount --atlas .atlas --kind function --exact --calls --format json
+uv run atlas symbol-query missing_symbol --atlas .atlas --exact
 ```
 
-文本结果通过 `sample_store.pricing.calculate_discount`、`sample_store/pricing.py:4` 和对应源码片段定位定义；另一个同名结果会显示 `sample_store.reporting.calculate_discount` 及其路径和行号。`--calls` 会为定价函数显示 `sample_store/checkout.py` 中对它的直接调用。JSON 输出采用 `codebase-atlas.symbol-query.v1` 格式，`data` 中包含查询词、类型筛选、是否查询了调用位置，以及按定义区分的 `results`。每个结果保留符号 ID、限定名、路径和定义行号；使用 `--calls` 时还包含 `calls` 数组。
+精确查询短名 `calculate_discount` 会分别列出两个同名定义，显示 `匹配数量：2`；完整限定名或 `--path` 可将结果缩小到一个。文本结果通过 `sample_store.pricing.calculate_discount`、`sample_store/pricing.py:4` 和对应源码片段定位定义；另一个同名结果会显示 `sample_store.reporting.calculate_discount` 及其路径和行号。`--calls` 会为定价函数显示 `sample_store/checkout.py:8` 中已静态解析到该符号 ID 的直接调用。每项定义后的“调用位置”数量统计源码调用位置数，而非运行时执行次数；未解析的调用不会计入。
+
+JSON 输出采用 `codebase-atlas.symbol-query.v1` 格式，`data` 中包含查询词、类型筛选、路径筛选、是否精确匹配、是否查询了调用位置、调用范围标记 `call_scope`、筛选后的总匹配数 `match_count`，以及按定义区分的 `results`。`match_count` 在应用 `--limit` 前统计；匹配数超过上限时，文本会注明当前显示数量。每个结果保留符号 ID、限定名、路径和定义行号；`calls` 数组列出该定义的调用位置，未使用 `--calls` 时为空。
+
+最后一条命令会输出 `没有找到与“missing_symbol”匹配的符号或文件。`，退出码为 `0`，表示查询成功但没有匹配结果。
+
+运行 `uv run python scripts/smoke_symbol_lookup.py` 可在临时 Git 仓库中通过真实 CLI 验证精确命中、多个调用位置及无匹配提示；临时项目和索引会在脚本结束时清理。
 
 ## 查询符号引用并导出 Markdown
 

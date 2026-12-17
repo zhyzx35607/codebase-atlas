@@ -55,6 +55,25 @@ def _run(command: list[str]) -> subprocess.CompletedProcess[str]:
     return result
 
 
+def _run_expected_error(command: list[str]) -> str:
+    result = subprocess.run(
+        command,
+        cwd=REPOSITORY,
+        env=_environment(),
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    if result.returncode != 2:
+        raise AssertionError(
+            f"命令应以状态码 2 失败，实际为 {result.returncode}："
+            f"{' '.join(command)}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        )
+    return result.stderr
+
+
 def _tree_hash(root: Path) -> str:
     digest = hashlib.sha256()
     for path in sorted(item for item in root.rglob("*") if item.is_file()):
@@ -129,7 +148,14 @@ def _write_python_fixture(project: Path) -> Path:
         "    return value\n"
         "\n"
         "def unresolved_caller(value):\n"
-        "    return external_service(value)\n",
+        "    return external_service(value)\n"
+        "\n"
+        "def duplicate_symbol():\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+    (source.parent / "重复.py").write_text(
+        "def duplicate_symbol():\n    return None\n",
         encoding="utf-8",
     )
     return source
@@ -170,6 +196,39 @@ def main() -> int:
 
         source_hash = _tree_hash(python_project)
         _scan(python_project, python_index, source_hash)
+        missing = _run_expected_error(
+            _cli_command()
+            + [
+                "symbol-impact",
+                str(python_project),
+                "--atlas",
+                str(python_index),
+                "--symbol",
+                "missing_symbol",
+            ]
+        )
+        _assert_contains(missing, "未找到符号：missing_symbol")
+        _assert_unchanged(python_project, source_hash)
+        ambiguous = _run_expected_error(
+            _cli_command()
+            + [
+                "symbol-impact",
+                str(python_project),
+                "--atlas",
+                str(python_index),
+                "--symbol",
+                "duplicate_symbol",
+            ]
+        )
+        _assert_contains(
+            ambiguous,
+            "有歧义",
+            "请使用限定名",
+            "应用.计算.duplicate_symbol",
+            "应用.重复.duplicate_symbol",
+        )
+        _assert_unchanged(python_project, source_hash)
+
         initial = _impact(
             python_project,
             python_index,
@@ -229,7 +288,7 @@ def main() -> int:
         _assert_contains(
             added,
             "调用者：",
-            "应用.计算.added_caller（应用/计算.py:17",
+            "应用.计算.added_caller（应用/计算.py:20",
         )
 
         python_source.write_text(
@@ -298,7 +357,7 @@ def main() -> int:
 
     print(
         "符号影响报告冒烟通过：已核对 Python/Rust 调用、新增与重命名符号、"
-        "无引用结果、中文路径、终端/Markdown 输出及源码树只读性。"
+        "无引用及无匹配/歧义提示、中文路径、终端/Markdown 输出及源码树只读性。"
     )
     return 0
 

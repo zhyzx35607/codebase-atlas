@@ -476,6 +476,8 @@ uv run atlas scan examples/symbol_calls/project --out "$SYMBOL_ATLAS"
 uv run atlas symbol-impact examples/symbol_calls/project --atlas "$SYMBOL_ATLAS" --symbol sample_app.billing.calculate_total --depth 2 --markdown "${TMPDIR:-/tmp}/symbol-impact.md"
 ```
 
+查询名称没有匹配项时，命令会提示未找到符号；同名符号对应多个定义时会列出候选位置，并提示改用限定名或符号 ID。
+
 ## 审阅无调用者函数候选
 
 `dead-code-candidates` 会利用 Python 代码索引和静态调用关系，列出当前未发现可解析的项目内直接调用者的函数，并在报告中提供文件路径、行号和符号名称。HTML 清单可浏览并跳转到源码，CSV 文件可用于筛选和维护者规划清理工作。`__all__` 中声明的导出函数、导出类及其方法和已识别的路由处理函数会附带审阅标记；扫描范围目前限于 Python 函数。

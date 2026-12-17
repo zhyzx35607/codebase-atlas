@@ -430,7 +430,7 @@ uv run atlas module-overview --atlas .atlas --output reports/module-overview.md
 
 ## 生成可点击的模块依赖图
 
-`atlas dependency-map` 为 Python 或 Rust 项目生成独立 HTML 图表，并复用 Atlas 的代码索引。图中展示项目内可静态解析的导入和调用关系，排除外部依赖及无法确认的关系。节点会显示模块的关系数量，可帮助发现连接较多的区域。
+`atlas dependency-map PROJECT --html PATH` 扫描 Python 或 Rust 项目并生成独立的 HTML 图表，复用 Atlas 的代码索引与模块依赖分析。图中展示项目内可静态解析的导入和调用关系，排除外部依赖及无法确认的关系。节点会显示模块的关系数量，可帮助发现连接较多的区域。
 
 从仓库根目录运行示例命令：
 
@@ -438,7 +438,13 @@ uv run atlas module-overview --atlas .atlas --output reports/module-overview.md
 uv run atlas dependency-map examples/dependency_map/project --html /tmp/dependency-map.html
 ```
 
-省略 `--html` 时，文件默认写入项目的 `.atlas/dependency-map.html`。打开 HTML 后，可按软件包、目录或语言筛选；点击模块节点可高亮它依赖的模块和依赖它的模块，并查看源码、符号和关系。源码链接包含文件路径与行号。图表可离线打开，无需启动 `serve`。示例项目见 [`examples/dependency_map/`](examples/dependency_map/README.md)。
+省略 `--html` 时，文件默认写入项目的 `.atlas/dependency-map.html`。生成后可在文件管理器中双击 HTML，或在浏览器中打开该文件；页面可离线浏览，无需启动 `serve` 或访问在线服务。你可以按软件包、目录或语言筛选，点击模块节点查看模块名称、它直接依赖的模块及直接依赖它的模块，也可浏览源码、符号和关系。源码链接包含文件路径与行号。示例项目见 [`examples/dependency_map/`](examples/dependency_map/README.md)。
+
+在临时真实 Git 仓库中运行端到端冒烟检查，核对 CLI 导出的网页、模块节点及依赖边：
+
+```sh
+python scripts/smoke_dependency_graph.py
+```
 
 ## 查询单个模块的依赖
 

@@ -688,7 +688,7 @@ uv run atlas git-ownership examples/git_ownership/repository --since 2026-04-12 
 uv run atlas git-ownership examples/git_ownership/repository --since 2026-04-12 --until 2026-06-21 --directory src/payments
 ```
 
-打开 `examples/git_ownership/repository/.atlas/git-ownership.html` 后，可选择目录筛选并查看贡献者、提交数、最近提交时间和源码路径。命令行输出按提交数从高到低排列贡献者；限定子路径时会包含其下的子目录，路径使用相对于仓库根目录的正斜杠写法。若范围内没有提交，会明确显示所选目录和日期范围。时间范围使用提交时间，`--since` 和 `--until` 均按 `YYYY-MM-DD` 指定且包含当天，日期边界按运行环境的本地时区解析。
+打开 `examples/git_ownership/repository/.atlas/git-ownership.html` 后，可选择目录筛选并查看贡献者、提交数、最近提交时间和源码路径。`--directory` 会递归限定纳入统计的路径范围，但报告仍按变更文件的直接父目录分别分组，并在各目录内按提交数从高到低排列贡献者；不会将所选目录及其子目录合并为单一排行榜。路径使用相对于仓库根目录的正斜杠写法。若范围内没有提交，会明确显示所选目录和日期范围。时间范围使用提交时间，`--since` 和 `--until` 均按 `YYYY-MM-DD` 指定且包含当天，日期边界按运行环境的本地时区解析。
 
 可运行真实 Git 仓库的端到端冒烟验证：
 

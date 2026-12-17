@@ -115,6 +115,8 @@ def main() -> int:
         _commit(repository, "新增商品目录", "陈宇", "2024-01-20T09:00:00+00:00")
         _write(repository, "src/payments-old/legacy.py", "LEGACY = True\n")
         _commit(repository, "新增旧版付款文件", "吴越", "2024-01-22T09:00:00+00:00")
+        _write(repository, "src/payments/core/tax.py", "RATE = 0.06\n")
+        _commit(repository, "后续税率调整", "后续提交作者", "2024-02-05T09:00:00+00:00")
         _write(repository, "src/payments/core/tax.py", "RATE = 0.07\n")
         _commit(repository, "旧版税率记录", "旧提交作者", "2023-12-31T09:00:00+00:00")
 
@@ -133,7 +135,7 @@ def main() -> int:
         assert "统计目录：src/payments（含子目录）" in output, output
         assert "提交：4 次，目录：2 个" in output, output
         assert "src/catalog" not in output and "src/payments-old" not in output
-        assert "旧提交作者" not in output
+        assert "旧提交作者" not in output and "后续提交作者" not in output
         core_report = output.split("src/payments/core：", 1)[1].split("\n\n", 1)[0]
         assert core_report.index("林青：2 次") < core_report.index("周宁：1 次")
         assert report_path.is_file()
@@ -142,22 +144,41 @@ def main() -> int:
         assert (
             "src/catalog" not in report_html and "src/payments-old" not in report_html
         )
-
-        empty_output = _run_cli(
-            repository,
-            "--since",
-            "2024-01-01",
-            "--until",
-            "2024-01-31",
-            "--directory",
-            "src/docs",
-            "--html",
-            str(temporary_root / "reports" / "empty.html"),
+        assert "旧提交作者" not in report_html and "后续提交作者" not in report_html
+        core_html = report_html.split('data-module="src/payments/core">', 1)[1].split(
+            "</section>", 1
+        )[0]
+        assert core_html.index("<tr><td>林青</td><td>2</td>") < core_html.index(
+            "<tr><td>周宁</td><td>1</td>"
         )
-        assert "src/docs（含子目录）”在指定时间范围内没有提交记录" in empty_output
+
+        for directory, since, until, filename in (
+            ("src/docs", "2024-01-01", "2024-01-31", "empty.html"),
+            ("src/payments", "2024-01-23", "2024-01-31", "empty-window.html"),
+        ):
+            empty_report_path = report_path.parent / filename
+            empty_output = _run_cli(
+                repository,
+                "--since",
+                since,
+                "--until",
+                until,
+                "--directory",
+                directory,
+                "--html",
+                str(empty_report_path),
+            )
+            empty_message = (
+                f"目录“{directory}（含子目录）”在指定时间范围内没有提交记录。"
+            )
+            assert "提交：0 次，目录：0 个" in empty_output, empty_output
+            assert empty_message in empty_output, empty_output
+            empty_html = empty_report_path.read_text(encoding="utf-8")
+            assert f'<p class="empty">{empty_message}</p>' in empty_html
+            assert 'data-module="' not in empty_html
 
     print(
-        "目录贡献者冒烟验证通过：真实 Git 提交、日期与目录筛选、贡献者排行及空目录提示均符合预期。"
+        "目录贡献者冒烟验证通过：真实 Git 提交、日期与目录筛选、贡献者排行及无提交提示均符合预期。"
     )
     return 0
 

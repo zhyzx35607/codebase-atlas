@@ -101,6 +101,7 @@ def analyze(
         f"--until={until}T23:59:59",
         "--format=%x1e%H%x1f%an%x1f%cI%x1f%ct%x1f%s",
         "--name-only",
+        "--no-renames",
         "-z",
     )
     commits = _commit_records(log)

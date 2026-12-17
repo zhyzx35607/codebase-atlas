@@ -123,6 +123,9 @@ from atlas.symbol_calls import (
 from atlas.symbol_impact_report import analyze as analyze_symbol_impact_report
 from atlas.symbol_impact_report import render_markdown as render_symbol_impact_markdown
 from atlas.symbol_impact_report import render_text as render_symbol_impact_text
+from atlas.symbol_query import analyze as analyze_symbol_query
+from atlas.symbol_query import render_json as render_symbol_query_json
+from atlas.symbol_query import render_text as render_symbol_query_text
 from atlas.symbol_search import search as search_symbols
 from atlas.symbol_usage import analyze as analyze_symbol_usage
 from atlas.symbol_usage import render_markdown as render_symbol_usage_markdown
@@ -277,6 +280,50 @@ def _parser() -> argparse.ArgumentParser:
         "--output",
         type=Path,
         help="将所选格式写入文件（默认输出到终端）",
+    )
+
+    symbol_query_command = commands.add_parser(
+        "symbol-query",
+        help="搜索符号定义并可选显示调用位置",
+        description="在已有 Atlas 索引中模糊搜索符号定义，并可选显示调用位置。",
+    )
+    symbol_query_command.add_argument(
+        "query", metavar="搜索词", help="符号名称片段或字符序列"
+    )
+    symbol_query_command.add_argument(
+        "--atlas",
+        type=Path,
+        required=True,
+        help="已有 Atlas 索引目录或 index.json 文件",
+    )
+    symbol_query_command.add_argument(
+        "--kind",
+        choices=(
+            "class",
+            "function",
+            "method",
+            "file",
+            "类",
+            "函数",
+            "方法",
+            "文件",
+        ),
+        help="按类型筛选：类、函数、方法或文件",
+    )
+    symbol_query_command.add_argument(
+        "--limit", type=int, default=20, help="最多显示的结果数（默认：20）"
+    )
+    symbol_query_command.add_argument(
+        "--calls",
+        action="store_true",
+        dest="with_calls",
+        help="在符号定义后附加调用位置",
+    )
+    symbol_query_command.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="输出格式：text（文本）或 json（JSON；默认：text）",
     )
 
     symbol_usage_command = commands.add_parser(
@@ -1528,6 +1575,21 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"已保存搜索结果：{output}")
             else:
                 print(rendered, end="")
+            return 0
+        if args.command == "symbol-query":
+            report = analyze_symbol_query(
+                args.query,
+                index_path=args.atlas,
+                kind=args.kind,
+                limit=args.limit,
+                with_calls=args.with_calls,
+            )
+            rendered = (
+                render_symbol_query_json(report)
+                if args.format == "json"
+                else render_symbol_query_text(report)
+            )
+            print(rendered, end="")
             return 0
         if args.command == "tour":
             project = args.project.expanduser().resolve()

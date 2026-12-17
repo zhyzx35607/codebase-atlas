@@ -4,7 +4,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [查询函数调用者](#查找-python-函数的调用者) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询变更文件的模块影响) · [开发](#开发)
 
 ## 功能亮点
 
@@ -196,6 +196,8 @@ uv run atlas search Library --atlas .atlas --kind class
   18 |     return Library(books)
 ```
 
+若项目中有多个同名函数或类，搜索结果会分别列出每个定义。可以通过限定名、项目相对路径和定义行号确认目标。之后将路径和行号交给 `callers --file` 与 `--line`，即可精确选择该定义。
+
 | 参数 | 用法与默认值 |
 | --- | --- |
 | `QUERY` | 必填且不能为空；可使用名称片段、限定名、路径或字符序列。 |
@@ -235,6 +237,21 @@ uv run python scripts/smoke_symbol_search.py
 
 仓库级端到端烟测会从实际源码建立索引，执行 CLI 搜索，并通过本地 HTTP 服务验证阅读页的源码导航；运行 `uv run pytest -q tests/test_symbol_search_smoke.py` 即可复查，全程使用真实索引而不依赖 Mock。
 
+## 搜索符号定义并查看调用位置
+
+`atlas symbol-query QUERY --atlas INDEX` 在已有索引中模糊搜索符号定义，并显示限定名、项目相对路径、定义行号和源码片段。查询名称有重名时，每个定义会作为独立结果列出，可根据限定名、路径和行号辨别。添加 `--calls` 后，每项定义还会显示已解析的直接调用位置，包括调用者限定名、文件、行号和调用代码片段。该命令不会扫描项目，需先用 `scan` 建立索引。
+
+下面的示例使用调用者查询项目，其中 `sample_store.pricing` 和 `sample_store.reporting` 各有一个 `calculate_discount` 定义：
+
+```sh
+uv run atlas scan examples/callers/project --out .atlas
+uv run atlas symbol-query calculate_discount --atlas .atlas --kind function
+uv run atlas symbol-query calculate_discount --atlas .atlas --kind function --calls
+uv run atlas symbol-query calculate_discount --atlas .atlas --kind function --calls --format json
+```
+
+文本结果通过 `sample_store.pricing.calculate_discount`、`sample_store/pricing.py:4` 和对应源码片段定位定义；另一个同名结果会显示 `sample_store.reporting.calculate_discount` 及其路径和行号。`--calls` 会为定价函数显示 `sample_store/checkout.py` 中对它的直接调用。JSON 输出采用 `codebase-atlas.symbol-query.v1` 格式，`data` 中包含查询词、类型筛选、是否查询了调用位置，以及按定义区分的 `results`。每个结果保留符号 ID、限定名、路径和定义行号；使用 `--calls` 时还包含 `calls` 数组。
+
 ## 查询符号引用并导出 Markdown
 
 `atlas symbol-usage SYMBOL --atlas INDEX [--output PATH]` 从已有索引中查找符号的引用位置，生成 Markdown 报告。先用 `scan` 建立索引，之后查询时必须传入索引目录或其中的 `index.json`；该命令不会自行扫描项目。`SYMBOL` 可填写符号名称、限定名或索引中的符号 ID；名称有歧义时可改用限定名或 ID。报告列出项目相对路径、行号及引用片段，省略 `--output` 时直接打印到终端，指定 `--output PATH` 时保存为 Markdown 文件。
@@ -269,9 +286,9 @@ HTML 默认写入 `examples/reading_tours/project/reading_tours/project-entry.ht
 
 ## 查找 Python 函数的调用者
 
-`atlas callers` 从指定函数向上追踪直接调用者和有限层数的上游调用者。它能识别同模块调用、可静态解析的项目模块导入以及导入别名调用；同名但不相关的函数不会仅凭名称混入结果。目标可通过模块限定符号指定，也可用文件和行号选择定义。`--depth` 是从目标开始的最大调用边数。终端会列出每个静态调用点的文件、行号和代码片段；所选函数内部无法确认目标的动态调用会作为未解析项单独标注，不会加入调用链。
+`atlas callers` 从指定函数向上追踪直接调用者和有限层数的上游调用者。它能识别同模块调用、可静态解析的项目模块导入以及导入别名调用。同名但不相关的函数不会仅凭名称混入结果。目标可通过模块限定符号指定，也可用文件和定义行号选择。`--depth` 是从目标开始的最大调用边数。终端会列出每个静态调用点的文件、行号和代码片段。所选函数内部无法确认目标的动态调用会作为未解析项单独标注，不会加入调用链。
 
-先用 `scan` 为示例项目生成 Atlas 索引，再通过 `callers --atlas` 复用该索引。`--atlas` 可接收索引目录或其中的 `index.json` 文件；按符号查询会列出折扣函数的直接调用者 `build_invoice`，以及更上游的 `submit_order` 和 `checkout_route`。以下命令把索引和报告写入 `$TMPDIR`：
+下面的完整流程先搜索示例项目中的 `calculate_discount` 定义，再查询 `sample_store.pricing` 中该函数的调用者。示例项目还在 `sample_store.reporting` 中定义了同名函数，搜索结果里的路径和行号可用于区分两个定义。`callers --file` 使用项目相对路径和定义行号定位目标，`callers --symbol` 则使用模块限定名；两种写法都指向 `sample_store.pricing.calculate_discount`。调用关系查询会复用 `scan` 生成的索引，`--atlas` 可接收索引目录或其中的 `index.json` 文件：
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"
@@ -279,8 +296,19 @@ export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
 export UV_CACHE_DIR="$TMPDIR/uv-cache"
 CALLERS_ATLAS="$TMPDIR/callers-atlas"
 uv run atlas scan examples/callers/project --out "$CALLERS_ATLAS"
+uv run atlas symbol-query calculate_discount --atlas "$CALLERS_ATLAS" --kind function --calls
+uv run atlas symbol-query calculate_discount --atlas "$CALLERS_ATLAS" --kind function --calls --format json
+uv run atlas callers examples/callers/project --atlas "$CALLERS_ATLAS" --file sample_store/pricing.py --line 4 --depth 3
 uv run atlas callers examples/callers/project --atlas "$CALLERS_ATLAS" --symbol sample_store.pricing.calculate_discount --depth 3
+```
+
+符号查询的文本结果会显示每项定义的限定名、相对路径、定义行号和直接调用位置；JSON 结果还会在 `data.results` 中提供 `qualname`、`path`、`line` 和 `calls` 字段。按文件与行号查询调用者时，`--line` 指定义所在行，不是调用点所在行。上面的 `callers` 查询会列出该定义的直接调用者 `build_invoice`，以及更上游的 `submit_order` 和 `checkout_route`。
+
+也可以将调用点报告保存为离线 HTML，或用另一个同名定义的位置进行查询：
+
+```sh
 uv run atlas callers examples/callers/project --atlas "$CALLERS_ATLAS/index.json" --file sample_store/pricing.py --line 4 --depth 3 --html "$TMPDIR/callers.html"
+uv run atlas callers examples/callers/project --atlas "$CALLERS_ATLAS" --file sample_store/reporting.py --line 4 --depth 3
 uv run atlas callers examples/callers/project --atlas "$CALLERS_ATLAS" --symbol sample_store.callbacks.invoke
 ```
 

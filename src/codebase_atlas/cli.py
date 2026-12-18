@@ -95,10 +95,10 @@ from atlas.large_file_report import analyze as analyze_large_file_report
 from atlas.large_file_report import render_html as render_large_file_report_html
 from atlas.module_change_impact import analyze as analyze_module_change_impact
 from atlas.module_change_impact import (
-    render_markdown as render_module_change_impact_markdown,
+    render_json as render_module_change_impact_json,
 )
 from atlas.module_change_impact import (
-    render_json as render_module_change_impact_json,
+    render_markdown as render_module_change_impact_markdown,
 )
 from atlas.module_change_impact import (
     render_text as render_module_change_impact_text,
@@ -166,8 +166,6 @@ from atlas.working_tree_impact import (
 )
 from atlas.working_tree_impact import render_text as render_working_tree_impact_text
 
-from .architecture import build_graph
-
 from . import __version__
 from .api_catalog import (
     build_api_catalog,
@@ -178,6 +176,7 @@ from .api_catalog import (
 from .api_catalog import (
     render_terminal as render_api_catalog_terminal,
 )
+from .architecture import build_graph
 from .database_map_render import render_html as render_database_map_html
 from .database_map_render import render_mermaid as render_database_map_mermaid
 from .history import GitHistory

@@ -124,11 +124,11 @@ def _report_data(output: str) -> dict[str, object]:
     except ValueError as error:
         raise AssertionError(f"JSON 报告无法解析：\n{output}") from error
     if not isinstance(value, dict):
-        raise AssertionError(f"JSON 报告不是对象：{value!r}")
+        raise TypeError(f"JSON 报告不是对象：{value!r}")
     # Accept the direct report shape and the standard ``{"data": ...}`` envelope.
     data = value.get("data", value)
     if not isinstance(data, dict):
-        raise AssertionError(f"JSON 报告数据不是对象：{data!r}")
+        raise TypeError(f"JSON 报告数据不是对象：{data!r}")
     return data
 
 
@@ -228,7 +228,7 @@ def main() -> int:
             raise AssertionError(f"JSON 报告缺少 app.pricing：{changed_modules!r}")
         impacts = report.get("impacts")
         if not isinstance(impacts, list):
-            raise AssertionError(f"JSON 报告缺少 impacts 数组：{report!r}")
+            raise TypeError(f"JSON 报告缺少 impacts 数组：{report!r}")
         impact_ids = {
             impact.get("module", {}).get("id")
             for impact in impacts

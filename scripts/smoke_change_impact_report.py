@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -105,6 +106,9 @@ def _write_fixture(project: Path) -> Path:
         "def isolated(value):\n    return value\n",
         encoding="utf-8",
     )
+    docs = project / "docs"
+    docs.mkdir()
+    (docs / "guide.md").write_text("# 使用说明\n", encoding="utf-8")
     return target
 
 
@@ -112,6 +116,20 @@ def _assert_contains(output: str, *expected: str) -> None:
     missing = [item for item in expected if item not in output]
     if missing:
         raise AssertionError(f"报告缺少 {missing!r}：\n{output}")
+
+
+def _report_data(output: str) -> dict[str, object]:
+    try:
+        value = json.loads(output)
+    except ValueError as error:
+        raise AssertionError(f"JSON 报告无法解析：\n{output}") from error
+    if not isinstance(value, dict):
+        raise AssertionError(f"JSON 报告不是对象：{value!r}")
+    # Accept the direct report shape and the standard ``{"data": ...}`` envelope.
+    data = value.get("data", value)
+    if not isinstance(data, dict):
+        raise AssertionError(f"JSON 报告数据不是对象：{data!r}")
+    return data
 
 
 def main() -> int:
@@ -136,6 +154,29 @@ def main() -> int:
         index_file = index / "index.json"
         if not index_file.is_file():
             raise AssertionError(f"scan 没有生成索引：{index_file}")
+
+        text_result = _run_cli(
+            "change-module-impact",
+            "--repo",
+            str(project),
+            "--base",
+            base,
+            "--head",
+            head,
+            "--atlas",
+            str(index),
+            "--format",
+            "text",
+        )
+        _assert_contains(
+            text_result.stdout,
+            "变更文件（1）",
+            "app/pricing.py",
+            "受影响下游模块（2）",
+            "app.checkout",
+            "app.api",
+            "依赖路径：app.api → app.checkout → app.pricing",
+        )
 
         markdown_path = root / "reports" / "change-module-impact.md"
         _run_cli(
@@ -162,8 +203,48 @@ def main() -> int:
             "`app.checkout`",
             "`app.api`",
             "依赖路径：`app.api` → `app.checkout` → `app.pricing`",
-            "`app/pricing.py`",
         )
+
+        json_result = _run_cli(
+            "change-module-impact",
+            "--repo",
+            str(project),
+            "--file",
+            "app/pricing.py",
+            "--atlas",
+            str(index),
+            "--format",
+            "json",
+        )
+        report = _report_data(json_result.stdout)
+        changed_files = report.get("changed_files")
+        if changed_files != ["app/pricing.py"]:
+            raise AssertionError(f"JSON 报告的变更文件不正确：{changed_files!r}")
+        changed_modules = report.get("changed_modules")
+        if not isinstance(changed_modules, list) or not any(
+            isinstance(module, dict) and module.get("id") == "app.pricing"
+            for module in changed_modules
+        ):
+            raise AssertionError(f"JSON 报告缺少 app.pricing：{changed_modules!r}")
+        impacts = report.get("impacts")
+        if not isinstance(impacts, list):
+            raise AssertionError(f"JSON 报告缺少 impacts 数组：{report!r}")
+        impact_ids = {
+            impact.get("module", {}).get("id")
+            for impact in impacts
+            if isinstance(impact, dict) and isinstance(impact.get("module"), dict)
+        }
+        if not {"app.checkout", "app.api"}.issubset(impact_ids):
+            raise AssertionError(f"JSON 报告缺少下游模块：{impact_ids!r}")
+        api_impact = next(
+            impact
+            for impact in impacts
+            if isinstance(impact, dict)
+            and isinstance(impact.get("module"), dict)
+            and impact["module"].get("id") == "app.api"
+        )
+        if api_impact.get("path") != ["app.api", "app.checkout", "app.pricing"]:
+            raise AssertionError(f"JSON 报告的依赖路径不正确：{api_impact!r}")
 
         missing_index = _run_expected_failure(
             "change-module-impact",
@@ -180,6 +261,39 @@ def main() -> int:
             "scan",
         )
 
+        missing_file = _run_expected_failure(
+            "change-module-impact",
+            "--repo",
+            str(project),
+            "--file",
+            "app/missing.py",
+            "--atlas",
+            str(index),
+        )
+        _assert_contains(
+            f"{missing_file.stdout}\n{missing_file.stderr}",
+            "文件不存在",
+            "app/missing.py",
+        )
+
+        outside_file = root / "outside.py"
+        outside_file.write_text("value = 1\n", encoding="utf-8")
+        outside = _run_expected_failure(
+            "change-module-impact",
+            "--repo",
+            str(project),
+            "--file",
+            str(outside_file),
+            "--atlas",
+            str(index),
+        )
+        _assert_contains(
+            f"{outside.stdout}\n{outside.stderr}",
+            "仓库",
+            "内",
+            str(outside_file),
+        )
+
         no_impact = _run_cli(
             "change-module-impact",
             "--repo",
@@ -189,7 +303,7 @@ def main() -> int:
             "--atlas",
             str(index),
             "--format",
-            "markdown",
+            "text",
         ).stdout
         _assert_contains(no_impact, "未发现依赖变更模块的下游模块。")
 
@@ -202,7 +316,7 @@ def main() -> int:
             "--atlas",
             str(index),
             "--format",
-            "markdown",
+            "text",
         ).stdout
         _assert_contains(
             unmatched,
@@ -212,7 +326,7 @@ def main() -> int:
 
     print(
         "变更模块影响冒烟通过：真实 Git 差异、Atlas 索引、下游依赖链、"
-        "Markdown、缺失索引及未匹配/无影响提示均已核对。"
+        "文本/Markdown/JSON 输出、缺失索引、非法路径及未匹配/无影响提示均已核对。"
     )
     return 0
 

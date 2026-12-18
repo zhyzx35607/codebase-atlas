@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import posixpath
 import shlex
 import subprocess
 import sys
@@ -97,6 +98,9 @@ from atlas.module_change_impact import (
     render_markdown as render_module_change_impact_markdown,
 )
 from atlas.module_change_impact import (
+    render_json as render_module_change_impact_json,
+)
+from atlas.module_change_impact import (
     render_text as render_module_change_impact_text,
 )
 from atlas.module_overview import analyze as analyze_module_overview
@@ -161,6 +165,8 @@ from atlas.working_tree_impact import (
     render_checklist as render_working_tree_impact_checklist,
 )
 from atlas.working_tree_impact import render_text as render_working_tree_impact_text
+
+from .architecture import build_graph
 
 from . import __version__
 from .api_catalog import (
@@ -1150,9 +1156,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     module_change_impact_command.add_argument(
         "--format",
-        choices=("text", "markdown"),
+        choices=("text", "markdown", "json"),
         default="text",
-        help="报告格式（默认：text）",
+        help="报告格式（text、markdown 或 json；默认：text）",
     )
     module_change_impact_command.add_argument(
         "--out", type=Path, metavar="报告路径", help="将报告写入指定路径"
@@ -1501,6 +1507,64 @@ def _resolve_tour_path(project: Path, reference: str) -> Path:
     if candidate.suffix.lower() == ".json" or candidate.parent != Path("."):
         return (root / candidate).resolve()
     return (root / "reading_tours" / f"{reference}.json").resolve()
+
+
+def _validate_module_change_files(
+    repo: Path, files: list[str], index: dict[str, object]
+) -> list[str]:
+    """Validate explicit module-impact paths and return repository paths.
+
+    Atlas stores source locations relative to the scanned repository.  Normalize
+    explicit paths to that representation while accepting indexed module IDs and
+    deleted indexed paths.  Reject paths which escape the repository or do not
+    point to regular files.
+    """
+    if not repo.is_dir():
+        raise ValueError(f"仓库目录不存在：{repo}")
+
+    graph = build_graph(index)
+    indexed_module_ids = {
+        str(node["id"])
+        for node in graph.get("nodes", [])
+        if isinstance(node, dict) and node.get("id") is not None
+    }
+    indexed_paths = {
+        posixpath.normpath(str(node["path"]).replace("\\", "/"))
+        for node in graph.get("nodes", [])
+        if isinstance(node, dict) and node.get("path") is not None
+    }
+
+    validated: list[str] = []
+    for value in files:
+        original = str(value)
+        # Git and Atlas use POSIX separators even when callers provide a
+        # Windows-style path.  Normalizing before constructing Path also keeps
+        # those paths usable on Unix hosts.
+        normalized_value = posixpath.normpath(original.replace("\\", "/"))
+        if normalized_value in indexed_module_ids:
+            validated.append(normalized_value)
+            continue
+
+        candidate = Path(original.replace("\\", "/")).expanduser()
+        resolved = (
+            candidate if candidate.is_absolute() else repo / candidate
+        ).resolve()
+        try:
+            relative = resolved.relative_to(repo)
+        except ValueError as error:
+            raise ValueError(
+                f"文件路径必须位于仓库内：{original}（仓库：{repo}）"
+            ) from error
+        normalized_relative = posixpath.normpath(relative.as_posix())
+        if not resolved.exists():
+            if normalized_relative in indexed_paths:
+                validated.append(normalized_relative)
+                continue
+            raise ValueError(f"文件不存在：{original}（仓库：{repo}）")
+        if not resolved.is_file():
+            raise ValueError(f"指定路径不是文件：{original}（仓库：{repo}）")
+        validated.append(normalized_relative)
+    return validated
 
 
 def _tour_step_id(tour: dict[str, object], number: int) -> str:
@@ -2953,8 +3017,22 @@ def main(argv: list[str] | None = None) -> int:
                 )
 
             repo = args.repo.expanduser().resolve()
+            atlas_path = args.atlas.expanduser() if args.atlas else repo / ".atlas"
+            atlas_path = atlas_path.resolve()
+            index_path = (
+                atlas_path
+                if atlas_path.is_file() or atlas_path.name == "index.json"
+                else atlas_path / "index.json"
+            )
+            if not index_path.is_file():
+                raise ValueError(
+                    f"索引文件不存在：{index_path}；请先运行 scan 命令 "
+                    f"（codebase-atlas scan {repo}）生成索引。"
+                )
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+
             if has_files:
-                changed_files = args.file
+                changed_files = _validate_module_change_files(repo, args.file, index)
             else:
                 revision_range = (
                     ["HEAD"] if args.working_tree else [args.base, args.head]
@@ -3004,25 +3082,15 @@ def main(argv: list[str] | None = None) -> int:
                         if path
                     )
                     changed_files = sorted(set(changed_files))
-
-            atlas_path = args.atlas.expanduser() if args.atlas else repo / ".atlas"
-            atlas_path = atlas_path.resolve()
-            index_path = (
-                atlas_path
-                if atlas_path.is_file() or atlas_path.name == "index.json"
-                else atlas_path / "index.json"
-            )
-            if not index_path.is_file():
-                raise ValueError(
-                    f"索引文件不存在：{index_path}；请先运行 scan 命令 "
-                    f"（codebase-atlas scan {repo}）生成索引。"
-                )
-            index = json.loads(index_path.read_text(encoding="utf-8"))
             report = analyze_module_change_impact(index, changed_files)
             content = (
                 render_module_change_impact_markdown(report)
                 if args.format == "markdown"
-                else render_module_change_impact_text(report)
+                else (
+                    render_module_change_impact_json(report)
+                    if args.format == "json"
+                    else render_module_change_impact_text(report)
+                )
             )
             if args.out is None:
                 print(content, end="" if content.endswith("\n") else "\n")

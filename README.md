@@ -1,5 +1,7 @@
 # Codebase Atlas：本地代码浏览与变更影响分析工具
 
+## 简介
+
 Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。它为 Python 项目建立可点击的代码索引，也能扫描 Python 和 Rust 项目的模块依赖。你可以在终端模糊搜索函数、类、方法和文件，直接阅读带行号的源码片段，也可以在浏览器中查看源码与导入关系；给定两个 Git 版本或当前工作区后，还能直接看到变更符号、所属模块和静态可解析的直接调用者。
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
@@ -21,7 +23,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可编辑、可分享的 Mermaid 模块依赖图，或可离线浏览的 HTML 图表。Mermaid 节点显示直接依赖与被依赖数量，帮助定位依赖集中的模块。`graph` 还可同时导出 JSON 数据。
 - 使用 `module-deps` 查询指定模块的依赖关系，或用 `module-impact` 查找依赖该模块的直接模块；结果可在终端查看或导出。
 - 使用 `module-route` 查找两个模块之间的静态依赖路径，并以文本或 JSON 格式输出路径结果。
-- 使用 `change-module-impact` 按指定文件、当前工作区或 Git 基准/目标版本分析变更文件的模块影响，并可导出 Markdown。
+- 使用 `change-module-impact` 按指定文件、当前工作区或 Git 基准/目标版本分析变更文件的模块影响，并可导出 Markdown 或 JSON。
 - 使用 `change-impact-query` 根据已索引文件或符号查询直接调用者和受影响模块，并可将 Markdown 报告导出到文件。
 - 分别分析 Git 暂存区和未暂存工作区改动时，使用本地已生成的 Atlas 索引解析可识别的静态影响；具体命令用法见下文。
 - 使用 `module-risk-heatmap` 综合模块依赖复杂度与近期提交频率，排序查看值得优先关注的变更风险模块，并可导出 Markdown。
@@ -1199,18 +1201,26 @@ uv run atlas working-tree-impact --repo "$REPO" --scope unstaged \
 
 ## 查询变更文件的模块影响
 
-`atlas change-module-impact --repo PATH (--file PATH ... | --working-tree | --base BASE --head HEAD) [--atlas INDEX] [--format text|markdown] [--out PATH]` 根据指定文件或 Git 改动分析相关模块的影响范围。三种输入方式任选其一：可重复传入 `--file` 指定仓库内路径，使用 `--working-tree` 检查当前工作区，或用 `--base` 与 `--head` 比较两个提交、分支或标签。默认索引为仓库下的 `.atlas`；也可用 `--atlas INDEX` 指定其他已生成的索引。默认输出文本，指定 `--format markdown` 可生成 Markdown；配合 `--out PATH` 保存报告，否则输出到终端。
+`change-module-impact` 根据指定文件或 Git 差异，沿着已索引的模块依赖图查找下游影响。命令不会自动扫描项目，运行前需要为同一个仓库建立 Atlas 索引。默认读取仓库下的 `.atlas/index.json`，也可通过 `--atlas INDEX` 指定索引目录或 `index.json` 文件。索引应对应待分析仓库的源码快照。
 
-首次使用前先为目标仓库建立索引。以下示例展示直接指定文件、分析工作区，以及比较 Git 版本并导出 Markdown：
+命令必须选择一种变更来源。可重复传入 `--file PATH` 指定仓库内文件，使用 `--working-tree` 检查 `HEAD` 到当前工作区的差异，或同时传入 `--base BASE --head HEAD` 比较两个提交、分支或标签。`PATH` 可以是仓库相对路径；`--working-tree` 还会纳入符合 Git 忽略规则之外的未跟踪文件。
+
+输出格式默认为终端文本。`--format text` 输出适合人工阅读的文本，`--format json` 输出包含 `changed_files`、`changed_modules`、`unmatched_files` 和 `impacts` 的 JSON 对象，`--format markdown` 保留 Markdown 报告格式。省略 `--out` 时报告写到终端；指定 `--out PATH` 时会创建父目录并写入报告。
+
+首次使用前先为目标仓库建立索引。以下示例展示直接指定文件、分析工作区，以及比较 Git 版本并分别输出文本、JSON 和 Markdown：
 
 ```sh
 atlas scan /path/to/repo --out /path/to/repo/.atlas
 atlas change-module-impact --repo /path/to/repo --file src/service.py --file src/api.py
 atlas change-module-impact --repo /path/to/repo --working-tree
+atlas change-module-impact --repo /path/to/repo --base main --head feature --format text
+atlas change-module-impact --repo /path/to/repo --base main --head feature --format json --out module-impact.json
 atlas change-module-impact --repo /path/to/repo --base main --head feature --format markdown --out module-impact.md
 ```
 
-若提示索引不存在，先运行 `atlas scan` 为该仓库生成索引，或用 `--atlas` 指向现有索引；本命令不会自动扫描。命令成功但没有匹配结果时，表示当前输入未从索引中解析出可报告的模块影响，并不等同于索引缺失；请确认文件路径属于该仓库，并在源码更新后刷新索引。
+文本报告会列出变更文件、匹配模块、未匹配文件、受影响下游模块和每条依赖路径。例如，修改 `app/pricing.py` 后，依赖链可能显示为 `app.api → app.checkout → app.pricing`。JSON 报告中的 `impacts` 数组按模块记录 `module`、触发影响的 `changed_module` 和从下游模块回溯到变更模块的 `path`，便于脚本继续处理。
+
+参数和路径错误会以非零状态退出。指定的索引文件不存在时，错误会提示“索引文件不存在”并给出 `scan` 命令；`--file` 指向不存在的文件时会提示“文件不存在”；路径位于仓库之外时会提示该文件必须位于仓库内。`--file`、`--working-tree`、`--base` 和 `--head` 之间的组合不符合上述规则时，命令会直接报告参数错误。输入文件存在但没有被索引为模块时，命令仍会成功，并在报告的“未匹配文件”中列出该路径；没有下游依赖时会显示“未发现依赖变更模块的下游模块。”。
 
 ## 查询文件或符号的影响范围
 

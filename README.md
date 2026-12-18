@@ -114,12 +114,12 @@ atlas serve "$ATLAS_DEMO_DIR/index"
 
 ### 用真实源码执行分析
 
-在仓库根目录运行以下命令，分析当前仓库的实际源码。分析过程只读取源码，索引和报告写入系统临时目录。`search` 和 `module-overview` 使用 `scan` 生成的索引，`dependency-map` 和 `architecture-report` 直接分析项目目录。
+在仓库根目录运行以下命令，扫描 Codebase Atlas 自身的 Python 源码，并生成符号搜索、模块概览、依赖图和架构报告。索引和报告写入系统临时目录。`search` 和 `module-overview` 使用 `scan` 生成的索引，`dependency-map` 和 `architecture-report` 直接分析项目目录。
 
 ```sh
 ATLAS_ANALYSIS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/atlas-analysis.XXXXXX")
 uv run atlas scan . --out "$ATLAS_ANALYSIS_DIR/index"
-uv run atlas search main --atlas "$ATLAS_ANALYSIS_DIR/index" --kind function
+uv run atlas search main --atlas "$ATLAS_ANALYSIS_DIR/index" --kind function --path src/codebase_atlas
 uv run atlas module-overview --atlas "$ATLAS_ANALYSIS_DIR/index" \
   --output "$ATLAS_ANALYSIS_DIR/module-overview.md"
 uv run atlas dependency-map . --format mermaid \
@@ -128,7 +128,7 @@ uv run atlas architecture-report . \
   --html "$ATLAS_ANALYSIS_DIR/architecture-report.html"
 ```
 
-终端会显示 `main` 函数的定义位置。`module-overview.md`、`dependency-map.mmd` 和 `architecture-report.html` 分别是模块概览、可编辑的 Mermaid 依赖图和离线架构报告。分析其他项目时，将 `.` 换成项目目录，并将 `main` 换成该项目中已有的函数名。`scan --out` 和读取该索引的命令的 `--atlas` 使用同一个索引目录。
+搜索结果会列出 `src/codebase_atlas` 中 `main` 函数的定义位置。`module-overview.md`、`dependency-map.mmd` 和 `architecture-report.html` 分别是模块概览、可编辑的 Mermaid 依赖图和离线架构报告。分析其他项目时，将 `.` 换成项目目录，并将 `main` 换成该项目中已有的函数名。`scan --out` 和读取该索引的命令的 `--atlas` 使用同一个索引目录。
 
 ### 分析自己的项目
 
@@ -1231,7 +1231,7 @@ uv run atlas change-impact-query --repo examples/callers/project \
 
 ## 开发
 
-在仓库根目录运行以下命令，复验 CI 的依赖安装、测试、恢复冒烟、代码检查和构建步骤。恢复冒烟在临时目录创建 Python 源码，调用 `atlas scan` 建立索引，再通过 `atlas search` 核对函数定义的文件路径和行号。
+在干净环境中准备 Python 3.10 或更新版本和 uv，然后在仓库根目录运行以下命令。`uv sync --dev` 会按项目配置创建 `.venv`，安装项目及 `pytest`、`ruff` 开发依赖；后续命令复验 CI 的测试、恢复冒烟、代码检查和构建步骤。恢复冒烟在临时目录创建 Python 源码，调用 `atlas scan` 建立索引，再通过 `atlas search` 核对函数定义的文件路径和行号。
 
 ```sh
 uv sync --dev

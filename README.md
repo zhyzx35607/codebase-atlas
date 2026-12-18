@@ -57,14 +57,15 @@ git clone https://github.com/zhyzx35607/codebase-atlas.git codebase-atlas
 cd codebase-atlas
 ```
 
-如果本机已经安装 uv，可以在干净环境中直接同步项目和开发依赖。uv 会按 `pyproject.toml` 创建项目虚拟环境，默认位置是仓库根目录下的 `.venv`。
+如果本机已经安装 uv，可以在干净环境中直接同步项目和开发依赖。uv 会按 `pyproject.toml` 创建项目虚拟环境，默认位置是仓库根目录下的 `.venv`。激活后即可直接运行内置示例中的 `atlas` 命令。
 
 ```sh
 uv sync --dev
 uv run atlas --version
+. "${UV_PROJECT_ENVIRONMENT:-.venv}/bin/activate"
 ```
 
-如果还没有 uv，先按照下面的命令安装到临时目录，再执行同样的 `uv sync --dev`。临时目录便于试用，删除该目录即可清理 uv、Python、缓存和虚拟环境。
+如果还没有 uv，先按照下面的命令安装到临时目录，再同步项目和开发依赖。临时目录便于试用，删除该目录即可清理 uv、Python、缓存和虚拟环境。
 
 项目需要 Python 3.10 或更新版本。下面用 uv 安装 Python 3.12，并按 `uv.lock` 安装项目和开发依赖。工具、虚拟环境和缓存放在系统临时目录中。[uv 安装文档](https://docs.astral.sh/uv/getting-started/installation/)
 
@@ -113,7 +114,7 @@ atlas serve "$ATLAS_DEMO_DIR/index"
 
 ### 用真实源码执行分析
 
-下面的命令直接分析当前仓库，而不是只演示命令格式。索引和报告写入系统临时目录，不会在仓库中留下生成文件。`scan` 首次读取源码并建立索引，后续的 `search`、`module-overview` 和 `dependency-map` 都基于这份真实索引或源码运行。
+在仓库根目录运行以下命令，分析当前仓库的实际源码。分析过程只读取源码，索引和报告写入系统临时目录。`search` 和 `module-overview` 使用 `scan` 生成的索引，`dependency-map` 和 `architecture-report` 直接分析项目目录。
 
 ```sh
 ATLAS_ANALYSIS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/atlas-analysis.XXXXXX")
@@ -127,7 +128,7 @@ uv run atlas architecture-report . \
   --html "$ATLAS_ANALYSIS_DIR/architecture-report.html"
 ```
 
-终端会显示 `main` 函数的定义位置。`module-overview.md`、`dependency-map.mmd` 和 `architecture-report.html` 分别是模块概览、可编辑的 Mermaid 依赖图和离线架构报告。将 `.` 换成其他项目目录即可分析自己的项目，`--out` 和 `--atlas` 必须继续使用同一个索引目录。
+终端会显示 `main` 函数的定义位置。`module-overview.md`、`dependency-map.mmd` 和 `architecture-report.html` 分别是模块概览、可编辑的 Mermaid 依赖图和离线架构报告。分析其他项目时，将 `.` 换成项目目录，并将 `main` 换成该项目中已有的函数名。`scan --out` 和读取该索引的命令的 `--atlas` 使用同一个索引目录。
 
 ### 分析自己的项目
 
@@ -1230,11 +1231,12 @@ uv run atlas change-impact-query --repo examples/callers/project \
 
 ## 开发
 
-安装开发依赖后，可运行完整测试、代码检查和构建：
+在仓库根目录运行以下命令，复验 CI 的依赖安装、测试、恢复冒烟、代码检查和构建步骤。恢复冒烟在临时目录创建 Python 源码，调用 `atlas scan` 建立索引，再通过 `atlas search` 核对函数定义的文件路径和行号。
 
 ```sh
-uv sync --frozen --dev
+uv sync --dev
 uv run pytest
+uv run python scripts/smoke_ci_recovery.py
 uv run ruff check .
 uv run ruff format --check .
 uv build

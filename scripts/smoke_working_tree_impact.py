@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import os
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
@@ -23,19 +22,59 @@ def _git(project: Path, *arguments: str) -> str:
     return result.stdout.strip()
 
 
+def _git_bytes(project: Path, *arguments: str) -> bytes:
+    result = subprocess.run(
+        ["git", "-C", str(project), *arguments],
+        check=True,
+        capture_output=True,
+    )
+    return result.stdout
+
+
+def _working_tree_digest(project: Path) -> str:
+    digest = hashlib.sha256()
+
+    def visit(directory: Path) -> None:
+        for entry in sorted(os.scandir(directory), key=lambda item: item.name):
+            path = Path(entry.path)
+            relative = path.relative_to(project).as_posix()
+            if relative == ".git" or relative.startswith(".git/"):
+                continue
+            digest.update(os.fsencode(relative) + b"\0")
+            if entry.is_symlink():
+                digest.update(b"symlink\0" + os.fsencode(os.readlink(path)))
+            elif entry.is_dir(follow_symlinks=False):
+                digest.update(b"directory\0")
+                visit(path)
+            elif entry.is_file(follow_symlinks=False):
+                digest.update(b"file\0" + path.read_bytes())
+            else:
+                digest.update(b"other\0")
+            digest.update(b"\0")
+
+    visit(project)
+    return digest.hexdigest()
+
+
 def _repository_state(project: Path) -> dict[str, str]:
-    staged = _git(project, "diff", "--cached", "--binary", "HEAD", "--")
+    staged = _git_bytes(project, "diff", "--cached", "--binary", "HEAD", "--")
+    unstaged = _git_bytes(project, "diff", "--binary", "--")
+    git_directory = Path(_git(project, "rev-parse", "--absolute-git-dir"))
+    index_path = git_directory / "index"
     return {
         "head": _git(project, "rev-parse", "HEAD"),
         "status": _git(project, "status", "--porcelain=v1", "--untracked-files=all"),
         "index": _git(project, "ls-files", "-s"),
-        "staged_sha256": hashlib.sha256(staged.encode("utf-8")).hexdigest(),
+        "index_sha256": hashlib.sha256(index_path.read_bytes()).hexdigest(),
+        "staged_sha256": hashlib.sha256(staged).hexdigest(),
+        "unstaged_sha256": hashlib.sha256(unstaged).hexdigest(),
+        "working_tree_sha256": _working_tree_digest(project),
     }
 
 
 def _run_cli(project: Path, *arguments: str) -> str:
     before = _repository_state(project)
-    command = [sys.executable, "-m", "atlas", *arguments]
+    command = ["uv", "run", "atlas", *arguments]
     result = subprocess.run(
         command,
         cwd=REPOSITORY,
@@ -85,8 +124,7 @@ def _write_fixture(project: Path) -> None:
         encoding="utf-8",
     )
     (source / "retired.py").write_text(
-        "def deprecated_rule():\n"
-        "    return 'legacy'\n",
+        "def deprecated_rule():\n    return 'legacy'\n",
         encoding="utf-8",
     )
     (source / "checkout.py").write_text(
@@ -141,13 +179,20 @@ def _working_tree_impact(
     ]
     if output is not None:
         output_path = output.resolve()
-        if (
-            output_path == project.resolve()
-            or project.resolve() in output_path.parents
-        ):
+        if output_path == project.resolve() or project.resolve() in output_path.parents:
             raise AssertionError(f"Markdown 报告必须写在仓库外：{output}")
         arguments.extend(("--output", str(output)))
     return _run_cli(project, *arguments)
+
+
+def _scan_index_snapshot(project: Path, snapshot: Path, index: Path) -> None:
+    snapshot.mkdir()
+    _git(project, "checkout-index", "--all", f"--prefix={snapshot}/")
+    _run_cli(project, "scan", str(snapshot), "--out", str(index))
+    if not (index / "index.json").is_file():
+        raise AssertionError(
+            f"真实 Git index 快照 Atlas 索引不存在：{index / 'index.json'}"
+        )
 
 
 def _assert_no_change(output: str, scope: str) -> None:
@@ -155,7 +200,7 @@ def _assert_no_change(output: str, scope: str) -> None:
         raise AssertionError(f"{scope} 无改动输出不正确：\n{output}")
 
 
-def _assert_discount_report(report: str) -> None:
+def _assert_staged_offset_report(report: str) -> None:
     _assert_contains(
         report,
         "calculate_discount",
@@ -166,29 +211,11 @@ def _assert_discount_report(report: str) -> None:
         "src/checkout.py:4",
         "calculate_discount(amount)",
         "return amount - calculate_discount(amount)",
+        "src/checkout.py:6",
+        "return amount - calculate_discount(amount) + 1",
     )
     _assert_excludes(
-        report,
-        "calculate_tax",
-        "estimate_tax",
-        "src/checkout.py:7",
-        "calculate_shipping",
-        "quote_shipping",
-        "src/checkout.py:10",
-    )
-
-
-def _assert_tax_report(report: str) -> None:
-    _assert_contains(
-        report,
-        "calculate_tax",
-        "src/pricing.py:4",
-        "def calculate_tax(amount):",
-        "return amount * 0.07",
-        "estimate_tax",
-        "src/checkout.py:7",
-        "calculate_tax(amount)",
-        "return calculate_tax(amount)",
+        report, "# staged offset 1", "# staged offset 2", "# staged offset 3"
     )
 
 
@@ -215,13 +242,36 @@ def _assert_insertion_report(report: str) -> None:
     _assert_excludes(report, "fallback_enabled", "read_config")
 
 
-def _assert_unmapped_constant_report(report: str) -> None:
+def _assert_unstaged_offset_report(report: str) -> None:
+    normalized = report.replace("`", "")
+    _assert_contains(
+        normalized,
+        "calculate_tax",
+        "src/pricing.py:7",
+        "def calculate_tax(amount):",
+        "return amount * 0.07",
+        "estimate_tax",
+        "src/checkout.py:10",
+        "调用：calculate_tax(amount)",
+        "源码：return calculate_tax(amount)",
+    )
+    _assert_excludes(
+        normalized,
+        "src/pricing.py:4",
+        "# unstaged pricing offset 1",
+        "# unstaged checkout offset 1",
+    )
+
+
+def _assert_relocated_constant_report(report: str) -> None:
     _assert_contains(
         report,
         "src/constants.py",
-        "差异行无法映射到现有索引中的符号范围。",
+        "constants.FEATURE_ENABLED",
+        "src/constants.py:2",
+        "FEATURE_ENABLED = False",
     )
-    _assert_excludes(report, "FEATURE_ENABLED")
+    _assert_excludes(report, "src/constants.py:1", "CACHE_ENABLED = False")
 
 
 def _read_markdown_report(path: Path) -> str:
@@ -250,13 +300,15 @@ def main() -> int:
         _git(project, "add", "--all")
         _git(project, "commit", "--quiet", "-m", "建立费率函数与调用关系")
 
-        index = root / "atlas-index"
-        _run_cli(project, "scan", str(project), "--out", str(index))
-        if not (index / "index.json").is_file():
-            raise AssertionError(f"真实 Atlas 索引不存在：{index / 'index.json'}")
+        head_index = root / "atlas-head-index"
+        _run_cli(project, "scan", str(project), "--out", str(head_index))
+        if not (head_index / "index.json").is_file():
+            raise AssertionError(
+                f"真实 HEAD Atlas 索引不存在：{head_index / 'index.json'}"
+            )
 
         for scope in ("staged", "unstaged"):
-            clean_report = _working_tree_impact(project, index, scope)
+            clean_report = _working_tree_impact(project, head_index, scope)
             _assert_no_change(clean_report, scope)
 
         pricing = project / "src" / "pricing.py"
@@ -265,76 +317,59 @@ def main() -> int:
         pricing.write_text(staged_version, encoding="utf-8")
         _git(project, "add", "--", "src/pricing.py")
 
-        unstaged_version = staged_version.replace("amount * 0.05", "amount * 0.07", 1)
-        pricing.write_text(unstaged_version, encoding="utf-8")
+        checkout = project / "src" / "checkout.py"
+        checkout_original = checkout.read_text(encoding="utf-8")
+        staged_checkout = (
+            "# staged offset 1\n# staged offset 2\n# staged offset 3\n"
+            + checkout_original.replace(
+                "return amount - calculate_discount(amount)",
+                "return amount - calculate_discount(amount) + 1",
+                1,
+            )
+        )
+        checkout.write_text(staged_checkout, encoding="utf-8")
+        _git(project, "add", "--", "src/checkout.py")
 
         reports = root / "reports"
         staged_markdown = reports / "staged-impact.md"
-        staged_report = _working_tree_impact(project, index, "staged")
-        _assert_discount_report(staged_report)
-        _working_tree_impact(project, index, "staged", staged_markdown)
-        _assert_discount_report(_read_markdown_report(staged_markdown))
+        staged_report = _working_tree_impact(project, head_index, "staged")
+        _assert_staged_offset_report(staged_report)
+        _working_tree_impact(project, head_index, "staged", staged_markdown)
+        _assert_staged_offset_report(_read_markdown_report(staged_markdown))
+
+        unstaged_checkout = (
+            "# unstaged checkout offset 1\n"
+            "# unstaged checkout offset 2\n"
+            "# unstaged checkout offset 3\n" + staged_checkout
+        )
+        checkout.write_text(unstaged_checkout, encoding="utf-8")
+        unstaged_pricing = (
+            "# unstaged pricing offset 1\n"
+            "# unstaged pricing offset 2\n"
+            "# unstaged pricing offset 3\n" + staged_version
+        ).replace("amount * 0.05", "amount * 0.07", 1)
+        pricing.write_text(unstaged_pricing, encoding="utf-8")
+        staged_snapshot = root / "staged-baseline"
+        unstaged_index = root / "atlas-staged-index"
+        _scan_index_snapshot(project, staged_snapshot, unstaged_index)
 
         unstaged_markdown = reports / "unstaged-impact.md"
-        unstaged_report = _working_tree_impact(project, index, "unstaged")
-        _assert_tax_report(unstaged_report)
-        _working_tree_impact(project, index, "unstaged", unstaged_markdown)
-        _assert_tax_report(_read_markdown_report(unstaged_markdown))
-
-        checkout = project / "src" / "checkout.py"
-        checkout_original = checkout.read_text(encoding="utf-8")
-        checkout.write_text(
-            "# staged offset 1\n# staged offset 2\n# staged offset 3\n"
-            + checkout_original,
-            encoding="utf-8",
-        )
-        _git(project, "add", "--", "src/checkout.py")
-        staged_offset_report = _working_tree_impact(project, index, "staged")
-        _assert_contains(
-            staged_offset_report,
-            "build_invoice",
-            "src/checkout.py:4",
-            "源码：return amount - calculate_discount(amount)",
-        )
-        _assert_excludes(staged_offset_report, "源码：# staged offset 3")
-
-        checkout.write_text(
-            "# unstaged offset 1\n# unstaged offset 2\n# unstaged offset 3\n"
-            + checkout.read_text(encoding="utf-8"),
-            encoding="utf-8",
-        )
-        staged_snapshot = root / "staged-baseline"
-        staged_snapshot.mkdir()
-        _git(project, "checkout-index", "--all", f"--prefix={staged_snapshot}/")
-        unstaged_index = root / "atlas-staged-index"
-        _run_cli(project, "scan", str(staged_snapshot), "--out", str(unstaged_index))
-        unstaged_offset_report = _working_tree_impact(
-            project, unstaged_index, "unstaged"
-        )
-        _assert_contains(
-            unstaged_offset_report,
-            "estimate_tax",
-            "src/checkout.py:10",
-            "源码：return calculate_tax(amount)",
-        )
-        _assert_excludes(
-            unstaged_offset_report,
-            "源码：return amount - calculate_discount(amount)",
-        )
+        unstaged_report = _working_tree_impact(project, unstaged_index, "unstaged")
+        _assert_unstaged_offset_report(unstaged_report)
+        _working_tree_impact(project, unstaged_index, "unstaged", unstaged_markdown)
+        _assert_unstaged_offset_report(_read_markdown_report(unstaged_markdown))
 
         flags = project / "src" / "flags.py"
         flags_original = flags.read_text(encoding="utf-8")
         flags.write_text(
             flags_original.replace(
                 "def is_enabled(value):\n",
-                "def is_enabled(value):\n"
-                "    if value is None:\n"
-                "        return False\n",
+                "def is_enabled(value):\n    if value is None:\n        return False\n",
                 1,
             ),
             encoding="utf-8",
         )
-        insertion_report = _working_tree_impact(project, index, "unstaged")
+        insertion_report = _working_tree_impact(project, unstaged_index, "unstaged")
         _assert_insertion_report(insertion_report)
 
         flags.write_text(
@@ -342,7 +377,7 @@ def main() -> int:
             encoding="utf-8",
         )
         _git(project, "add", "--", "src/flags.py")
-        deletion_report = _working_tree_impact(project, index, "staged")
+        deletion_report = _working_tree_impact(project, head_index, "staged")
         _assert_contains(deletion_report, "read_config")
         _assert_excludes(deletion_report, "fallback_enabled")
 
@@ -351,14 +386,17 @@ def main() -> int:
             "CACHE_ENABLED = False\nFEATURE_ENABLED = False\n",
             encoding="utf-8",
         )
-        unmapped_report = _working_tree_impact(project, index, "unstaged")
-        _assert_unmapped_constant_report(unmapped_report)
+        staged_snapshot = root / "staged-baseline-after-flags"
+        unstaged_index = root / "atlas-staged-index-after-flags"
+        _scan_index_snapshot(project, staged_snapshot, unstaged_index)
+        relocated_report = _working_tree_impact(project, unstaged_index, "unstaged")
+        _assert_relocated_constant_report(relocated_report)
 
         _git(project, "rm", "--", "src/retired.py")
         notes = project / "docs" / "notes.txt"
         notes.write_text("Updated documentation.\n", encoding="utf-8")
         _git(project, "add", "--", "docs/notes.txt")
-        deletion_report = _working_tree_impact(project, index, "staged")
+        deletion_report = _working_tree_impact(project, head_index, "staged")
         _assert_deleted_and_unsupported_report(deletion_report)
 
     print(

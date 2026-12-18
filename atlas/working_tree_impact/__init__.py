@@ -5,11 +5,12 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from atlas.change_impact_query import analyze as analyze_change_impact
-from codebase_atlas.indexer import _read_atlas_index
+from codebase_atlas.indexer import _read_atlas_index, parse_module
 
 __all__ = ["analyze", "render_checklist", "render_text"]
 
@@ -73,9 +74,7 @@ def _changed_paths(repo: Path, scope: str) -> list[dict[str, str]]:
     return sorted(changed, key=lambda item: item["path"])
 
 
-def _line_changes(
-    repo: Path, scope: str, path: str
-) -> dict[str, Any]:
+def _line_changes(repo: Path, scope: str, path: str) -> dict[str, Any]:
     result = _git(
         repo,
         *_diff_arguments(scope),
@@ -90,15 +89,24 @@ def _line_changes(
     has_hunk = False
     is_binary = False
     old_line = 0
+    hunks = []
     old_count_value = 0
     for raw_line in result.stdout.splitlines():
         if raw_line.startswith((b"Binary files ", b"GIT binary patch")):
             is_binary = True
         match = _HUNK.match(raw_line)
         if match:
-            old_start, old_count, _new_start, _new_count = match.groups()
+            old_start, old_count, new_start, new_count = match.groups()
             old_count_value = int(old_count or b"1")
             old_line = int(old_start) - (1 if old_count_value else 0)
+            hunks.append(
+                {
+                    "old_start": int(old_start),
+                    "old_count": int(old_count or b"1"),
+                    "new_start": int(new_start),
+                    "new_count": int(new_count or b"1"),
+                }
+            )
             if old_count_value == 0:
                 insertion_points.add(int(old_start))
             has_hunk = True
@@ -120,6 +128,7 @@ def _line_changes(
         "deleted_lines": deleted_lines,
         "has_hunk": has_hunk,
         "binary": is_binary,
+        "hunks": hunks,
     }
 
 
@@ -168,7 +177,9 @@ def _symbols_for_lines(
             continue
         identity = str(symbol.get("id") or "")
         if not identity:
-            identity = f"{symbol.get('qualname') or symbol.get('name')}:{start}:{anonymous}"
+            identity = (
+                f"{symbol.get('qualname') or symbol.get('name')}:{start}:{anonymous}"
+            )
             anonymous += 1
         matches[identity] = {**symbol, "_impact_start": start, "_impact_end": end}
 
@@ -242,15 +253,98 @@ def _read_baseline_source(
 
 
 def _definition_source(
-    symbol: dict[str, Any], source: str | None
+    symbol: dict[str, Any],
+    source: str | None,
+    line_mapper: Any = None,
 ) -> str:
     if source is not None:
         lines = source.splitlines()
         start = _line_number(symbol.get("start_lineno", symbol.get("lineno")))
         end = _line_number(symbol.get("end_lineno"), start)
+        if line_mapper is not None:
+            mapped_start = line_mapper(start)
+            if mapped_start is None:
+                return ""
+            mapped_lines = [
+                mapped
+                for old_line in range(start, max(start, end) + 1)
+                if (mapped := line_mapper(old_line)) is not None
+            ]
+            if not mapped_lines:
+                return ""
+            start = mapped_start
+            end = max(mapped_lines)
         if 1 <= start <= len(lines):
             return "\n".join(lines[start - 1 : max(start, end)])
+        return ""
     return str(symbol.get("source") or "")
+
+
+def _map_old_line(line: int, hunks: list[dict[str, int]]) -> int | None:
+    offset = 0
+    for hunk in hunks:
+        old_start = hunk["old_start"]
+        old_count = hunk["old_count"]
+        new_start = hunk["new_start"]
+        new_count = hunk["new_count"]
+        if old_count == 0:
+            if line <= old_start:
+                return line + offset
+            offset += new_count
+            continue
+        old_end = old_start + old_count - 1
+        if line < old_start:
+            return line + offset
+        if line <= old_end:
+            if new_count == 0:
+                return None
+            return new_start + min(line - old_start, new_count - 1)
+        offset += new_count - old_count
+    return line + offset
+
+
+def _target_symbol(
+    symbol: dict[str, Any],
+    path: str,
+    source: str | None,
+    cache: dict[str, list[dict[str, Any]] | None],
+) -> dict[str, Any] | None:
+    if source is None:
+        return None
+    normalized = _normalize_path(path)
+    if normalized not in cache:
+        module_name = str(symbol.get("module") or "")
+        module = parse_module(Path(normalized), module_name, source.encode("utf-8"))
+        cache[normalized] = (
+            module.get("symbols") if not module.get("error") else None
+        )
+    target_symbols = cache[normalized]
+    if target_symbols is None:
+        return None
+    qualname = symbol.get("qualname")
+    kind = symbol.get("kind")
+    matches = [
+        candidate
+        for candidate in target_symbols
+        if candidate.get("qualname") == qualname and candidate.get("kind") == kind
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        return None
+
+    indexed_line = _line_number(symbol.get("lineno"))
+    nearest_distance = min(
+        abs(_line_number(candidate.get("lineno")) - indexed_line)
+        for candidate in matches
+    )
+    nearest = [
+        candidate
+        for candidate in matches
+        if abs(_line_number(candidate.get("lineno")) - indexed_line)
+        == nearest_distance
+    ]
+    return nearest[0] if len(nearest) == 1 else None
 
 
 def _direct_callers(
@@ -326,9 +420,7 @@ def analyze(
     project = _repository_root(requested_repo)
     changed = _changed_paths(project, scope)
     atlas_path = (
-        Path(index_path).expanduser()
-        if index_path is not None
-        else project / ".atlas"
+        Path(index_path).expanduser() if index_path is not None else project / ".atlas"
     )
     base_report: dict[str, Any] = {
         "project": str(project),
@@ -354,6 +446,7 @@ def analyze(
     symbols = _index_symbols(data) if not index_error else []
     source_cache: dict[str, str | None] = {}
     baseline_source_cache: dict[str, str | None] = {}
+    target_symbols_cache: dict[str, list[dict[str, Any]] | None] = {}
     file_reports = []
 
     for item in changed:
@@ -373,10 +466,8 @@ def analyze(
         if reason is None and not touched:
             reason = "差异行无法映射到现有索引中的符号范围。"
         selected_source = _read_selected_source(project, scope, path, source_cache)
-        definition_source = (
-            _read_baseline_source(project, scope, path, baseline_source_cache)
-            if item["status"] == "D"
-            else selected_source
+        baseline_source = _read_baseline_source(
+            project, scope, path, baseline_source_cache
         )
         file_record: dict[str, Any] = {
             "path": path,
@@ -398,14 +489,54 @@ def analyze(
             callers, caller_error = _direct_callers(
                 project, scope, symbol, atlas_path, baseline_source_cache
             )
+            indexed_line = _line_number(symbol.get("lineno"))
+            indexed_start = _line_number(
+                symbol.get("start_lineno", symbol.get("lineno"))
+            )
+
+            line_mapper = partial(_map_old_line, hunks=change["hunks"])
+
+            target_line = line_mapper(indexed_line)
+            target_start = line_mapper(indexed_start)
+            target_symbol = (
+                _target_symbol(symbol, path, selected_source, target_symbols_cache)
+                if selected_source is not None and item["status"] != "D"
+                else None
+            )
+            symbol_deleted = (
+                item["status"] == "D"
+                or target_start is None
+                or target_line is None
+                or (
+                    selected_source is not None
+                    and target_symbols_cache.get(_normalize_path(path)) is not None
+                    and target_symbol is None
+                )
+            )
+            use_target_source = (
+                not symbol_deleted
+                and selected_source is not None
+                and target_symbol is not None
+            )
+            if use_target_source:
+                target_line = _line_number(target_symbol.get("lineno"))
+            definition_line = (
+                target_line
+                if use_target_source and target_line is not None
+                else indexed_line
+            )
+            definition = _definition_source(
+                target_symbol if use_target_source else symbol,
+                selected_source if use_target_source else baseline_source,
+            )
             symbol_record = {
                 "id": str(symbol.get("id") or ""),
                 "name": _symbol_name(symbol),
                 "kind": str(symbol.get("kind") or "symbol"),
                 "path": path,
-                "line": _line_number(symbol.get("lineno")),
-                "change": "deleted" if item["status"] == "D" else "modified",
-                "source": _definition_source(symbol, definition_source),
+                "line": definition_line,
+                "change": "deleted" if symbol_deleted else "modified",
+                "source": definition,
                 "callers": callers,
             }
             if caller_error:
@@ -418,7 +549,11 @@ def analyze(
 
 
 def _scope_label(scope: str) -> str:
-    return "暂存区（HEAD → Git index）" if scope == "staged" else "未暂存工作区（Git index → 工作区）"
+    return (
+        "暂存区（HEAD → Git index）"
+        if scope == "staged"
+        else "未暂存工作区（Git index → 工作区）"
+    )
 
 
 def render_text(report: dict[str, Any]) -> str:
@@ -464,7 +599,9 @@ def render_text(report: dict[str, Any]) -> str:
 
 
 def _fence(source: str) -> str:
-    longest = max((len(match.group()) for match in re.finditer(r"`+", source)), default=0)
+    longest = max(
+        (len(match.group()) for match in re.finditer(r"`+", source)), default=0
+    )
     return "`" * max(3, longest + 1)
 
 
@@ -512,5 +649,7 @@ def render_checklist(report: dict[str, Any]) -> str:
         if not item.get("symbols") and not item.get("reason"):
             lines.extend(["", "- 未发现可映射的定义或调用关系。"])
         lines.append("")
-    lines.extend(["## 限制", "", *[f"- {item}" for item in report.get("limitations", [])]])
+    lines.extend(
+        ["## 限制", "", *[f"- {item}" for item in report.get("limitations", [])]]
+    )
     return "\n".join(lines).rstrip() + "\n"

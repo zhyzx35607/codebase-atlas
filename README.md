@@ -1125,6 +1125,8 @@ uv run atlas working-tree-impact --repo "$REPO" --scope unstaged \
 
 所选范围没有改动时会提示“没有发现差异文件。”；删除文件、静态分析不支持的文件及无法映射到索引符号的改动会在清单中标注相应状态或原因，不能据此视为已获得完整的符号级影响结论。Git diff 不包含未跟踪文件；先将新文件加入 Git 索引后再分析。分析结果基于静态索引，无法完整覆盖反射、动态导入、运行时派发等关系，也不等同于完整的运行时调用链。命令不会改动源码、Git 状态或索引；指定 `--output` 时会额外写入报告文件。
 
+运行 `uv run python scripts/smoke_working_tree_impact.py` 可在临时 Git 仓库中用真实 Atlas CLI 验证暂存和未暂存基线、行号与源码片段、删除和不支持文件、无改动提示及 Markdown 输出；脚本同时确认分析前后工作树和 Git 索引保持不变。
+
 与此不同，`change-impact-query` 不会发现 Git 改动，而是由用户手动指定一个文件或符号来查询影响范围。
 
 ## 查询变更文件的模块影响

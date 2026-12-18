@@ -8,9 +8,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
-
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 
@@ -112,7 +112,7 @@ def _assert_route(
     source = report.get("source")
     target = report.get("target")
     if not isinstance(source, dict) or not isinstance(target, dict):
-        raise AssertionError(f"路径报告缺少起点或终点节点：{report!r}")
+        raise TypeError(f"路径报告缺少起点或终点节点：{report!r}")
     if source.get("id") != expected_path[0] or target.get("id") != expected_path[-1]:
         raise AssertionError(f"路径端点与模块 ID 不符：{report!r}")
     _assert_node_location(source, project)
@@ -123,11 +123,11 @@ def _assert_route(
         raise AssertionError(f"路径边数量不正确：{edges!r}")
     if len(edges) != len(expected_edges):
         raise AssertionError(f"路径边位置数据数量不正确：{edges!r}")
-    adjacent = list(zip(expected_path, expected_path[1:]))
+    adjacent = list(pairwise(expected_path))
     actual_pairs = []
     for edge, expected_location in zip(edges, expected_edges, strict=True):
         if not isinstance(edge, dict):
-            raise AssertionError(f"路径边不是对象：{edge!r}")
+            raise TypeError(f"路径边不是对象：{edge!r}")
         pair = (edge.get("source"), edge.get("target"))
         actual_pairs.append(pair)
         if pair not in adjacent:
@@ -171,7 +171,7 @@ def _query(
     except json.JSONDecodeError as error:
         raise AssertionError(f"module-route 未输出 JSON：{result.stdout!r}") from error
     if not isinstance(report, dict):
-        raise AssertionError(f"module-route JSON 根对象类型不正确：{report!r}")
+        raise TypeError(f"module-route JSON 根对象类型不正确：{report!r}")
     return report
 
 
@@ -184,7 +184,7 @@ def _assert_text_route(
     expected_path: tuple[str, ...],
     expected_edges: tuple[tuple[str, int, str], ...],
 ) -> None:
-    pairs = zip(expected_path, expected_path[1:], strict=False)
+    pairs = pairwise(expected_path)
     for (source, target), (path, line, statement) in zip(
         pairs, expected_edges, strict=True
     ):

@@ -3,12 +3,12 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
 
 from atlas.module_dependency_route import analyze
-
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 
@@ -63,7 +63,7 @@ def test_module_route_resolves_module_ids_and_normalized_relative_paths(
     assert by_path["path"] == expected_path
     assert by_id["path"] == expected_path
     assert [(edge["source"], edge["target"]) for edge in by_path["edges"]] == list(
-        zip(expected_path, expected_path[1:])
+        pairwise(expected_path)
     )
     assert by_path["edges"] == [
         {
@@ -102,8 +102,10 @@ def test_module_route_handles_same_module_cycles_and_unreachable_target(
     assert unreachable["path"] == []
     assert unreachable["edges"] == []
     assert unreachable["diagnostics"] == [
-        "无路径：未找到从 app.source 到 app.isolated 的静态导入依赖路径。"
-        "当前分析仅覆盖可静态解析到项目内 Python 模块的导入。"
+        (
+            "无路径：未找到从 app.source 到 app.isolated 的静态导入依赖路径。"
+            "当前分析仅覆盖可静态解析到项目内 Python 模块的导入。"
+        )
     ]
 
 

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections import deque
 import io
-from pathlib import Path
 import tokenize
+from collections import deque
+from pathlib import Path
 from typing import Any
 
 from atlas.module_graph import direct_dependencies
@@ -118,8 +118,10 @@ def analyze(root: str | Path, source: str, target: str) -> dict[str, Any]:
             "path": [],
             "edges": [],
             "diagnostics": [
-                f"无路径：未找到从 {source_id} 到 {target_id} 的静态导入依赖路径。"
-                "当前分析仅覆盖可静态解析到项目内 Python 模块的导入。"
+                (
+                    f"无路径：未找到从 {source_id} 到 {target_id} 的静态导入依赖路径。"
+                    "当前分析仅覆盖可静态解析到项目内 Python 模块的导入。"
+                )
             ],
         }
 

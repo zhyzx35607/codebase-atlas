@@ -129,7 +129,16 @@ def main() -> int:
             assert recovered[0] > original[0] and recovered[1] > original[1], (
                 "定义与调用必须分别移动到真实的新行号"
             )
-    except Exception as error:
+    except (
+        AssertionError,
+        OSError,
+        RuntimeError,
+        subprocess.SubprocessError,
+        json.JSONDecodeError,
+        KeyError,
+        StopIteration,
+        TypeError,
+    ) as error:
         print(
             f"恢复冒烟失败：{error}".replace(temporary_path, "<临时目录>"),
             file=sys.stderr,

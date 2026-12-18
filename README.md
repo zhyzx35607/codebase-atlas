@@ -4,7 +4,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [分别分析暂存与未暂存改动](#分别分析暂存与未暂存改动) · [变更文件的模块影响](#查询文件或符号的影响范围) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [分别分析暂存与未暂存改动](#分别分析暂存与未暂存改动) · [变更文件的模块影响](#查询文件或符号的影响范围) · [模块依赖路径](#查询模块之间的依赖路径) · [开发](#开发)
 
 ## 功能亮点
 
@@ -20,6 +20,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `large-files` 按文件大小或源码行数排序，生成可筛选、可离线浏览并链接回源码的大文件审查清单。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可编辑、可分享的 Mermaid 模块依赖图，或可离线浏览的 HTML 图表。Mermaid 节点显示直接依赖与被依赖数量，帮助定位依赖集中的模块。`graph` 还可同时导出 JSON 数据。
 - 使用 `module-deps` 查询指定模块的依赖关系，或用 `module-impact` 查找依赖该模块的直接模块；结果可在终端查看或导出。
+- 使用 `module-route` 查找两个模块之间的静态依赖路径，并以文本或 JSON 格式输出路径结果。
 - 使用 `change-module-impact` 按指定文件、当前工作区或 Git 基准/目标版本分析变更文件的模块影响，并可导出 Markdown。
 - 使用 `change-impact-query` 根据已索引文件或符号查询直接调用者和受影响模块，并可将 Markdown 报告导出到文件。
 - 分别分析 Git 暂存区和未暂存工作区改动时，使用本地已生成的 Atlas 索引解析可识别的静态影响；具体命令用法见下文。
@@ -665,6 +666,43 @@ uv run atlas module-impact examples/dependency_map/project sample_store/catalog.
 ```
 
 若模块不存在、路径无法匹配或项目没有已索引模块，命令会报告未找到模块并提供可用候选；若模块存在但没有直接依赖者，则返回正常的空结果。结果仅覆盖项目内可静态解析的直接导入和调用关系，不展开多层传递影响；外部依赖、未解析引用以及反射、动态导入或运行时派发等关系可能缺失。
+
+## 查询模块之间的依赖路径
+
+`atlas module-route <project> <source> <target> [--format text|json]` 查找两个模块间最短的静态导入路径。`<source>` 和 `<target>` 可使用模块 ID 或项目相对源码路径。在 Atlas 仓库根目录运行以下命令，即可在临时目录创建最小项目并查询入口到目录模块的路径。
+
+```sh
+ATLAS_DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/atlas-module-route.XXXXXX")
+curl -fsSL https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$ATLAS_DEMO_DIR/bin" sh
+export PATH="$ATLAS_DEMO_DIR/bin:$PATH"
+export UV_CACHE_DIR="$ATLAS_DEMO_DIR/uv-cache"
+export UV_PYTHON_INSTALL_DIR="$ATLAS_DEMO_DIR/python"
+export UV_PROJECT_ENVIRONMENT="$ATLAS_DEMO_DIR/venv"
+uv python install --no-bin 3.12
+uv sync --frozen --dev --python 3.12
+
+PROJECT="$ATLAS_DEMO_DIR/project"
+mkdir -p "$PROJECT/shop"
+cat > "$PROJECT/shop/__init__.py" <<'PY'
+PY
+cat > "$PROJECT/shop/app.py" <<'PY'
+from .service import get_price
+PY
+cat > "$PROJECT/shop/service.py" <<'PY'
+from .catalog import PRICE
+
+def get_price():
+    return PRICE
+PY
+cat > "$PROJECT/shop/catalog.py" <<'PY'
+PRICE = 12
+PY
+
+uv run atlas module-route "$PROJECT" shop.app shop.catalog
+uv run atlas module-route "$PROJECT" shop.app shop.catalog --format json
+```
+
+文本结果会列出 `shop.app → shop.service → shop.catalog`，并显示对应导入语句的位置。分析仅覆盖可静态解析的项目内 Python 导入，动态导入和运行时关系不在结果中。模块无法匹配时会报告候选项。没有可达路径时，命令会返回空路径和诊断信息。
 
 ## 生成模块变更风险热力图
 

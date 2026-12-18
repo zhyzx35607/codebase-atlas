@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from atlas.module_dependency_route import analyze
+
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+
+
+def _create_project(root: Path) -> None:
+    package = root / "app"
+    package.mkdir(parents=True)
+    modules = {
+        "__init__.py": "",
+        "source.py": "from .branch_one import relay\nfrom .branch_two import relay\n",
+        "branch_one.py": "from .target import finish\n",
+        "branch_two.py": "from .cycle_a import relay\n",
+        "cycle_a.py": "from .cycle_b import relay\n",
+        "cycle_b.py": "from .cycle_a import loop\nfrom .target import finish\n",
+        "target.py": "def finish():\n    return None\n",
+        "isolated.py": "def standalone():\n    return None\n",
+    }
+    for filename, source in modules.items():
+        (package / filename).write_text(source, encoding="utf-8")
+
+
+def _run(project: Path, source: str, target: str, *options: str):
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "atlas",
+            "module-route",
+            str(project),
+            source,
+            target,
+            *options,
+        ],
+        cwd=REPOSITORY,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_module_route_resolves_module_ids_and_normalized_relative_paths(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    _create_project(project)
+
+    by_path = analyze(project, "./app\\source.py", "app/target.py")
+    by_id = analyze(project, "app.source", "app.target")
+
+    expected_path = ["app.source", "app.branch_one", "app.target"]
+    assert by_path["path"] == expected_path
+    assert by_id["path"] == expected_path
+    assert [(edge["source"], edge["target"]) for edge in by_path["edges"]] == list(
+        zip(expected_path, expected_path[1:])
+    )
+    assert by_path["edges"] == [
+        {
+            "source": "app.source",
+            "target": "app.branch_one",
+            "path": "app/source.py",
+            "line": 1,
+            "statement": "from .branch_one import relay",
+        },
+        {
+            "source": "app.branch_one",
+            "target": "app.target",
+            "path": "app/branch_one.py",
+            "line": 1,
+            "statement": "from .target import finish",
+        },
+    ]
+
+
+def test_module_route_handles_same_module_cycles_and_unreachable_target(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    _create_project(project)
+
+    same_module = analyze(project, "app.target", "./app\\target.py")
+    assert same_module["path"] == ["app.target"]
+    assert same_module["edges"] == []
+    assert same_module["diagnostics"] == []
+
+    cyclic = analyze(project, "app.cycle_a", "app.target")
+    assert cyclic["path"] == ["app.cycle_a", "app.cycle_b", "app.target"]
+
+    unreachable = analyze(project, "app.source", "app.isolated")
+    assert unreachable["path"] == []
+    assert unreachable["edges"] == []
+    assert unreachable["diagnostics"] == [
+        "无路径：未找到从 app.source 到 app.isolated 的静态导入依赖路径。"
+        "当前分析仅覆盖可静态解析到项目内 Python 模块的导入。"
+    ]
+
+
+def test_module_route_cli_formats_text_and_json(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    _create_project(project)
+
+    text_result = _run(project, "app.source", "app.target")
+    assert text_result.returncode == 0, text_result.stderr
+    assert "路径：app.source → app.branch_one → app.target" in text_result.stdout
+    assert (
+        "app.source → app.branch_one（app/source.py:1，"
+        "from .branch_one import relay）" in text_result.stdout
+    )
+
+    json_result = _run(project, "app.source", "app.target", "--format", "json")
+    assert json_result.returncode == 0, json_result.stderr
+    report = json.loads(json_result.stdout)
+    assert report["source"]["id"] == "app.source"
+    assert report["target"]["id"] == "app.target"
+    assert report["path"] == ["app.source", "app.branch_one", "app.target"]
+    assert len(report["edges"]) == 2
+
+
+def test_module_route_cli_rejects_unknown_selectors_with_candidates(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    _create_project(project)
+
+    missing_source = _run(project, "app.sourc", "app.target")
+    assert missing_source.returncode != 0
+    assert "未找到模块：app.sourc" in missing_source.stderr
+    assert "app.source" in missing_source.stderr
+
+    missing_target = _run(project, "app.source", "app.targt")
+    assert missing_target.returncode != 0
+    assert "未找到模块：app.targt" in missing_target.stderr
+    assert "app.target" in missing_target.stderr
+
+
+def test_module_route_selectors_only_include_python_modules(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    _create_project(project)
+    rust_source = project / "src" / "lib.rs"
+    rust_source.parent.mkdir()
+    rust_source.write_text("pub fn native_entry() {}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="未找到模块：project"):
+        analyze(project, "project", "app.target")

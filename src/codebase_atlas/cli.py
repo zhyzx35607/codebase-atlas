@@ -769,6 +769,22 @@ def _parser() -> argparse.ArgumentParser:
     )
     module_deps_command.add_argument("--out", type=Path, help="输出文件路径")
 
+    module_route_command = commands.add_parser(
+        "module-route",
+        aliases=("module-dependency-route",),
+        help="查询两个模块之间的静态依赖路径",
+    )
+    module_route_command.add_argument("project", type=Path, help="要分析的项目目录")
+    module_route_command.add_argument("source", help="起始模块 ID 或项目相对路径")
+    module_route_command.add_argument("target", help="目标模块 ID 或项目相对路径")
+    module_route_command.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="输出格式（默认：text）",
+    )
+    module_route_command.add_argument("--out", type=Path, help="输出文件路径")
+
     module_impact_command = commands.add_parser(
         "module-impact", help="分析指定模块的依赖方及影响范围"
     )
@@ -2480,6 +2496,46 @@ def main(argv: list[str] | None = None) -> int:
                 output.write_text(contents, encoding="utf-8")
                 label = "Mermaid 图" if args.format == "mermaid" else "查询结果"
                 print(f"已写入{label}：{output.resolve()}")
+            else:
+                print(contents, end="")
+            return 0
+        if args.command in {"module-route", "module-dependency-route"}:
+            from atlas.module_dependency_route import analyze as analyze_module_route
+
+            report = analyze_module_route(
+                args.project.expanduser().resolve(), args.source, args.target
+            )
+            if args.format == "json":
+                contents = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+            else:
+                source = report["source"]
+                target = report["target"]
+                path = report["path"]
+                lines = [
+                    f"模块依赖路径：{source['id']} → {target['id']}",
+                    f"源模块：{source['id']}（{source['path']}）",
+                    f"目标模块：{target['id']}（{target['path']}）",
+                ]
+                if path:
+                    lines.append(f"路径：{' → '.join(path)}")
+                else:
+                    lines.append("路径：（无）")
+
+                if report["edges"]:
+                    lines.append("依赖边：")
+                    for edge in report["edges"]:
+                        lines.append(
+                            f"  {edge['source']} → {edge['target']}（"
+                            f"{edge['path']}:{edge['line']}，{edge['statement']}）"
+                        )
+                lines.extend(report["diagnostics"])
+                contents = "\n".join(lines) + "\n"
+
+            if args.out is not None:
+                output = args.out.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(contents, encoding="utf-8")
+                print(f"已写入模块依赖路径：{output}")
             else:
                 print(contents, end="")
             return 0

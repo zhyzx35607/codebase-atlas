@@ -57,6 +57,15 @@ git clone https://github.com/zhyzx35607/codebase-atlas.git codebase-atlas
 cd codebase-atlas
 ```
 
+如果本机已经安装 uv，可以在干净环境中直接同步项目和开发依赖。uv 会按 `pyproject.toml` 创建项目虚拟环境，默认位置是仓库根目录下的 `.venv`。
+
+```sh
+uv sync --dev
+uv run atlas --version
+```
+
+如果还没有 uv，先按照下面的命令安装到临时目录，再执行同样的 `uv sync --dev`。临时目录便于试用，删除该目录即可清理 uv、Python、缓存和虚拟环境。
+
 项目需要 Python 3.10 或更新版本。下面用 uv 安装 Python 3.12，并按 `uv.lock` 安装项目和开发依赖。工具、虚拟环境和缓存放在系统临时目录中。[uv 安装文档](https://docs.astral.sh/uv/getting-started/installation/)
 
 ```sh
@@ -102,12 +111,30 @@ atlas serve "$ATLAS_DEMO_DIR/index"
 
 搜索 JSON 保存为 `$ATLAS_DEMO_DIR/search.json`；`$ATLAS_DEMO_DIR/search.html` 是可直接用浏览器打开的独立报告，无需启动服务。符号引用清单保存为 `$ATLAS_DEMO_DIR/load-library-usage.md`。最后一条命令启动完整阅读页，打开终端显示的地址，默认是 `http://127.0.0.1:8000`；搜索 `Library` 或 `load_library`，点击结果查看定义和源码。按 `Ctrl+C` 停止服务。端口已被占用时，可给 `serve` 加上 `--port 8001`。[源码阅读路线示例](examples/reading_tours/README.md)
 
+### 用真实源码执行分析
+
+下面的命令直接分析当前仓库，而不是只演示命令格式。索引和报告写入系统临时目录，不会在仓库中留下生成文件。`scan` 首次读取源码并建立索引，后续的 `search`、`module-overview` 和 `dependency-map` 都基于这份真实索引或源码运行。
+
+```sh
+ATLAS_ANALYSIS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/atlas-analysis.XXXXXX")
+uv run atlas scan . --out "$ATLAS_ANALYSIS_DIR/index"
+uv run atlas search main --atlas "$ATLAS_ANALYSIS_DIR/index" --kind function
+uv run atlas module-overview --atlas "$ATLAS_ANALYSIS_DIR/index" \
+  --output "$ATLAS_ANALYSIS_DIR/module-overview.md"
+uv run atlas dependency-map . --format mermaid \
+  --out "$ATLAS_ANALYSIS_DIR/dependency-map.mmd"
+uv run atlas architecture-report . \
+  --html "$ATLAS_ANALYSIS_DIR/architecture-report.html"
+```
+
+终端会显示 `main` 函数的定义位置。`module-overview.md`、`dependency-map.mmd` 和 `architecture-report.html` 分别是模块概览、可编辑的 Mermaid 依赖图和离线架构报告。将 `.` 换成其他项目目录即可分析自己的项目，`--out` 和 `--atlas` 必须继续使用同一个索引目录。
+
 ### 分析自己的项目
 
 在本仓库根目录运行以下命令，为待分析项目建立索引并查询符号。先将 `PROJECT` 设置为待分析项目根目录，将 `INDEX` 设置为索引输出目录。再把 `ActualSymbol` 替换为项目中已有的函数、类或方法名，并把 `src/module.py` 替换为源码修改文件相对于项目根目录的路径。源码修改后运行增量刷新，再执行同一条搜索即可查看最新结果。最后一条 `serve` 命令会以前台方式启动本地浏览器服务。
 
 ```sh
-uv sync --frozen --dev
+uv sync --dev
 PROJECT=/path/to/project
 INDEX=/path/to/project-atlas
 uv run atlas scan "$PROJECT" --out "$INDEX"

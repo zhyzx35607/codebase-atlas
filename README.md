@@ -175,6 +175,19 @@ uv run atlas incremental-index /path/to/project --atlas /path/to/project/.atlas 
 
 单个文件解析失败时，Atlas 不会用不完整解析结果覆盖已有的有效记录。已有文件继续使用上一次成功解析的记录，失败路径会列入 `failed`；新增文件会保留解析错误记录并列入 `failed`。修复源码后再次运行同一条 `incremental-index` 命令即可重试，其他文件的成功更新和删除记录仍会保留。
 
+### 安装验证与恢复排查
+
+在仓库根目录同步依赖并运行 Ruff，再验证安装后的控制台查询与增量刷新：
+
+```sh
+uv sync && uv run ruff check .
+uv run python scripts/smoke_atlas_ruff_recovery.py
+```
+
+冒烟脚本在临时目录创建真实的跨文件 Python 项目，通过安装后的 `atlas` 入口建立索引并执行精确符号和调用查询；移动定义与调用代码后增量刷新，再核对结果路径和行号是否对应最新源码。若查询失败，先检查当前虚拟环境与 `--atlas` 路径；修改源码后重新运行增量索引和查询。
+
+排查远端检查失败时，先用 `git rev-parse HEAD` 获取本地完整提交 SHA，与失败任务记录的完整 HEAD 核对，再检查实际失败命令及 Ruff 输出中的规则编号、文件路径和行号。缺少对应日志时不要推测规则，也不要把另一提交上的 `pytest` 日志当作当前提交的 Ruff 结果。
+
 ## 查询最近受影响的文件和符号
 
 `affected` 根据增量索引摘要列出最近发生变化的文件，以及这些文件中可解析的符号、类型和源码行号。终端格式适合快速查看，JSON 格式便于脚本或评审工具继续处理。

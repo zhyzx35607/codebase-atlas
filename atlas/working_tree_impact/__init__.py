@@ -315,9 +315,7 @@ def _target_symbol(
     if normalized not in cache:
         module_name = str(symbol.get("module") or "")
         module = parse_module(Path(normalized), module_name, source.encode("utf-8"))
-        cache[normalized] = (
-            module.get("symbols") if not module.get("error") else None
-        )
+        cache[normalized] = module.get("symbols") if not module.get("error") else None
     target_symbols = cache[normalized]
     if target_symbols is None:
         return None
@@ -341,8 +339,7 @@ def _target_symbol(
     nearest = [
         candidate
         for candidate in matches
-        if abs(_line_number(candidate.get("lineno")) - indexed_line)
-        == nearest_distance
+        if abs(_line_number(candidate.get("lineno")) - indexed_line) == nearest_distance
     ]
     return nearest[0] if len(nearest) == 1 else None
 

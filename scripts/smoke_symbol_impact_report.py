@@ -251,6 +251,7 @@ def main() -> int:
             "# 符号影响报告：`legacy_total`",
             "应用/计算.py:5",
             "应用.计算.direct_caller",
+            "应用.计算.top_caller` — [`应用/计算.py:8",
             "关系类型：`call`",
         )
 

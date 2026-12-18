@@ -477,6 +477,8 @@ uv run atlas scan examples/symbol_calls/project --out "$SYMBOL_ATLAS"
 uv run atlas symbol-impact examples/symbol_calls/project --atlas "$SYMBOL_ATLAS" --symbol sample_app.billing.calculate_total --depth 2 --markdown "${TMPDIR:-/tmp}/symbol-impact.md"
 ```
 
+运行 `uv run python scripts/smoke_symbol_impact_report.py` 可在临时示例项目中通过真实 CLI 复验调用位置，并检查终端和 Markdown 报告；脚本会确认 Markdown 中的调用者及其文件行号。
+
 查询名称没有匹配项时，命令会提示未找到符号；同名符号对应多个定义时会列出候选位置，并提示改用限定名或符号 ID。
 
 ## 审阅无调用者函数候选

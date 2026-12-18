@@ -4,7 +4,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [变更文件的模块影响](#查询文件或符号的影响范围) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [分别分析暂存与未暂存改动](#分别分析暂存与未暂存改动) · [变更文件的模块影响](#查询文件或符号的影响范围) · [开发](#开发)
 
 ## 功能亮点
 
@@ -22,6 +22,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `module-deps` 查询指定模块的依赖关系，或用 `module-impact` 查找依赖该模块的直接模块；结果可在终端查看或导出。
 - 使用 `change-module-impact` 按指定文件、当前工作区或 Git 基准/目标版本分析变更文件的模块影响，并可导出 Markdown。
 - 使用 `change-impact-query` 根据已索引文件或符号查询直接调用者和受影响模块，并可将 Markdown 报告导出到文件。
+- 分别分析 Git 暂存区和未暂存工作区改动时，使用本地已生成的 Atlas 索引解析可识别的静态影响；具体命令用法见下文。
 - 使用 `module-risk-heatmap` 综合模块依赖复杂度与近期提交频率，排序查看值得优先关注的变更风险模块，并可导出 Markdown。
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
@@ -1107,6 +1108,27 @@ uv run atlas change-impact --repo /path/to/repo --working-tree --file src/servic
 
 示例命令初始化附带的小型 Git 项目，比较 `main` 到 `feature` 的提交差异。报告应列出变更函数 `shop.pricing.calculate_discount`、直接调用者 `shop.checkout.build_invoice`，以及两个模块摘要。HTML 中点击源码位置会跳到报告内嵌的源码摘录，并显示仓库相对路径和准确行号；新增或修改符号取目标版本源码，删除符号及其调用者取基准版本源码，因此无需先切换到报告涉及的提交。调用者仅列出 Atlas 静态解析到该符号的直接调用点，不追踪多层调用链，也无法完整覆盖反射、动态派发等运行时关系。工作区模式会比较 `HEAD` 与当前工作区，包含已修改、已暂存和未跟踪的源码文件。可重复指定 `--file 相对路径`，只分析列出的差异文件。无差异时会提示“没有发现差异文件。”；若改动没有可识别的函数或模块符号，则会明确提示。完整示例与端到端冒烟命令见[Git 改动影响示例](examples/change_impact/README.md)。
 
+## 分别分析暂存与未暂存改动
+
+`atlas working-tree-impact --repo PATH --scope staged|unstaged [--atlas INDEX] [--output REPORT.md]` 分开分析 Git 暂存区与未暂存的改动：`staged` 检查暂存区相对 `HEAD` 的变化，`unstaged` 检查工作区相对暂存区的变化。命令读取已有的本地 Atlas 索引，默认使用仓库内的 `.atlas`；不会自动扫描或刷新索引。由于命令按差异旧侧的行号映射索引符号，索引必须对应所选范围的旧侧基准：`staged` 对应 `HEAD`，`unstaged` 对应暂存区内容。应在目标改动前为对应基准快照建立并保留索引；不要在改动后直接对工作区重扫并将新索引用作旧侧索引，否则行号可能错位。用 `--atlas` 可指定该索引。该命令通过 `git diff` 获取改动，未跟踪文件不在分析范围内。
+
+例如，以下命令假设两个索引分别按对应范围的旧侧快照预先建立；若暂存区内容与 `HEAD` 相同，可以共用一个索引。`--output` 可将 Markdown 检查清单写入文件，终端报告仍会显示：
+
+```sh
+REPO=/path/to/repo
+INDEX_HEAD=/tmp/atlas-index-head
+INDEX_STAGED=/tmp/atlas-index-staged
+uv run atlas working-tree-impact --repo "$REPO" --scope staged --atlas "$INDEX_HEAD"
+uv run atlas working-tree-impact --repo "$REPO" --scope unstaged \
+  --atlas "$INDEX_STAGED" --output /tmp/unstaged-impact.md
+```
+
+所选范围没有改动时会提示“没有发现差异文件。”；删除文件、静态分析不支持的文件及无法映射到索引符号的改动会在清单中标注相应状态或原因，不能据此视为已获得完整的符号级影响结论。Git diff 不包含未跟踪文件；先将新文件加入 Git 索引后再分析。分析结果基于静态索引，无法完整覆盖反射、动态导入、运行时派发等关系，也不等同于完整的运行时调用链。命令不会改动源码、Git 状态或索引；指定 `--output` 时会额外写入报告文件。
+
+运行 `uv run python scripts/smoke_working_tree_impact.py` 可在临时 Git 仓库中用真实 Atlas CLI 验证暂存和未暂存基线、行号与源码片段、删除和不支持文件、无改动提示及 Markdown 输出；脚本同时确认分析前后工作树和 Git 索引保持不变。
+
+与此不同，`change-impact-query` 不会发现 Git 改动，而是由用户手动指定一个文件或符号来查询影响范围。
+
 ## 查询变更文件的模块影响
 
 `atlas change-module-impact --repo PATH (--file PATH ... | --working-tree | --base BASE --head HEAD) [--atlas INDEX] [--format text|markdown] [--out PATH]` 根据指定文件或 Git 改动分析相关模块的影响范围。三种输入方式任选其一：可重复传入 `--file` 指定仓库内路径，使用 `--working-tree` 检查当前工作区，或用 `--base` 与 `--head` 比较两个提交、分支或标签。默认索引为仓库下的 `.atlas`；也可用 `--atlas INDEX` 指定其他已生成的索引。默认输出文本，指定 `--format markdown` 可生成 Markdown；配合 `--out PATH` 保存报告，否则输出到终端。
@@ -1124,7 +1146,7 @@ atlas change-module-impact --repo /path/to/repo --base main --head feature --for
 
 ## 查询文件或符号的影响范围
 
-`atlas change-impact-query --repo PROJECT (--file PATH | --symbol NAME) [--atlas INDEX] [--markdown REPORT.md]` 根据已生成的静态索引查询影响范围。`--file` 使用项目相对路径，报告该文件的直接调用方和受影响模块；`--symbol` 使用符号名称或限定名，报告该符号的直接调用者和相关模块。报告会显示在终端；指定 `--markdown REPORT.md` 时，还会将同一报告导出为 Markdown 文件。
+`atlas change-impact-query --repo PROJECT (--file PATH | --symbol NAME) [--atlas INDEX] [--markdown REPORT.md]` 根据已生成的本地静态索引查询影响范围，不会根据 Git 状态发现改动。`--file` 使用项目相对路径，报告该文件的直接调用方和受影响模块；`--symbol` 使用符号名称或限定名，报告该符号的直接调用者和相关模块。报告会显示在终端；指定 `--markdown REPORT.md` 时，还会将同一报告导出为 Markdown 文件。
 
 本命令依赖 `scan` 建立的静态索引，不会自动扫描项目。源码变化后先重新运行 `scan`（或更新索引），再查询。下面使用仓库自带的调用者示例，先索引项目，再分别查询文件和符号影响：
 
@@ -1137,7 +1159,7 @@ uv run atlas change-impact-query --repo examples/callers/project \
   --atlas .atlas/change-impact-query --markdown .atlas/change-impact-query/discount-impact.md
 ```
 
-符号查询可定位到 `sample_store.checkout.build_invoice` 对 `calculate_discount` 的直接调用；报告中的模块范围来自索引可解析的静态关系，不代表完整的运行时调用链。反射、动态派发等关系可能无法识别。
+符号查询可定位到 `sample_store.checkout.build_invoice` 对 `calculate_discount` 的直接调用；报告中的模块范围来自索引可解析的静态关系，不代表完整的运行时调用链。反射、动态派发等关系可能无法识别。索引不会自动随源码变化更新；应先重新运行 `scan`（或更新索引），再查询。
 
 ## 开发
 

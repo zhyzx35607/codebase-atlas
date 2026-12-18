@@ -156,6 +156,11 @@ from atlas.todo_map.render import render_html as render_todo_map_html
 from atlas.todo_map.render import render_json as render_todo_map_json
 from atlas.todo_map.render import render_markdown as render_todo_map_markdown
 from atlas.todo_map.render import render_terminal as render_todo_map_terminal
+from atlas.working_tree_impact import analyze as analyze_working_tree_impact
+from atlas.working_tree_impact import (
+    render_checklist as render_working_tree_impact_checklist,
+)
+from atlas.working_tree_impact import render_text as render_working_tree_impact_text
 
 from . import __version__
 from .api_catalog import (
@@ -1227,6 +1232,38 @@ def _parser() -> argparse.ArgumentParser:
         help="将 Markdown 报告写入指定路径",
     )
 
+    working_tree_impact_command = commands.add_parser(
+        "working-tree-impact",
+        help="分别分析暂存或未暂存的工作区改动影响",
+        description="使用已有 Atlas 索引分析 Git 暂存区或未暂存改动；不会自动刷新索引。",
+    )
+    working_tree_impact_command.add_argument(
+        "--repo",
+        type=Path,
+        required=True,
+        metavar="仓库目录",
+        help="本地 Git 仓库目录",
+    )
+    working_tree_impact_command.add_argument(
+        "--scope",
+        choices=("staged", "unstaged"),
+        required=True,
+        metavar="范围",
+        help="改动范围：staged（暂存区）或 unstaged（未暂存工作区）",
+    )
+    working_tree_impact_command.add_argument(
+        "--atlas",
+        type=Path,
+        metavar="索引路径",
+        help="已有 Atlas 目录或 index.json（默认：仓库/.atlas；不会重新索引）",
+    )
+    working_tree_impact_command.add_argument(
+        "--output",
+        type=Path,
+        metavar="报告路径",
+        help="将 Markdown 检查清单写入指定路径（默认仅输出终端报告）",
+    )
+
     impact_command = commands.add_parser(
         "impact", help="查看符号的调用者、导入者、相关测试和受影响路由"
     )
@@ -1653,6 +1690,52 @@ def _write_change_review_map(repo: Path, output: Path, content: str) -> Path:
         raise ValueError("报告路径必须位于被分析仓库和 Git 元数据目录之外。")
     if target.exists() and not target.is_file():
         raise ValueError(f"报告路径必须指向普通文件：{target}")
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=target.parent, delete=False
+        ) as handle:
+            temporary = Path(handle.name)
+            handle.write(content)
+        temporary.replace(target)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return target
+
+
+def _write_working_tree_impact_checklist(
+    repo: Path, index_path: Path, output: Path, content: str
+) -> Path:
+    repo = repo.expanduser().resolve()
+    output = output.expanduser()
+    _, atlas_directory, _ = _read_atlas_index(index_path)
+    try:
+        target = output.resolve()
+        parent = output.parent.resolve()
+    except RuntimeError as error:
+        raise ValueError(f"无法解析检查清单路径：{output}") from error
+
+    protected = [repo, atlas_directory.resolve()]
+    for option in ("--absolute-git-dir", "--git-common-dir"):
+        result = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", option],
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode:
+            detail = os.fsdecode(result.stderr).strip()
+            raise ValueError(f"无法确定 Git 元数据目录：{detail or repo}")
+        path = repo / os.fsdecode(result.stdout.removesuffix(b"\n"))
+        protected.append(path.resolve())
+
+    candidates = (Path(os.path.abspath(output)), parent / output.name, target)
+    if any(path.is_relative_to(root) for path in candidates for root in protected):
+        raise ValueError("检查清单必须写在仓库、Git 元数据和 Atlas 索引目录之外。")
+    if target.exists() and not target.is_file():
+        raise ValueError(f"检查清单路径必须指向普通文件：{target}")
 
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
@@ -2957,6 +3040,22 @@ def main(argv: list[str] | None = None) -> int:
                     render_changed_files_test_map_markdown(report), encoding="utf-8"
                 )
                 print(f"已生成变更文件测试地图：{output}")
+            return 0
+        if args.command == "working-tree-impact":
+            report = analyze_working_tree_impact(
+                args.repo,
+                scope=args.scope,
+                index_path=args.atlas,
+            )
+            print(render_working_tree_impact_text(report), end="")
+            if args.output is not None:
+                output = _write_working_tree_impact_checklist(
+                    Path(report["project"]),
+                    args.atlas or Path(report["project"]) / ".atlas",
+                    args.output,
+                    render_working_tree_impact_checklist(report),
+                )
+                print(f"已生成工作区改动影响检查清单：{output}")
             return 0
         if args.command == "impact":
             legacy_invocation = args.symbol is not None

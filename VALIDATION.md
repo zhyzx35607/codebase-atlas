@@ -1,5 +1,13 @@
 # Validation record
 
+## 2026-12-18（UTC）Round 3：本地 Git 改动影响格式修复与完整验收
+
+本轮基于 `a459bd9`，仅修复 `atlas/working_tree_impact/__init__.py` 两处 Ruff 断行，不改变逻辑、测试或 CI 配置。以 Python `3.12.16`、uv `0.13.10` 和已有离线依赖缓存，逐条原样执行 `.github/workflows/ci.yml` 的 28 条命令，全部退出 0：253 项测试、23 项 CLI 冒烟、Ruff（338 个文件格式正确）及构建均通过。
+
+真实临时 Git 仓库验收覆盖暂存与未暂存范围隔离、正式 CLI 建立索引、定义与直接调用源码片段、Markdown 检查清单、无改动、删除、无法解析及不支持文件的范围说明。扫描和查询前后，Git 状态、暂存区条目与 index 原始字节、两类 diff 及全部工作树文件内容的快照一致；没有修改用户内容。环境值隔离、敏感默认值脱敏测试及 secret 扫描也通过。
+
+完整可重放脚本、正式命令、逐条退出码、全部输出和前后快照见 [本轮验收记录](examples/working_tree_impact/verification.md)，不以旧使命或旧 SHA 的记录代替本轮证据。
+
 ## 2026-12-16 Round 3：Ruff 修复与索引刷新复核
 
 本轮代码验证对象为 `b7d517e0f18bae94383374937ab6b7265556e116`。CI 指定 Python 3.12 环境（uv `0.13.10`；pytest 环境 Python `3.12.16`）。依赖同步成功后，按 `.github/workflows/ci.yml` 顺序执行：

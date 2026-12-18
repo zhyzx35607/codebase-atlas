@@ -104,7 +104,7 @@ atlas serve "$ATLAS_DEMO_DIR/index"
 
 ### 分析自己的项目
 
-在本仓库根目录运行以下命令，为待分析项目建立索引并查询符号。先将 `PROJECT` 设置为待分析项目根目录，将 `INDEX` 设置为索引输出目录。再把 `ActualSymbol` 替换为项目中已有的函数、类或方法名，并把 `src/module.py` 替换为源码修改文件相对于项目根目录的路径。源码修改后运行增量刷新，再执行同一条搜索即可查看最新结果。最后一条 `serve` 命令会以前台方式启动本地浏览器服务。
+在本仓库根目录运行以下命令，为待分析项目建立索引并查询函数。先将 `PROJECT` 设置为待分析项目根目录，将 `INDEX` 设置为索引输出目录。再把 `ActualSymbol` 替换为项目中已有的函数名，并把 `src/module.py` 替换为源码修改文件相对于项目根目录的路径。示例中的 `--kind function` 会将结果限制为函数；查询类或方法时，分别将筛选值改为 `class` 或 `method`。源码修改后运行增量刷新，再执行同一条搜索即可查看最新结果。最后一条 `serve` 命令会以前台方式启动本地浏览器服务。
 
 ```sh
 uv sync --frozen --dev
@@ -177,16 +177,21 @@ uv run atlas incremental-index /path/to/project --atlas /path/to/project/.atlas 
 
 ### 安装验证与恢复排查
 
-在仓库根目录同步依赖并运行 Ruff，再验证安装后的控制台查询与增量刷新：
+在仓库根目录按锁文件同步开发依赖并运行 Ruff，再验证安装后的控制台查询与增量刷新。命令用 `&&` 串联，任一步失败都会停止后续步骤：
 
 ```sh
-uv sync && uv run ruff check .
-uv run python scripts/smoke_atlas_ruff_recovery.py
+uv sync --frozen --dev --python 3.12 && \
+  uv run ruff check . && \
+  uv run python scripts/smoke_atlas_ruff_recovery.py
 ```
 
-冒烟脚本在临时目录创建真实的跨文件 Python 项目，通过安装后的 `atlas` 入口建立索引并执行精确符号和调用查询；移动定义与调用代码后增量刷新，再核对结果路径和行号是否对应最新源码。若查询失败，先检查当前虚拟环境与 `--atlas` 路径；修改源码后重新运行增量索引和查询。
+若已按上文安装并激活虚拟环境，也可直接运行 `python scripts/smoke_atlas_ruff_recovery.py`。脚本调用当前 Python 环境中安装的正式 `atlas` 入口，无需全局安装或配置 `PYTHONPATH`。
 
-排查远端检查失败时，先用 `git rev-parse HEAD` 获取本地完整提交 SHA，与失败任务记录的完整 HEAD 核对，再检查实际失败命令及 Ruff 输出中的规则编号、文件路径和行号。缺少对应日志时不要推测规则，也不要把另一提交上的 `pytest` 日志当作当前提交的 Ruff 结果。
+冒烟脚本在临时目录创建真实的跨文件 Python 项目，建立索引并执行精确符号和调用查询，校验 JSON 结构、唯一匹配定义、跨文件调用，以及定义和调用的路径、行号与源码文本；插入空行移动定义与调用代码后增量刷新，再核对结果是否对应最新源码，且两处行号确实发生变化。校验失败会返回非零退出码。
+
+依赖或 Ruff 失败时，按实际错误修复后重跑命令链；冒烟失败时，先检查当前虚拟环境与已安装的 `atlas` 入口，再根据脚本输出定位失败命令。对自己的项目查询失败时，核对 `--atlas` 是否指向本项目索引；修复源码后，重新运行同一条 `incremental-index` 和查询命令。
+
+排查远端检查失败时，先用 `git rev-parse HEAD` 获取本地完整提交 SHA，与失败任务记录的完整 HEAD 核对，再检查实际失败命令及 Ruff 输出中的规则编号、文件路径和行号。缺少对应日志时不要推测规则，也不要把另一提交上的 `pytest` 日志当作当前提交的 Ruff 结果；本地检查通过不代表当前 HEAD 的远端 CI 已通过。
 
 ## 查询最近受影响的文件和符号
 

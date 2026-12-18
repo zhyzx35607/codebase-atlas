@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import runpy
 import subprocess
 import sys
@@ -58,6 +59,8 @@ def test_recovery_smoke_uses_installed_cli_and_cleans_temporary_project(
     assert "恢复后核对：定义 catalog.py:3；调用 checkout.py:7" in output.out
     assert "lookup(product_id)" in output.out
     assert "恢复冒烟通过" in output.out
+    assert "$ atlas scan " in output.out
+    assert str(Path(sys.executable).with_name("atlas")) not in output.out
     assert "<临时目录>" in output.out
     assert str(temporary_root) not in output.out
     assert not output.err
@@ -101,3 +104,72 @@ def test_recovery_smoke_rejects_stale_positions_after_source_moves(
     assert "恢复冒烟通过" not in output.out
     assert str(tmp_path) not in output.out + output.err
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("python_arguments", "python_optimize"),
+    [(["-O"], None), ([], "1")],
+    ids=["interpreter-flag", "environment-variable"],
+)
+def test_recovery_smoke_rejects_stale_positions_with_optimization(
+    python_arguments: list[str],
+    python_optimize: str | None,
+    tmp_path: Path,
+) -> None:
+    repository = Path(__file__).parents[1]
+    temporary_root = tmp_path / "temporary"
+    temporary_root.mkdir()
+    environment = os.environ.copy()
+    environment.pop("PYTHONOPTIMIZE", None)
+    if python_optimize is not None:
+        environment["PYTHONOPTIMIZE"] = python_optimize
+    environment["TMPDIR"] = str(temporary_root)
+    bootstrap = """
+import runpy
+import subprocess
+import sys
+
+if sys.flags.optimize < 1:
+    raise RuntimeError("Python optimization is not enabled")
+
+original_run = subprocess.run
+original_report = None
+
+def substitute_stale_query(command, **arguments):
+    global original_report
+    result = original_run(command, **arguments)
+    if command[1] == "symbol-query" and result.returncode == 0:
+        if original_report is None:
+            original_report = result.stdout
+        else:
+            return subprocess.CompletedProcess(
+                command, result.returncode, original_report, result.stderr
+            )
+    return result
+
+subprocess.run = substitute_stale_query
+runpy.run_path(sys.argv[1], run_name="__main__")
+"""
+    result = subprocess.run(
+        [
+            sys.executable,
+            *python_arguments,
+            "-c",
+            bootstrap,
+            str(repository / "scripts" / "smoke_atlas_ruff_recovery.py"),
+        ],
+        cwd=tmp_path,
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert result.returncode == 1
+    assert "初次核对：定义 catalog.py:1；调用 checkout.py:4" in result.stdout
+    assert "恢复冒烟失败：定义行与真实源码不一致" in result.stderr
+    assert "恢复冒烟通过" not in result.stdout
+    assert "<临时目录>" in result.stdout
+    assert str(temporary_root) not in result.stdout + result.stderr
+    assert not list(temporary_root.iterdir())

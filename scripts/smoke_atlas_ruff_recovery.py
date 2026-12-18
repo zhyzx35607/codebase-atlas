@@ -16,7 +16,7 @@ def run_cli(arguments: list[str], project: Path, root: Path) -> str:
     command = [str(Path(sys.executable).with_name("atlas")), *arguments]
     environment = os.environ.copy()
     environment.pop("PYTHONPATH", None)
-    print("$ " + shlex.join(command).replace(str(root), "<临时目录>"))
+    print("$ " + shlex.join(["atlas", *arguments]).replace(str(root), "<临时目录>"))
     result = subprocess.run(
         command,
         cwd=project,
@@ -37,13 +37,18 @@ def run_cli(arguments: list[str], project: Path, root: Path) -> str:
 
 
 def verify_query(payload: dict[str, Any], project: Path, phase: str) -> tuple[int, int]:
-    assert payload["schema"] == "codebase-atlas.symbol-query.v1", "查询结构不正确"
+    if payload["schema"] != "codebase-atlas.symbol-query.v1":
+        raise AssertionError("查询结构不正确")
     data = payload["data"]
-    assert data["exact"] is True and data["with_calls"] is True, "未执行精确调用查询"
-    assert data["match_count"] == len(data["results"]) == 1, "定义数量不正确"
+    if data["exact"] is not True or data["with_calls"] is not True:
+        raise AssertionError("未执行精确调用查询")
+    if not (data["match_count"] == len(data["results"]) == 1):
+        raise AssertionError("定义数量不正确")
     definition = data["results"][0]
-    assert definition["name"] == "find_product", "返回了错误的符号"
-    assert definition["path"] == "catalog.py", "定义路径不正确"
+    if definition["name"] != "find_product":
+        raise AssertionError("返回了错误的符号")
+    if definition["path"] != "catalog.py":
+        raise AssertionError("定义路径不正确")
     definition_text = (project / definition["path"]).read_text(encoding="utf-8")
     definition_lines = definition_text.splitlines(keepends=True)
     definition_line = next(
@@ -51,23 +56,25 @@ def verify_query(payload: dict[str, Any], project: Path, phase: str) -> tuple[in
         for number, text in enumerate(definition_lines, start=1)
         if text.startswith("def find_product(")
     )
-    assert definition["line"] == definition_line, "定义行与真实源码不一致"
-    assert definition["source"] == "".join(definition_lines[definition_line - 1 :]), (
-        "定义文本与真实源码不一致"
-    )
-    assert len(definition["calls"]) == 1, "跨文件调用数量不正确"
+    if definition["line"] != definition_line:
+        raise AssertionError("定义行与真实源码不一致")
+    if definition["source"] != "".join(definition_lines[definition_line - 1 :]):
+        raise AssertionError("定义文本与真实源码不一致")
+    if len(definition["calls"]) != 1:
+        raise AssertionError("跨文件调用数量不正确")
     call = definition["calls"][0]
-    assert call["path"] == "checkout.py", "调用路径不正确"
+    if call["path"] != "checkout.py":
+        raise AssertionError("调用路径不正确")
     call_lines = (project / call["path"]).read_text(encoding="utf-8").splitlines()
     call_line = next(
         number
         for number, text in enumerate(call_lines, start=1)
         if text.strip().startswith("return lookup(")
     )
-    assert call["line"] == call_line, "调用行与真实源码不一致"
-    assert call["source"] == call_lines[call_line - 1].strip().removeprefix(
-        "return "
-    ), "调用文本与真实源码不一致"
+    if call["line"] != call_line:
+        raise AssertionError("调用行与真实源码不一致")
+    if call["source"] != call_lines[call_line - 1].strip().removeprefix("return "):
+        raise AssertionError("调用文本与真实源码不一致")
     print(
         f"{phase}核对：定义 catalog.py:{definition_line}；"
         f"调用 checkout.py:{call_line} → {call['source']}"
@@ -126,9 +133,8 @@ def main() -> int:
             recovered = verify_query(
                 json.loads(run_cli(query, project, root)), project, "恢复后"
             )
-            assert recovered[0] > original[0] and recovered[1] > original[1], (
-                "定义与调用必须分别移动到真实的新行号"
-            )
+            if not (recovered[0] > original[0] and recovered[1] > original[1]):
+                raise AssertionError("定义与调用必须分别移动到真实的新行号")
     except (
         AssertionError,
         OSError,

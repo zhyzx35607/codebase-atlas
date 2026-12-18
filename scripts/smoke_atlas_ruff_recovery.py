@@ -44,16 +44,15 @@ def verify_query(payload: dict[str, Any], project: Path, phase: str) -> tuple[in
     definition = data["results"][0]
     assert definition["name"] == "find_product", "返回了错误的符号"
     assert definition["path"] == "catalog.py", "定义路径不正确"
-    definition_lines = (
-        (project / definition["path"]).read_text(encoding="utf-8").splitlines()
-    )
+    definition_text = (project / definition["path"]).read_text(encoding="utf-8")
+    definition_lines = definition_text.splitlines(keepends=True)
     definition_line = next(
         number
         for number, text in enumerate(definition_lines, start=1)
         if text.startswith("def find_product(")
     )
     assert definition["line"] == definition_line, "定义行与真实源码不一致"
-    assert definition["source"] == "\n".join(definition_lines[definition_line - 1 :]), (
+    assert definition["source"] == "".join(definition_lines[definition_line - 1 :]), (
         "定义文本与真实源码不一致"
     )
     assert len(definition["calls"]) == 1, "跨文件调用数量不正确"

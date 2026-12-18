@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import posixpath
 from collections import defaultdict, deque
 from typing import Any
@@ -172,4 +173,9 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-__all__ = ["analyze", "render_markdown", "render_text"]
+def render_json(report: dict[str, Any]) -> str:
+    """Serialize an impact report as a readable JSON document."""
+    return json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+
+
+__all__ = ["analyze", "render_json", "render_markdown", "render_text"]

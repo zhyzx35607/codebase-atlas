@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -219,6 +220,47 @@ def test_change_module_impact_repeated_files_use_default_atlas_and_show_transiti
     assert "app.outer → app.middle → app.core" in result.stdout
 
 
+def test_change_module_impact_accepts_indexed_module_id_selector(
+    tmp_path: Path,
+) -> None:
+    project = _init_change_project(tmp_path / "project")
+    _scan(project, project / ".atlas")
+
+    result = _run_change_module_impact(
+        "--repo",
+        str(project),
+        "--file",
+        "app.core",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "app.core" in result.stdout
+    assert "app.middle" in result.stdout
+    assert "app.outer" in result.stdout
+    assert "app.outer → app.middle → app.core" in result.stdout
+
+
+def test_change_module_impact_accepts_deleted_indexed_file_path(
+    tmp_path: Path,
+) -> None:
+    project = _init_change_project(tmp_path / "project")
+    _scan(project, project / ".atlas")
+    (project / "app" / "core.py").unlink()
+
+    result = _run_change_module_impact(
+        "--repo",
+        str(project),
+        "--file",
+        "app/core.py",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "app/core.py" in result.stdout
+    assert "app.core" in result.stdout
+    assert "app.middle" in result.stdout
+    assert "app.outer" in result.stdout
+
+
 def test_change_module_impact_working_tree_uses_default_atlas(
     tmp_path: Path,
 ) -> None:
@@ -279,6 +321,38 @@ def test_change_module_impact_base_head_accepts_index_file_and_writes_markdown(
     assert "`app.outer` → `app.middle` → `app.core`" in markdown
 
 
+def test_change_module_impact_json_includes_modules_and_complete_paths(
+    tmp_path: Path,
+) -> None:
+    project = _init_change_project(tmp_path / "project")
+    _scan(project, project / ".atlas")
+
+    result = _run_change_module_impact(
+        "--repo",
+        str(project),
+        "--file",
+        "app/core.py",
+        "--format",
+        "json",
+    )
+
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["changed_files"] == ["app/core.py"]
+    assert {module["id"] for module in report["changed_modules"]} == {"app.core"}
+
+    impacts_by_module = {impact["module"]["id"]: impact for impact in report["impacts"]}
+    assert {"app.middle", "app.outer"} <= impacts_by_module.keys()
+    assert impacts_by_module["app.middle"]["changed_module"] == "app.core"
+    assert impacts_by_module["app.middle"]["path"] == ["app.middle", "app.core"]
+    assert impacts_by_module["app.outer"]["changed_module"] == "app.core"
+    assert impacts_by_module["app.outer"]["path"] == [
+        "app.outer",
+        "app.middle",
+        "app.core",
+    ]
+
+
 def test_change_module_impact_counts_unique_downstream_modules(tmp_path: Path) -> None:
     project = _init_change_project(tmp_path / "project")
     _scan(project, project / ".atlas")
@@ -321,6 +395,7 @@ def test_change_module_impact_reports_unmatched_files_and_no_impact(
 ) -> None:
     project = _init_change_project(tmp_path / "project")
     _scan(project, project / ".atlas")
+    (project / "app" / "not_indexed.py").write_text("value = 1\n", encoding="utf-8")
 
     unmatched = _run_change_module_impact(
         "--repo", str(project), "--file", "app/not_indexed.py"
@@ -335,6 +410,45 @@ def test_change_module_impact_reports_unmatched_files_and_no_impact(
     assert no_impact.returncode == 0, no_impact.stderr
     assert "app.unrelated" in no_impact.stdout
     assert "未发现依赖变更模块的下游模块" in no_impact.stdout
+
+
+def test_change_module_impact_rejects_nonexistent_explicit_file(
+    tmp_path: Path,
+) -> None:
+    project = _init_change_project(tmp_path / "project")
+    _scan(project, project / ".atlas")
+
+    result = _run_change_module_impact(
+        "--repo",
+        str(project),
+        "--file",
+        "app/missing.py",
+    )
+
+    assert result.returncode != 0
+    assert "app/missing.py" in result.stderr
+    assert "文件不存在" in result.stderr
+
+
+def test_change_module_impact_rejects_file_outside_repository(
+    tmp_path: Path,
+) -> None:
+    project = _init_change_project(tmp_path / "project")
+    _scan(project, project / ".atlas")
+    outside = tmp_path / "outside.py"
+    outside.write_text("value = 1\n", encoding="utf-8")
+
+    result = _run_change_module_impact(
+        "--repo",
+        str(project),
+        "--file",
+        str(outside),
+    )
+
+    assert result.returncode != 0
+    assert str(outside) in result.stderr
+    assert "仓库" in result.stderr
+    assert any(marker in result.stderr for marker in ("范围", "内", "外"))
 
 
 def test_change_module_impact_missing_index_prompts_for_scan(

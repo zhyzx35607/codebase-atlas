@@ -264,6 +264,22 @@ def _tracked_working_tree_paths(repo: Path) -> list[str]:
     return sorted(paths)
 
 
+def _impact_root_from_cwd() -> Path:
+    current = Path.cwd().resolve()
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(current), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+    except OSError:
+        return current
+    if result.returncode or not result.stdout.strip():
+        return current
+    return Path(result.stdout.strip()).expanduser().resolve()
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = _ChineseArgumentParser(
         prog="codebase-atlas",
@@ -1339,9 +1355,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     impact_command.add_argument(
         "target",
-        help="符号名称（配合 --root 使用），或旧格式中的项目目录",
+        help="符号名称（默认从当前目录推断仓库根目录，可配合 --root），或旧格式中的项目目录",
     )
-    impact_command.add_argument("--root", type=Path, help="包含目标符号的仓库目录")
+    impact_command.add_argument(
+        "--root",
+        type=Path,
+        help="包含目标符号的仓库目录（默认：当前 Git 仓库根目录，非 Git 目录使用当前目录）",
+    )
     impact_command.add_argument(
         "--symbol",
         help="符号名、限定名、ID 或路由路径（旧格式项目优先命令）",
@@ -3326,12 +3346,10 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     output = render(report)
             else:
-                if args.root is None:
-                    parser.error("provide --root REPO when selecting a symbol")
                 if args.html is not None and args.format not in (None, "html"):
                     parser.error("--html cannot be combined with a non-HTML --format")
                 report = analyze_impact_report(
-                    args.root,
+                    args.root or _impact_root_from_cwd(),
                     args.target,
                     depth=args.depth,
                     scope=args.scope,

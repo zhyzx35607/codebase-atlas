@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from html.parser import HTMLParser
@@ -19,6 +20,40 @@ class _ReportLinks(HTMLParser):
             self.hrefs.extend(
                 value for name, value in attrs if name == "href" and value
             )
+
+
+def test_symbol_first_impact_uses_git_root_from_nested_directory(
+    tmp_path: Path,
+) -> None:
+    repository = Path(__file__).parents[1]
+    project = tmp_path / "project"
+    package = project / "app"
+    nested = package / "nested"
+    nested.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (nested / "__init__.py").write_text("", encoding="utf-8")
+    (package / "core.py").write_text(
+        "def selected():\n    return 1\n", encoding="utf-8"
+    )
+    (package / "api.py").write_text(
+        "from .core import selected\n\ndef caller():\n    return selected()\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "init", "--quiet", project], check=True)
+
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = str(repository)
+    result = subprocess.run(
+        [sys.executable, "-m", "atlas", "impact", "selected"],
+        cwd=nested,
+        check=True,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+
+    assert "app/core.py" in result.stdout
+    assert "app/api.py" in result.stdout
 
 
 def test_real_index_and_impact_report_walkthrough(tmp_path: Path) -> None:

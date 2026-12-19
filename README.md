@@ -1084,6 +1084,13 @@ uv run atlas impact CheckoutService --root examples/impact_report/sample_app --f
 
 `--depth` 控制追踪的依赖层数。`--scope production` 或 `--scope tests` 可按源码文件筛选关系记录，默认 `all` 会包含两类结果。相关测试仍会作为上下文列出。报告支持终端、JSON 和独立 HTML 格式。已有脚本仍可使用项目优先的命令形式 `atlas impact PROJECT --symbol SYMBOL`。
 
+符号优先的命令可以省略 `--root`：从 Git 仓库的任意子目录运行时，Atlas 会自动使用该仓库根目录；当前目录不在 Git 仓库中时，则只扫描当前目录。显式指定 `--root` 时仍按指定目录扫描：
+
+```sh
+cd /path/to/repo/src
+uv run atlas impact CheckoutService --depth 2
+```
+
 可以通过附带的示例项目体验分析流程：
 
 ```sh
@@ -1276,6 +1283,19 @@ atlas change-module-impact --repo /path/to/repo --base main --head feature --for
 atlas change-impact-query --repo . --working-tree
 ```
 
+如果从仓库的子目录运行，`--repo` 仍按当前工作目录解析；例如从 `src` 目录查询整个仓库的工作区改动：
+
+```sh
+cd /path/to/repo/src
+atlas change-impact-query --repo .. --working-tree
+```
+
+此时省略 `--atlas` 会读取 `/path/to/repo/.atlas`。如果改用 `--file`，路径仍须相对于仓库根目录，而不是当前子目录：
+
+```sh
+atlas change-impact-query --repo .. --file src/service.py
+```
+
 下面使用仓库自带的调用者示例，先索引项目，再分别查询文件和符号影响：
 
 ```sh
@@ -1307,7 +1327,7 @@ uv run atlas change-impact-query --repo examples/callers/project \
 - `sample_store.orders`（`sample_store/orders.py`；传递依赖）
 ```
 
-符号和直接调用关系主要针对已索引的 Python 源码。Rust 文件可以被 `scan` 索引并参与受影响模块的依赖范围，但本查询不能把 Rust 关系或 `unresolved`、`dynamic`、`unindexed`（未收录）结果当作完整调用链；因此报告中没有列出的关系不能证明“没有影响”。反射、动态导入、动态派发等运行时关系可能无法识别；工作区查询也只能分析索引中已有且可静态解析的关系。索引不会自动随源码变化更新；若需刷新，请单独运行 `scan`（或更新索引），再查询。
+符号和直接调用关系主要针对已索引的 Python 源码。Rust 文件可以被 `scan` 索引并参与受影响模块的依赖范围，但本查询只报告索引中可静态解析的直接关系；`unresolved`（无法解析）、`dynamic`（动态关系）和 `unindexed`（尚未收录）等状态都不能当作完整调用链。因此，报告中没有列出的关系不能证明“没有影响”。反射、动态导入、动态派发等运行时关系可能无法识别；工作区查询也只能分析索引中已有且可静态解析的关系。索引不会自动随源码变化更新；若需刷新，请单独运行 `scan`（或更新索引），再查询。
 
 ## 开发
 

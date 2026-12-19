@@ -171,6 +171,13 @@ def _assert_json_report(output: str) -> dict[str, object]:
     return report
 
 
+def _assert_impacts(report: dict[str, object]) -> list[object]:
+    impacts = report.get("impacts")
+    if not isinstance(impacts, list):
+        raise TypeError(f"JSON 报告缺少 impacts 数组：{report!r}")
+    return impacts
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="atlas-compare-ref-impact-") as temporary:
         root = Path(temporary)
@@ -233,9 +240,7 @@ def main() -> int:
             raise AssertionError(f"匹配模块不正确：{changed_modules!r}")
         if report.get("unmatched_files") != ["docs/guide.md"]:
             raise AssertionError(f"未匹配文件不正确：{report.get('unmatched_files')!r}")
-        impacts = report.get("impacts")
-        if not isinstance(impacts, list):
-            raise TypeError(f"JSON 报告缺少 impacts 数组：{report!r}")
+        impacts = _assert_impacts(report)
         paths = {
             impact.get("module", {}).get("id"): impact.get("path")
             for impact in impacts

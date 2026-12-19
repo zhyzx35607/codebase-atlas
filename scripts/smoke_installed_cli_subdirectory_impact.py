@@ -67,6 +67,14 @@ def _tree_snapshot(project: Path) -> tuple[tuple[str, str], ...]:
     )
 
 
+def _snapshot_digest(snapshot: tuple[tuple[str, str], ...]) -> str:
+    digest = hashlib.sha256()
+    for path, contents_digest in snapshot:
+        digest.update(path.encode("utf-8") + b"\0")
+        digest.update(contents_digest.encode("ascii") + b"\0")
+    return digest.hexdigest()
+
+
 def _git_output(git: list[str], *, project: Path, environment: dict[str, str]) -> str:
     return _run(
         ["git", "-C", str(project), *git],
@@ -75,7 +83,7 @@ def _git_output(git: list[str], *, project: Path, environment: dict[str, str]) -
     ).stdout.strip()
 
 
-def _assert_report(output: str, project: Path) -> None:
+def _assert_report(output: str, project: Path) -> dict[str, object]:
     report = json.loads(output)
     if report["root_path"] != str(project.resolve()):
         raise AssertionError(
@@ -108,6 +116,7 @@ def _assert_report(output: str, project: Path) -> None:
         "报告核对通过：仓库根目录、selected（app/core.py:1）、"
         "直接调用方 caller（app/api.py:3）、受影响文件位置"
     )
+    return report
 
 
 def _assert_read_only(
@@ -118,10 +127,13 @@ def _assert_read_only(
     expected_head: str,
     environment: dict[str, str],
 ) -> None:
-    if _tree_snapshot(project) != expected_tree:
+    current_tree = _tree_snapshot(project)
+    if current_tree != expected_tree:
         raise AssertionError("查询修改了项目源码或在项目内写入了索引/其他文件")
-    index_hash = hashlib.sha256((project / ".git" / "index").read_bytes()).hexdigest()
-    if index_hash != expected_index:
+    current_index = hashlib.sha256(
+        (project / ".git" / "index").read_bytes()
+    ).hexdigest()
+    if current_index != expected_index:
         raise AssertionError("查询修改了 Git 暂存区 index")
     head = _git_output(["rev-parse", "HEAD"], project=project, environment=environment)
     if head != expected_head:
@@ -143,7 +155,12 @@ def _assert_read_only(
         cwd=project,
         environment=environment,
     )
-    print("只读核对通过：源码树、项目文件、暂存区 index 和 HEAD 均未变化")
+    print(
+        f"源码内容快照 SHA-256（前/后）：{_snapshot_digest(expected_tree)} / {_snapshot_digest(current_tree)}"
+    )
+    print(f"暂存区 index SHA-256（前/后）：{expected_index} / {current_index}")
+    print(f"HEAD（前/后）：{expected_head} / {head}")
+    print("只读核对通过：源码内容、暂存区 index 和 HEAD 均未变化")
 
 
 def main() -> int:
@@ -266,6 +283,7 @@ def main() -> int:
         print(f"验收项目 HEAD：{expected_head}")
 
         nested_directory = project / "app" / "深层"
+        root_report: dict[str, object] | None = None
         for label, working_directory in (
             ("仓库根目录", project),
             ("两级子目录", nested_directory),
@@ -276,7 +294,10 @@ def main() -> int:
                 cwd=working_directory,
                 environment=environment,
             ).stdout
-            _assert_report(output, project)
+            report = _assert_report(output, project)
+            if root_report is not None and report != root_report:
+                raise AssertionError("根目录与子目录查询结果不一致")
+            root_report = report
             _assert_read_only(
                 project,
                 expected_tree=expected_tree,
@@ -284,6 +305,7 @@ def main() -> int:
                 expected_head=expected_head,
                 environment=environment,
             )
+        print("结果一致性核对通过：根目录与含中文、空格路径的子目录 JSON 完全一致")
 
     print("安装版 CLI 子目录影响查询验收通过；所有查询退出码均为 0。")
     return 0

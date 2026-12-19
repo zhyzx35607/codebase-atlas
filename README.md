@@ -1084,14 +1084,21 @@ uv run atlas impact CheckoutService --root examples/impact_report/sample_app --f
 
 `--depth` 控制追踪的依赖层数。`--scope production` 或 `--scope tests` 可按源码文件筛选关系记录，默认 `all` 会包含两类结果。相关测试仍会作为上下文列出。报告支持终端、JSON 和独立 HTML 格式。已有脚本仍可使用项目优先的命令形式 `atlas impact PROJECT --symbol SYMBOL`。
 
-符号优先的命令可以省略 `--root`：从 Git 仓库的任意子目录运行时，Atlas 会自动使用该仓库根目录；当前目录不在 Git 仓库中时，则只扫描当前目录。显式指定 `--root` 时仍按指定目录扫描：
+符号优先的命令可以省略 `--root`：已安装的正式命令 `atlas impact selected --format json` 从 Git 仓库的任意子目录（包括含中文、空格的路径）运行时，会自动发现 Git 根目录，符号及其直接调用方、受影响文件的源码定位与在根目录执行时一致。该查询不会修改源码、暂存区或 `HEAD`。示例中的 `selected` 请替换为项目中的实际符号名：
 
 ```sh
-cd /path/to/repo/src
-uv run atlas impact CheckoutService --depth 2
+cd "/path/to/中文 示例 项目/app/深层"
+git rev-parse --show-toplevel
+atlas impact selected --format json
 ```
 
-运行 `uv run python scripts/smoke_installed_cli_subdirectory_impact.py` 可验证已安装 CLI 从 Git 根目录和两级子目录都能定位同一符号及其直接调用方，并确认查询不修改源码、暂存区或 `HEAD`。
+先用 `git rev-parse --show-toplevel` 核对所在仓库的根目录；若不是预期目录，可显式指定 `--root`，它优先于自动发现。当前目录不在 Git 仓库中时，省略 `--root` 则只扫描当前目录：
+
+```sh
+atlas impact selected --root "/path/to/中文 示例 项目" --format json
+```
+
+运行 `uv run python scripts/smoke_subdirectory_impact.py` 可验证上述行为：脚本在含中文、空格路径的临时 Git 项目中，从根目录和两级子目录核对符号、直接调用方及受影响文件的源码定位，并检查源码、暂存区和 `HEAD` 未变。
 
 可以通过附带的示例项目体验分析流程：
 
@@ -1343,6 +1350,7 @@ uv run atlas change-impact-query --repo examples/callers/project \
 uv sync --dev
 uv run pytest
 uv run python scripts/smoke_ci_recovery.py
+uv run python scripts/smoke_subdirectory_impact.py
 uv run python scripts/smoke_removed_renamed_impact.py
 uv run ruff check .
 uv run ruff format --check .

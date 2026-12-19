@@ -49,6 +49,36 @@ Atlas 适合在本机快速阅读代码、浏览模块关系，以及根据 Git 
 
 ## 安装与快速开始
 
+### 安装并从项目目录外运行
+
+需要 Python 3.10 或更新版本和 Git。以下命令在 macOS 或 Linux 上从源码安装 Atlas，并创建一个可在新终端中重新激活的独立环境：
+
+```sh
+git clone https://github.com/zhyzx35607/codebase-atlas.git
+cd codebase-atlas
+python3 -m venv "$HOME/.venvs/codebase-atlas"
+. "$HOME/.venvs/codebase-atlas/bin/activate"
+python -m pip install .
+atlas --version
+```
+
+以后打开新终端时，先激活这个环境。设置目标仓库的绝对路径后，扫描、概览和影响查询都可以从任意工作目录运行。将示例文件路径替换为目标仓库中存在的源码文件相对路径：
+
+```sh
+. "$HOME/.venvs/codebase-atlas/bin/activate"
+cd /tmp
+REPO="/path/to/我的 项目"
+INDEX="$HOME/.cache/codebase-atlas/我的 项目"
+atlas scan "$REPO" --out "$INDEX"
+atlas module-guide "$REPO" --output "$HOME/我的 项目模块导览.md"
+atlas change-module-impact --repo "$REPO" --atlas "$INDEX" \
+  --file "src/服务 层/用户服务.py" --format markdown \
+  --out "$HOME/我的 项目模块影响.md"
+atlas change-impact-query --repo "$REPO" --atlas "$INDEX" \
+  --file "src/服务 层/用户服务.py" \
+  --markdown "$HOME/我的 文件影响查询.md"
+```
+
 ### 在新机器上安装
 
 以下步骤适用于 macOS 和 Linux。示例需要 Git 2.28 或更新版本。在 Debian 或 Ubuntu 上可运行 `sudo apt update && sudo apt install -y git curl`。在 macOS 上可运行 `xcode-select --install` 安装 Git，并使用系统自带的 `curl`。

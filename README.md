@@ -1273,6 +1273,8 @@ atlas change-module-impact --repo /path/to/repo --base main --head feature --for
 
 参数和路径错误会以非零状态退出。指定的索引文件不存在时，错误会提示“索引文件不存在”并给出 `scan` 命令；`--file` 指向不存在的文件时会提示“文件不存在”；路径位于仓库之外时会提示该文件必须位于仓库内。`--file`、`--working-tree`、`--base` 和 `--head` 之间的组合不符合上述规则时，命令会直接报告参数错误。输入文件存在但没有被索引为模块时，命令仍会成功，并在报告的“未匹配文件”中列出该路径；没有下游依赖时会显示“未发现依赖变更模块的下游模块。”。
 
+运行 `uv run python scripts/smoke_compare_ref_impact.py` 可在临时 Git 仓库中使用真实提交和分支验证基准/目标版本比较，并覆盖空差异、无效 ref 和未匹配路径；脚本还会确认分析前后工作区与 Git 索引状态保持不变。
+
 ## 查询文件、符号或工作区变更的影响范围
 
 `atlas change-impact-query --repo PROJECT (--file PATH | --symbol NAME | --working-tree) [--atlas INDEX] [--markdown REPORT.md]` 根据本地 Atlas 静态索引查询影响范围。`--file` 使用项目相对路径，报告该文件的直接调用方和受影响模块；`--symbol` 使用符号名称或限定名，报告该符号的直接调用者和相关模块；`--working-tree` 查询 Git 工作区中已跟踪文件相对于 `HEAD` 的改动，将暂存与未暂存差异合并并按文件路径去重。未跟踪文件不在分析范围内。对于删除路径（无论直接用 `--file` 指定，还是由 `--working-tree` 发现），查询会按删除前已有的 Atlas 索引分析，因此即使源码文件已经不存在，仍可列出索引中的符号和调用方。重命名（包括暂存的重命名）会同时列出旧路径和新路径：旧路径的调用方来自现有 Atlas 索引；新路径若尚未收录，会显示 `该文件未收录于现有 Atlas 索引，无法分析：PATH。请先运行 scan 更新索引后重试。`。只有索引中已有且可静态解析的路径和关系才能提供符号级影响。

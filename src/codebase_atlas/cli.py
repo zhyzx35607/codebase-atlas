@@ -3117,9 +3117,30 @@ def main(argv: list[str] | None = None) -> int:
             if has_files:
                 changed_files = _validate_module_change_files(repo, args.file, index)
             else:
-                revision_range = (
-                    ["HEAD"] if args.working_tree else [args.base, args.head]
-                )
+                if args.working_tree:
+                    revision_range = ["HEAD"]
+                else:
+                    revision_range = []
+                    for label, revision in (("base", args.base), ("head", args.head)):
+                        resolved = subprocess.run(
+                            [
+                                "git",
+                                "-C",
+                                str(repo),
+                                "rev-parse",
+                                "--verify",
+                                "--end-of-options",
+                                f"{revision}^{{commit}}",
+                            ],
+                            capture_output=True,
+                            check=False,
+                        )
+                        if resolved.returncode:
+                            detail = os.fsdecode(resolved.stderr).strip()
+                            raise ValueError(
+                                f"无法解析 {label} 修订 {revision!r}：{detail or repo}"
+                            )
+                        revision_range.append(os.fsdecode(resolved.stdout).strip())
                 result = subprocess.run(
                     [
                         "git",

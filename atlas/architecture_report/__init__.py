@@ -349,10 +349,13 @@ def _key_files(
     return chosen
 
 
-def analyze(project: str | Path) -> dict[str, Any]:
+def analyze(
+    project: str | Path, *, index: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """Summarize a repository using Atlas's indexed source and project manifests."""
     root = Path(project).expanduser().resolve()
-    index = index_project(root)
+    if index is None:
+        index = index_project(root)
     manifests = _manifest_paths(root)
     declared = [
         dependency

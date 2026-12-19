@@ -103,6 +103,9 @@ from atlas.module_change_impact import (
 from atlas.module_change_impact import (
     render_text as render_module_change_impact_text,
 )
+from atlas.module_guide import analyze as analyze_module_guide
+from atlas.module_guide import render_json as render_module_guide_json
+from atlas.module_guide import render_markdown as render_module_guide_markdown
 from atlas.module_overview import analyze as analyze_module_overview
 from atlas.module_overview import render_markdown as render_module_overview_markdown
 from atlas.module_overview import render_terminal as render_module_overview_terminal
@@ -872,6 +875,20 @@ def _parser() -> argparse.ArgumentParser:
         help="报告格式（默认：markdown）",
     )
     repository_tour_command.add_argument(
+        "--output", type=Path, metavar="报告路径", help="将报告保存到指定路径"
+    )
+
+    module_guide_command = commands.add_parser(
+        "module-guide", help="为项目生成 Markdown 或 JSON 模块导览"
+    )
+    module_guide_command.add_argument("project", type=Path, help="要分析的项目目录")
+    module_guide_command.add_argument(
+        "--format",
+        choices=("markdown", "json"),
+        default="markdown",
+        help="报告格式（默认：markdown）",
+    )
+    module_guide_command.add_argument(
         "--output", type=Path, metavar="报告路径", help="将报告保存到指定路径"
     )
 
@@ -2721,6 +2738,21 @@ def main(argv: list[str] | None = None) -> int:
                 output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_text(content, encoding="utf-8")
                 print(f"已生成仓库导览：{output}")
+            return 0
+        if args.command == "module-guide":
+            report = analyze_module_guide(args.project)
+            content = (
+                render_module_guide_markdown(report)
+                if args.format == "markdown"
+                else render_module_guide_json(report)
+            )
+            if args.output is None:
+                print(content, end="" if content.endswith("\n") else "\n")
+            else:
+                output = args.output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(content, encoding="utf-8")
+                print(f"已生成模块导览：{output}")
             return 0
         if args.command == "large-files":
             root = args.project.expanduser().resolve()

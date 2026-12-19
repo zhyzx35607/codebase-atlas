@@ -36,6 +36,12 @@ def _git(project: Path, *arguments: str) -> str:
     return result.stdout.strip()
 
 
+def _commit(project: Path, message: str) -> str:
+    _git(project, "add", "--all")
+    _git(project, "commit", "--quiet", "-m", message)
+    return _git(project, "rev-parse", "HEAD")
+
+
 def _tree_digest(directory: Path) -> str:
     digest = hashlib.sha256()
 
@@ -174,8 +180,7 @@ def main() -> int:
         _git(project, "config", "user.name", "Atlas Smoke")
         _git(project, "config", "user.email", "atlas-smoke@example.invalid")
         pricing, guide = _write_fixture(project)
-        _git(project, "add", "--all")
-        _git(project, "commit", "--quiet", "-m", "建立模块依赖链")
+        base_commit = _commit(project, "建立模块依赖链")
         _git(project, "branch", "-M", "main")
         _git(project, "checkout", "-b", "feature")
 
@@ -184,8 +189,11 @@ def main() -> int:
             encoding="utf-8",
         )
         guide.write_text("# Updated guide\n", encoding="utf-8")
-        _git(project, "add", "--all")
-        _git(project, "commit", "--quiet", "-m", "更新价格与说明")
+        head_commit = _commit(project, "更新价格与说明")
+        if _git(project, "branch", "--show-current") != "feature":
+            raise AssertionError("目标提交没有位于 feature 分支")
+        if base_commit == head_commit:
+            raise AssertionError("真实 Git 提交没有产生不同的 base/head")
 
         atlas_index = root / "atlas-index"
         scan = _run_cli("scan", str(project), "--out", str(atlas_index))
@@ -218,6 +226,11 @@ def main() -> int:
         report = _assert_json_report(comparison.stdout)
         if report.get("changed_files") != ["app/pricing.py", "docs/guide.md"]:
             raise AssertionError(f"差异文件不正确：{report.get('changed_files')!r}")
+        changed_modules = report.get("changed_modules")
+        if not isinstance(changed_modules, list) or [
+            module.get("id") for module in changed_modules if isinstance(module, dict)
+        ] != ["app.pricing"]:
+            raise AssertionError(f"匹配模块不正确：{changed_modules!r}")
         if report.get("unmatched_files") != ["docs/guide.md"]:
             raise AssertionError(f"未匹配文件不正确：{report.get('unmatched_files')!r}")
         impacts = report.get("impacts")
@@ -234,6 +247,12 @@ def main() -> int:
         }
         if paths != expected_paths:
             raise AssertionError(f"下游依赖路径不正确：{paths!r}")
+        if {
+            impact.get("changed_module")
+            for impact in impacts
+            if isinstance(impact, dict)
+        } != {"app.pricing"}:
+            raise AssertionError(f"影响来源模块不正确：{impacts!r}")
 
         empty = _run_read_only(
             project,
@@ -248,8 +267,13 @@ def main() -> int:
         )
         empty_report = _assert_json_report(empty.stdout)
         if any(
-            empty_report.get(key)
-            for key in ("changed_files", "changed_modules", "impacts")
+            empty_report.get(key) != []
+            for key in (
+                "changed_files",
+                "changed_modules",
+                "unmatched_files",
+                "impacts",
+            )
         ):
             raise AssertionError(f"相同 ref 应产生空差异：{empty_report!r}")
 
@@ -263,6 +287,8 @@ def main() -> int:
             "feature",
             expect_success=False,
         )
+        if invalid.returncode != 2:
+            raise AssertionError(f"坏 ref 应以状态 2 退出：{invalid.returncode}")
         error = f"{invalid.stdout}\n{invalid.stderr}"
         if "无法解析 base 修订" not in error or "missing-base-ref" not in error:
             raise AssertionError(f"坏 ref 错误信息不正确：\n{error}")

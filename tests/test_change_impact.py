@@ -224,6 +224,35 @@ def test_commit_change_impact_reports_empty_two_revision_diff(tmp_path: Path) ->
     assert "差异文件（0）" in html_path.read_text(encoding="utf-8")
 
 
+def test_commit_change_impact_skips_indexing_for_identical_invalid_revision(
+    tmp_path: Path,
+) -> None:
+    repository = _sample_repository(tmp_path / "shop")
+    (repository / "src" / "broken.py").write_text(
+        "def broken(\n",
+        encoding="utf-8",
+    )
+    _git(repository, "add", "src/broken.py")
+    _git(repository, "commit", "-qm", "加入未完成源码")
+    revision = _git(repository, "rev-parse", "HEAD")
+    html_path = tmp_path / "identical-invalid-change-impact.html"
+
+    terminal = _run_change_impact(
+        "--repo",
+        str(repository),
+        "--base",
+        revision,
+        "--head",
+        revision,
+        "--html",
+        str(html_path),
+    )
+
+    assert "没有发现差异文件。" in terminal
+    assert html_path.is_file()
+    assert "差异文件（0）" in html_path.read_text(encoding="utf-8")
+
+
 def test_commit_change_impact_bad_revision_returns_two_without_html(
     tmp_path: Path,
 ) -> None:

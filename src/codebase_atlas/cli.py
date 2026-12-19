@@ -1186,6 +1186,7 @@ def _parser() -> argparse.ArgumentParser:
 
     module_change_impact_command = commands.add_parser(
         "change-module-impact",
+        aliases=("compare-ref-impact",),
         help="根据变更文件分析受影响模块",
         description="使用已有 Atlas 索引分析 Git 改动或指定文件影响的模块。",
     )
@@ -3084,7 +3085,7 @@ def main(argv: list[str] | None = None) -> int:
             output.write_text(render_change_impact_html(report), encoding="utf-8")
             print(f"已生成离线 HTML 报告：{output}")
             return 0
-        if args.command == "change-module-impact":
+        if args.command in {"change-module-impact", "compare-ref-impact"}:
             has_files = bool(args.file)
             has_base = args.base is not None
             has_head = args.head is not None

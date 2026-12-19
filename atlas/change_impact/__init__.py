@@ -332,6 +332,16 @@ def analyze(
             raise ValueError("指定文件没有出现在本次 Git 差异中：" + "、".join(missing))
         changed = [item for item in changed if item["path"] in requested]
 
+    if not working_tree and not changed:
+        return {
+            "repo": str(project),
+            "base": base_label,
+            "head": head_label,
+            "files": [],
+            "impacts": [],
+            "modules": [],
+        }
+
     with tempfile.TemporaryDirectory(prefix="atlas-change-impact-") as temporary:
         work = Path(temporary)
         base_data = _index_revision(project, base_revision, work / "base")

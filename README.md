@@ -6,7 +6,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [项目模块导览](#生成项目模块导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [分别分析暂存与未暂存改动](#分别分析暂存与未暂存改动) · [变更文件的模块影响](#查询文件符号或工作区变更的影响范围) · [模块依赖路径](#查询模块之间的依赖路径) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [项目模块导览](#生成项目模块导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [分别分析暂存与未暂存改动](#分别分析暂存与未暂存改动) · [变更文件的模块影响](#查询变更文件的模块影响) · [模块依赖路径](#查询模块之间的依赖路径) · [开发](#开发)
 
 ## 功能亮点
 
@@ -1267,6 +1267,8 @@ atlas change-module-impact --repo /path/to/repo --working-tree
 atlas change-module-impact --repo /path/to/repo --base main --head feature --format text
 atlas change-module-impact --repo /path/to/repo --base main --head feature --format json --out module-impact.json
 atlas change-module-impact --repo /path/to/repo --base main --head feature --format markdown --out module-impact.md
+# 兼容别名：compare-ref-impact
+atlas compare-ref-impact --repo /path/to/repo --base main --head feature --format json
 ```
 
 文本报告会列出变更文件、匹配模块、未匹配文件、受影响下游模块和每条依赖路径。例如，修改 `app/pricing.py` 后，依赖链可能显示为 `app.api → app.checkout → app.pricing`。JSON 报告中的 `impacts` 数组按模块记录 `module`、触发影响的 `changed_module` 和从下游模块回溯到变更模块的 `path`，便于脚本继续处理。

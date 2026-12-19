@@ -173,6 +173,24 @@ def test_working_tree_query_combines_tracked_changes_and_keeps_rename_paths(
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.count("变更影响查询：app/core.py") == 1
+    markdown = markdown_path.read_text(encoding="utf-8")
+
+    def _text_report(path: str) -> str:
+        marker = f"变更影响查询：{path}"
+        start = result.stdout.index(marker)
+        next_report = result.stdout.find("\n变更影响查询：", start + len(marker))
+        return (
+            result.stdout[start:]
+            if next_report == -1
+            else result.stdout[start:next_report]
+        )
+
+    def _markdown_report(path: str) -> str:
+        marker = f"# 变更影响：{path}"
+        start = markdown.index(marker)
+        next_report = markdown.find("\n# 变更影响：", start + len(marker))
+        return markdown[start:] if next_report == -1 else markdown[start:next_report]
+
     for path in (
         "app/core.py",
         "app/service.py",
@@ -181,8 +199,51 @@ def test_working_tree_query_combines_tracked_changes_and_keeps_rename_paths(
         "app/orphan.py",
     ):
         assert path in result.stdout
-        assert path in markdown_path.read_text(encoding="utf-8")
+        assert path in markdown
     assert "未收录于现有 Atlas 索引" in result.stdout
+
+    core_report = _text_report("app/core.py")
+    assert "app.service.prepare（app/service.py:4）" in core_report
+    assert "app.service（app/service.py；直接调用方）" in core_report
+    assert "app.api" in core_report
+    assert "app.orphan" not in core_report
+
+    orphan_report = _text_report("app/orphan.py")
+    assert "app.orphan.standalone（app/orphan.py:1）" in orphan_report
+    assert "直接调用方（0）" in orphan_report
+    assert "暂无已静态解析的直接调用方。" in orphan_report
+
+    api_report = _text_report("app/api.py")
+    assert "app.api.endpoint（app/api.py:3）" in api_report
+
+    renamed_report = _text_report("app/renamed_api.py")
+    assert (
+        "该文件未收录于现有 Atlas 索引，无法分析：app/renamed_api.py。"
+        in renamed_report
+    )
+    assert "目标符号" not in renamed_report
+    assert "app.renamed_api.endpoint" not in renamed_report
+
+    core_markdown = _markdown_report("app/core.py")
+    assert "`app.service.prepare`（`app/service.py:4`）" in core_markdown
+    assert "`app.service`（`app/service.py`；直接调用方）" in core_markdown
+    assert "app.orphan" not in core_markdown
+
+    orphan_markdown = _markdown_report("app/orphan.py")
+    assert "`app.orphan.standalone`（`app/orphan.py:1`）" in orphan_markdown
+    assert "## 直接调用方（0）" in orphan_markdown
+    assert "暂无已静态解析的直接调用方。" in orphan_markdown
+
+    api_markdown = _markdown_report("app/api.py")
+    assert "`app.api.endpoint`（`app/api.py:3`）" in api_markdown
+
+    renamed_markdown = _markdown_report("app/renamed_api.py")
+    assert (
+        "该文件未收录于现有 Atlas 索引，无法分析：app/renamed_api.py。"
+        in renamed_markdown
+    )
+    assert "目标符号" not in renamed_markdown
+    assert "app.renamed_api.endpoint" not in renamed_markdown
 
 
 def test_working_tree_query_reports_clean_and_non_git_repositories(

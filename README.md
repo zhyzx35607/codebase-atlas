@@ -1222,7 +1222,7 @@ uv run atlas change-impact --repo /path/to/repo --working-tree --file src/servic
 
 ## 分别分析暂存与未暂存改动
 
-`atlas working-tree-impact --repo PATH --scope staged|unstaged [--atlas INDEX] [--output REPORT.md]` 分开分析 Git 暂存区与未暂存的改动：`staged` 检查暂存区相对 `HEAD` 的变化，`unstaged` 检查工作区相对暂存区的变化。命令读取已有的本地 Atlas 索引，默认使用仓库内的 `.atlas`；不会自动扫描或刷新索引。由于命令按差异旧侧的行号映射索引符号，索引必须对应所选范围的旧侧基准：`staged` 对应 `HEAD`，`unstaged` 对应暂存区内容。应在目标改动前为对应基准快照建立并保留索引；不要在改动后直接对工作区重扫并将新索引用作旧侧索引，否则行号可能错位。用 `--atlas` 可指定该索引。该命令通过 `git diff` 获取改动，未跟踪文件不在分析范围内。
+`atlas working-tree-impact --repo PATH --scope staged|unstaged [--atlas INDEX] [--output REPORT.md]` 分开分析 Git 暂存区与未暂存的改动：`staged` 检查暂存区相对 `HEAD` 的变化，`unstaged` 检查工作区相对暂存区的变化。命令读取已有的本地 Atlas 索引，默认使用仓库内的 `.atlas`；不会自动扫描或刷新索引。由于命令按差异旧侧的行号映射索引符号，索引必须对应所选范围的旧侧基准：`staged` 对应 `HEAD`，`unstaged` 对应暂存区内容。应在目标改动前为对应基准快照建立并保留索引；不要在改动后直接对工作区重扫并将新索引用作旧侧索引，否则行号可能错位。用 `--atlas` 可指定该索引。命令通过 `git diff --no-renames` 获取改动，因此重命名按旧路径删除（`D`）和新路径新增（`A`）分别报告；删除及重命名旧路径的符号和直接调用方依赖对应旧侧 Atlas 索引，新路径若未收录则只标明无法映射，不推断新旧符号对应关系。未跟踪文件不在分析范围内。
 
 例如，以下命令假设两个索引分别按对应范围的旧侧快照预先建立；若暂存区内容与 `HEAD` 相同，可以共用一个索引。`--output` 可将 Markdown 检查清单写入文件，终端报告仍会显示：
 
@@ -1235,9 +1235,11 @@ uv run atlas working-tree-impact --repo "$REPO" --scope unstaged \
   --atlas "$INDEX_STAGED" --output /tmp/unstaged-impact.md
 ```
 
-所选范围没有改动时会提示“没有发现差异文件。”；删除文件、静态分析不支持的文件及无法映射到索引符号的改动会在清单中标注相应状态或原因，不能据此视为已获得完整的符号级影响结论。Git diff 不包含未跟踪文件；先将新文件加入 Git 索引后再分析。分析结果基于静态索引，无法完整覆盖反射、动态导入、运行时派发等关系，也不等同于完整的运行时调用链。命令不会改动源码、Git 状态或索引；指定 `--output` 时会额外写入报告文件。
+所选范围没有改动时会提示“没有发现差异文件。”；删除文件、静态分析不支持的文件及无法映射到索引符号的改动会在清单中标注相应状态或原因，不能据此视为已获得完整的符号级影响结论。Git diff 不包含未跟踪文件；先将新文件加入 Git 索引后再分析。分析结果基于静态索引，只能列出可解析的定义和直接调用，可能遗漏反射、动态导入、运行时派发等关系，不等同于完整的运行时调用链。命令不会改动源码、Git 状态或索引；指定 `--output` 时会额外写入报告文件。
 
 运行 `uv run python scripts/smoke_working_tree_impact.py` 可在临时 Git 仓库中用真实 Atlas CLI 验证暂存和未暂存基线、行号与源码片段、删除和不支持文件、无改动提示及 Markdown 输出；脚本同时确认分析前后工作树和 Git 索引保持不变。
+
+运行 `uv run python scripts/smoke_removed_renamed_impact.py` 可验证删除文件与重命名旧路径的定义和静态直接调用方、新路径未收录时不推断符号对应关系，以及 staged/unstaged 各自使用正确旧侧索引和终端/Markdown 报告。
 
 ## 查询变更文件的模块影响
 
@@ -1264,7 +1266,7 @@ atlas change-module-impact --repo /path/to/repo --base main --head feature --for
 
 ## 查询文件、符号或工作区变更的影响范围
 
-`atlas change-impact-query --repo PROJECT (--file PATH | --symbol NAME | --working-tree) [--atlas INDEX] [--markdown REPORT.md]` 根据本地 Atlas 静态索引查询影响范围。`--file` 使用项目相对路径，报告该文件的直接调用方和受影响模块；`--symbol` 使用符号名称或限定名，报告该符号的直接调用者和相关模块；`--working-tree` 查询 Git 工作区中已跟踪文件相对于 `HEAD` 的改动，将暂存与未暂存差异合并并按文件路径去重。未跟踪文件不在分析范围内。删除会列出被删除的路径；重命名按旧路径和新路径分别列出。只有索引中已有且可静态解析的路径和关系才能提供符号级影响，未收录路径会提示无法分析。
+`atlas change-impact-query --repo PROJECT (--file PATH | --symbol NAME | --working-tree) [--atlas INDEX] [--markdown REPORT.md]` 根据本地 Atlas 静态索引查询影响范围。`--file` 使用项目相对路径，报告该文件的直接调用方和受影响模块；`--symbol` 使用符号名称或限定名，报告该符号的直接调用者和相关模块；`--working-tree` 查询 Git 工作区中已跟踪文件相对于 `HEAD` 的改动，将暂存与未暂存差异合并并按文件路径去重。未跟踪文件不在分析范围内。对于删除路径（无论直接用 `--file` 指定，还是由 `--working-tree` 发现），查询会按删除前已有的 Atlas 索引分析，因此即使源码文件已经不存在，仍可列出索引中的符号和调用方。重命名（包括暂存的重命名）会同时列出旧路径和新路径：旧路径的调用方来自现有 Atlas 索引；新路径若尚未收录，会显示 `该文件未收录于现有 Atlas 索引，无法分析：PATH。请先运行 scan 更新索引后重试。`。只有索引中已有且可静态解析的路径和关系才能提供符号级影响。
 
 命令依赖 `scan` 建立的静态索引，不会自动扫描或刷新索引；默认读取仓库下的 `.atlas`，也可用 `--atlas INDEX` 指定索引目录或 `index.json` 文件。`--working-tree` 要求 `PROJECT` 是 Git 仓库；没有已跟踪改动时会提示“当前工作区没有已跟踪文件的改动。”，非 Git 仓库时会说明如何检查仓库路径或初始化 Git，并以非零状态退出。查询只读取 Git 状态、源码和索引，不会修改源码、索引、暂存区或提交历史；只有显式指定 `--markdown REPORT.md` 时才会写入该报告文件。
 
@@ -1285,7 +1287,27 @@ uv run atlas change-impact-query --repo examples/callers/project \
   --atlas .atlas/change-impact-query --markdown .atlas/change-impact-query/discount-impact.md
 ```
 
-符号查询可定位到 `sample_store.checkout.build_invoice` 对 `calculate_discount` 的直接调用。所有模式的结果都受索引和静态分析能力限制：报告中的模块范围不代表完整的运行时调用链，反射、动态导入、动态派发等关系可能无法识别；工作区查询也只能分析索引中已有且可静态解析的关系。索引不会自动随源码变化更新；若需刷新，请单独运行 `scan`（或更新索引），再查询。
+上述 `--markdown` 命令会把报告写入 `.atlas/change-impact-query/discount-impact.md`。以仓库自带示例为例，报告的核心内容如下：
+
+```markdown
+# 变更影响：sample_store.pricing.calculate_discount
+
+目标文件：`sample_store/pricing.py`
+
+## 目标符号（1）
+- `sample_store.pricing.calculate_discount`（`sample_store/pricing.py:4`）
+
+## 直接调用方（1）
+- `sample_store.checkout.build_invoice`（`sample_store/checkout.py:8`）
+
+## 受影响模块（4）
+- `sample_store.__main__`（`sample_store/__main__.py`；传递依赖）
+- `sample_store.api`（`sample_store/api.py`；传递依赖）
+- `sample_store.checkout`（`sample_store/checkout.py`；直接调用方）
+- `sample_store.orders`（`sample_store/orders.py`；传递依赖）
+```
+
+符号和直接调用关系主要针对已索引的 Python 源码。Rust 文件可以被 `scan` 索引并参与受影响模块的依赖范围，但本查询不能把 Rust 关系或 `unresolved`、`dynamic`、`unindexed`（未收录）结果当作完整调用链；因此报告中没有列出的关系不能证明“没有影响”。反射、动态导入、动态派发等运行时关系可能无法识别；工作区查询也只能分析索引中已有且可静态解析的关系。索引不会自动随源码变化更新；若需刷新，请单独运行 `scan`（或更新索引），再查询。
 
 ## 开发
 
@@ -1295,6 +1317,7 @@ uv run atlas change-impact-query --repo examples/callers/project \
 uv sync --dev
 uv run pytest
 uv run python scripts/smoke_ci_recovery.py
+uv run python scripts/smoke_removed_renamed_impact.py
 uv run ruff check .
 uv run ruff format --check .
 uv build

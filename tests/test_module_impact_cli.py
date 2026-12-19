@@ -321,6 +321,44 @@ def test_change_module_impact_base_head_accepts_index_file_and_writes_markdown(
     assert "`app.outer` → `app.middle` → `app.core`" in markdown
 
 
+def test_change_module_impact_rejects_unresolved_refs_and_option_injection(
+    tmp_path: Path,
+) -> None:
+    project = _init_change_project(tmp_path / "project")
+    _scan(project, project / ".atlas")
+    valid = _git(project, "rev-parse", "HEAD")
+    injected_output = tmp_path / "unexpected-git-output"
+
+    for label, arguments, invalid_ref in (
+        (
+            "base",
+            ("--base", "missing-base-ref", "--head", valid),
+            "missing-base-ref",
+        ),
+        (
+            "head",
+            ("--base", valid, "--head", "missing-head-ref"),
+            "missing-head-ref",
+        ),
+        (
+            "base",
+            (f"--base=--output={injected_output}", "--head", valid),
+            f"--output={injected_output}",
+        ),
+    ):
+        result = _run_change_module_impact(
+            "--repo",
+            str(project),
+            *arguments,
+        )
+
+        assert result.returncode == 2
+        assert f"无法解析 {label} 修订" in result.stderr
+        assert invalid_ref in result.stderr
+
+    assert not injected_output.exists()
+
+
 def test_change_module_impact_json_includes_modules_and_complete_paths(
     tmp_path: Path,
 ) -> None:

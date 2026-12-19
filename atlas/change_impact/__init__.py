@@ -313,8 +313,14 @@ def analyze(
     else:
         if base is None or head is None:
             raise ValueError("比较提交时必须同时提供 base 和 head")
-        base_revision = _resolve_revision(project, base)
-        head_revision = _resolve_revision(project, head)
+        try:
+            base_revision = _resolve_revision(project, base)
+        except ValueError as error:
+            raise ValueError(f"无法解析 base 修订 {base!r}：{error}") from error
+        try:
+            head_revision = _resolve_revision(project, head)
+        except ValueError as error:
+            raise ValueError(f"无法解析 head 修订 {head!r}：{error}") from error
         changed = _changed_paths(project, base_revision, head_revision)
         base_label, head_label = base, head
 

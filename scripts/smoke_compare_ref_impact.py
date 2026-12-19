@@ -161,7 +161,7 @@ def _assert_json_report(output: str) -> dict[str, object]:
     except ValueError as error:
         raise AssertionError(f"JSON 报告无法解析：\n{output}") from error
     if not isinstance(report, dict):
-        raise AssertionError(f"JSON 报告不是对象：{report!r}")
+        raise TypeError(f"JSON 报告不是对象：{report!r}")
     return report
 
 
@@ -222,7 +222,7 @@ def main() -> int:
             raise AssertionError(f"未匹配文件不正确：{report.get('unmatched_files')!r}")
         impacts = report.get("impacts")
         if not isinstance(impacts, list):
-            raise AssertionError(f"JSON 报告缺少 impacts 数组：{report!r}")
+            raise TypeError(f"JSON 报告缺少 impacts 数组：{report!r}")
         paths = {
             impact.get("module", {}).get("id"): impact.get("path")
             for impact in impacts

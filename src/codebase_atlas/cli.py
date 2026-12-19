@@ -235,6 +235,35 @@ def _positive_int(value: str) -> int:
     return number
 
 
+def _tracked_working_tree_paths(repo: Path) -> list[str]:
+    paths: set[str] = set()
+    for diff_options in (("--cached",), ()):
+        result = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo.expanduser().resolve()),
+                "diff",
+                *diff_options,
+                "--name-only",
+                "-z",
+                "--no-renames",
+                "--diff-filter=ACDMRTUXB",
+                "--",
+            ],
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode:
+            detail = os.fsdecode(result.stderr).strip()
+            raise ValueError(
+                f"无法读取工作区变更：{detail or repo}。请确认 --repo 指向 Git 仓库目录；"
+                "如项目尚未初始化 Git，请先运行 git init。"
+            )
+        paths.update(os.fsdecode(path) for path in result.stdout.split(b"\0") if path)
+    return sorted(paths)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = _ChineseArgumentParser(
         prog="codebase-atlas",
@@ -1182,8 +1211,8 @@ def _parser() -> argparse.ArgumentParser:
 
     change_impact_query_command = commands.add_parser(
         "change-impact-query",
-        help="按文件或符号查询直接调用方和受影响模块",
-        description="使用现有 Atlas 索引查询文件或符号的直接调用方和影响模块。",
+        help="按文件、符号或工作区改动查询直接调用方和受影响模块",
+        description="使用现有 Atlas 索引查询文件、符号或工作区改动的直接调用方和影响模块。",
     )
     change_impact_query_command.add_argument(
         "--repo", type=Path, required=True, metavar="仓库目录", help="本地项目目录"
@@ -1193,6 +1222,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     impact_query.add_argument("--file", metavar="路径", help="项目内文件路径")
     impact_query.add_argument("--symbol", metavar="符号", help="符号名称或限定名")
+    impact_query.add_argument(
+        "--working-tree", action="store_true", help="查询工作区已跟踪文件改动的影响"
+    )
     change_impact_query_command.add_argument(
         "--atlas",
         type=Path,
@@ -3132,6 +3164,50 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"已写入变更模块影响报告：{output}")
             return 0
         if args.command == "change-impact-query":
+            if args.working_tree:
+                changed_files = _tracked_working_tree_paths(args.repo)
+                if not changed_files:
+                    text = "当前工作区没有已跟踪文件的改动。\n"
+                    markdown = (
+                        "# 工作区变更影响查询\n\n当前工作区没有已跟踪文件的改动。\n"
+                    )
+                else:
+                    text_reports = []
+                    markdown_reports = []
+                    for changed_file in changed_files:
+                        try:
+                            report = analyze_change_impact_query(
+                                args.repo,
+                                file_query=changed_file,
+                                index_path=args.atlas,
+                            )
+                        except ValueError as error:
+                            if not str(error).startswith("索引中未找到文件："):
+                                raise
+                            message = (
+                                f"该文件未收录于现有 Atlas 索引，无法分析：{changed_file}。"
+                                f"请先运行 scan 更新索引后重试。"
+                            )
+                            text_reports.append(
+                                f"变更影响查询：{changed_file}\n  {message}\n"
+                            )
+                            markdown_reports.append(
+                                f"# 变更影响：{changed_file}\n\n{message}\n"
+                            )
+                            continue
+                        text_reports.append(render_change_impact_query_text(report))
+                        markdown_reports.append(
+                            render_change_impact_query_markdown(report)
+                        )
+                    text = "\n".join(text_reports)
+                    markdown = "\n".join(markdown_reports)
+                print(text, end="")
+                if args.markdown is not None:
+                    output = args.markdown.expanduser()
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    output.write_text(markdown, encoding="utf-8")
+                    print(f"已写入 Markdown 报告：{output}")
+                return 0
             report = analyze_change_impact_query(
                 args.repo,
                 file_query=args.file,

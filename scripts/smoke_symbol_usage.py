@@ -56,14 +56,20 @@ def _write_fixture(project: Path) -> None:
     package.mkdir()
     (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "pricing.py").write_text(
-        "def calculate_total(amount):\n    return amount + 5\n",
+        "def calculate_total(amount):\n"
+        "    return amount + 5\n"
+        "\n"
+        "class PriceBook:\n"
+        "    pass\n",
         encoding="utf-8",
     )
     (package / "checkout.py").write_text(
         "from shop.pricing import calculate_total\n"
+        "from shop.pricing import PriceBook\n"
         "\n"
         "def checkout(amount):\n"
         "    total = calculate_total(amount)\n"
+        "    book = PriceBook()\n"
         "    return total\n",
         encoding="utf-8",
     )
@@ -109,16 +115,23 @@ def _assert_index(index: dict[str, object]) -> None:
         and reference.get("path") == "shop/checkout.py"
         and reference.get("kind") == "call"
     ]
-    if not any(reference.get("line") == 4 for reference in call_sites):
-        raise AssertionError(f"索引没有记录第 4 行的目标调用：{call_sites!r}")
+    if not any(reference.get("line") == 5 for reference in call_sites):
+        raise AssertionError(f"索引没有记录第 5 行的目标调用：{call_sites!r}")
+
+    class_targets = [
+        symbol
+        for symbol in symbols
+        if symbol.get("qualname") == "PriceBook"
+        and symbol.get("path") == "shop/pricing.py"
+    ]
+    if len(class_targets) != 1:
+        raise AssertionError(f"索引应恰有一个目标类：{class_targets!r}")
+    if class_targets[0].get("kind") != "class" or class_targets[0].get("lineno") != 4:
+        raise AssertionError(f"目标类的索引类型或行号不正确：{class_targets[0]!r}")
 
 
-def _assert_markdown(markdown: str) -> None:
-    expected = (
-        "calculate_total",
-        "shop/checkout.py:1",
-        "shop/checkout.py:4",
-    )
+def _assert_markdown(markdown: str, symbol: str, *locations: str) -> None:
+    expected = (symbol, *locations)
     missing = [item for item in expected if item not in markdown]
     if missing:
         raise AssertionError(f"Markdown 缺少 {missing!r}：\n{markdown}")
@@ -150,7 +163,25 @@ def main() -> int:
 
         query = "calculate_total"
         markdown = _run_cli("symbol-usage", query, "--atlas", str(atlas)).stdout
-        _assert_markdown(markdown)
+        _assert_markdown(
+            markdown,
+            query,
+            "shop/pricing.py:1",
+            "shop/checkout.py:1",
+            "shop/checkout.py:5",
+        )
+
+        class_query = "PriceBook"
+        class_markdown = _run_cli(
+            "symbol-usage", class_query, "--atlas", str(atlas)
+        ).stdout
+        _assert_markdown(
+            class_markdown,
+            class_query,
+            "shop/pricing.py:4",
+            "shop/checkout.py:2",
+            "shop/checkout.py:6",
+        )
 
         export = temporary_path / "reports" / "symbol-usage.md"
         _run_cli(
@@ -164,7 +195,13 @@ def main() -> int:
         if not export.is_file():
             raise AssertionError(f"CLI 没有导出 Markdown 文件：{export}")
         exported_markdown = export.read_text(encoding="utf-8")
-        _assert_markdown(exported_markdown)
+        _assert_markdown(
+            exported_markdown,
+            query,
+            "shop/pricing.py:1",
+            "shop/checkout.py:1",
+            "shop/checkout.py:5",
+        )
         if exported_markdown != markdown:
             raise AssertionError("Markdown 文件内容与默认 CLI 输出不一致")
 
@@ -178,7 +215,10 @@ def main() -> int:
         )
         _assert_missing_hint(missing.stdout + missing.stderr, missing_query)
 
-    print("符号使用冒烟通过：真实索引、查询行号、Markdown 导出和无匹配提示均已核对。")
+    print(
+        "符号使用冒烟通过：真实索引、函数与类定义、跨文件引用行号、"
+        "Markdown 导出和无匹配提示均已核对。"
+    )
     return 0
 
 

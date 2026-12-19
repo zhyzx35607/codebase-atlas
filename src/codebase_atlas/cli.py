@@ -474,9 +474,11 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     symbol_usage_command = commands.add_parser(
-        "symbol-usage", help="查看已索引符号的引用位置并导出 Markdown 报告"
+        "symbol-usage", help="查询已索引符号的定义与引用位置，并导出 Markdown 报告"
     )
-    symbol_usage_command.add_argument("symbol", help="符号名称、限定名或符号 ID")
+    symbol_usage_command.add_argument(
+        "symbol", help="函数、类或方法名称、限定名或符号 ID"
+    )
     symbol_usage_command.add_argument(
         "--atlas",
         type=Path,

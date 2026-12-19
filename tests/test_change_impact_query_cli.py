@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -40,10 +41,71 @@ def _query_project(tmp_path: Path) -> tuple[Path, Path]:
     return project, atlas
 
 
-def _run_query(*arguments: str) -> subprocess.CompletedProcess[str]:
+def _duplicate_path_project(tmp_path: Path) -> tuple[Path, Path]:
+    project = tmp_path / "duplicate_path_project"
+    for package in ("admin", "shop"):
+        package_path = project / "app" / package
+        package_path.mkdir(parents=True)
+        (package_path / "__init__.py").write_text("", encoding="utf-8")
+        (package_path / "service.py").write_text(
+            "def calculate(value):\n"
+            f"    return value + {1 if package == 'admin' else 2}\n",
+            encoding="utf-8",
+        )
+        (package_path / "api.py").write_text(
+            f"from app.{package}.service import calculate\n"
+            "\n"
+            "def endpoint(value):\n"
+            "    return calculate(value)\n",
+            encoding="utf-8",
+        )
+    (project / "app" / "__init__.py").write_text("", encoding="utf-8")
+    atlas = tmp_path / "duplicate_path_atlas"
+    scan(project, atlas)
+    return project, atlas
+
+
+def _subdirectory_project(tmp_path: Path) -> tuple[Path, Path]:
+    project = tmp_path / "subdirectory_project"
+    source = project / "src"
+    source.mkdir(parents=True)
+    (source / "__init__.py").write_text("", encoding="utf-8")
+    (source / "core.py").write_text(
+        "def normalize_name(value):\n    return value.strip().lower()\n",
+        encoding="utf-8",
+    )
+    (source / "service.py").write_text(
+        "from core import normalize_name\n"
+        "\n"
+        "def prepare(value):\n"
+        "    return normalize_name(value)\n",
+        encoding="utf-8",
+    )
+    (source / "api.py").write_text(
+        "from service import prepare\n"
+        "\n"
+        "def endpoint(value):\n"
+        "    return prepare(value)\n",
+        encoding="utf-8",
+    )
+    atlas = project / ".atlas"
+    scan(project, atlas)
+    _init_repository(project)
+    return project, atlas
+
+
+def _run_query(
+    *arguments: str, cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    environment = os.environ.copy()
+    pythonpath = [str(_REPOSITORY)]
+    if environment.get("PYTHONPATH"):
+        pythonpath.append(environment["PYTHONPATH"])
+    environment["PYTHONPATH"] = os.pathsep.join(pythonpath)
     return subprocess.run(
         [sys.executable, "-m", "atlas", "change-impact-query", *arguments],
-        cwd=_REPOSITORY,
+        cwd=_REPOSITORY if cwd is None else cwd,
+        env=environment,
         capture_output=True,
         text=True,
         check=False,
@@ -86,6 +148,63 @@ def test_file_query_lists_direct_callers_and_affected_modules(tmp_path: Path) ->
     assert "app/service.py:4" in result.stdout
     assert "app.service" in result.stdout
     assert "app.api" in result.stdout
+
+
+def test_file_query_keeps_duplicate_filenames_isolated(tmp_path: Path) -> None:
+    project, atlas = _duplicate_path_project(tmp_path)
+
+    result = _run_query(
+        "--repo",
+        str(project),
+        "--file",
+        "app/admin/service.py",
+        "--atlas",
+        str(atlas),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "app/admin/service.py" in result.stdout
+    assert "app.admin.api.endpoint" in result.stdout
+    assert "app/shop/service.py" not in result.stdout
+    assert "app.shop.api" not in result.stdout
+
+
+def test_file_and_working_tree_queries_from_repository_subdirectory(
+    tmp_path: Path,
+) -> None:
+    project, _ = _subdirectory_project(tmp_path)
+    source_directory = project / "src"
+
+    file_result = _run_query(
+        "--repo",
+        "..",
+        "--file",
+        "src/service.py",
+        cwd=source_directory,
+    )
+
+    assert file_result.returncode == 0, file_result.stderr
+    assert "src/service.py" in file_result.stdout
+    assert "api.endpoint" in file_result.stdout
+
+    service = source_directory / "service.py"
+    service.write_text(
+        "from core import normalize_name\n"
+        "\n"
+        "def prepare(value):\n"
+        "    return normalize_name(value.strip())\n",
+        encoding="utf-8",
+    )
+    working_tree_result = _run_query(
+        "--repo",
+        "..",
+        "--working-tree",
+        cwd=source_directory,
+    )
+
+    assert working_tree_result.returncode == 0, working_tree_result.stderr
+    assert "变更影响查询：src/service.py" in working_tree_result.stdout
+    assert "api.endpoint" in working_tree_result.stdout
 
 
 def test_symbol_query_writes_markdown_report(tmp_path: Path) -> None:

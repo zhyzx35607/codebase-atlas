@@ -121,6 +121,10 @@ def main() -> int:
         for variable in ("TMPDIR", "TEMP", "TMP"):
             environment[variable] = str(root)
 
+        print(f"源码目录：{REPOSITORY}")
+        print(f"源码目录外工作目录：{root}")
+        print("子进程 PYTHONPATH：未设置")
+
         distribution_directory = root / "分发包"
         _run(
             [
@@ -162,6 +166,7 @@ def main() -> int:
         atlas = scripts / ("atlas.exe" if windows else "atlas")
         if not atlas.is_file():
             raise AssertionError(f"安装后没有生成 CLI 入口：{atlas}")
+        print(f"安装后的正式命令路径：{atlas}")
         help_output = _run(
             [str(atlas), "--help"], cwd=root, environment=environment
         ).stdout
@@ -192,6 +197,7 @@ def main() -> int:
         )
 
         project = root / "示例 项目"
+        print(f"验收目标源码目录（含空格和中文）：{project}")
         _write_project(project)
         reports = root / "reports"
         guide_path = reports / "模块导览.md"
@@ -210,6 +216,11 @@ def main() -> int:
             "示例商店的订单和商品查询模块",
             "shop/orders/service.py",
             "main.py:1",
+        )
+        print(f"导览报告落盘并通过内容核对：{guide_path}")
+        print(
+            "导览内容核对：# 示例 项目 模块导览；shop.orders；"
+            "示例商店的订单和商品查询模块；shop/orders/service.py；main.py:1"
         )
 
         index_path = root / "本地 索引"
@@ -258,6 +269,11 @@ def main() -> int:
         )
         if "shop.unrelated" in impact:
             raise AssertionError(f"影响报告包含无关模块：\n{impact}")
+        print(f"模块影响 Markdown 报告落盘并通过内容核对：{impact_path}")
+        print(
+            "真实依赖影响路径核对：shop.api → shop.orders.service → "
+            "shop.repository；未包含无关模块 shop.unrelated"
+        )
 
         query_path = reports / "商品文件影响查询.md"
         query = _run(
@@ -297,8 +313,14 @@ def main() -> int:
             raise AssertionError(
                 f"影响查询误报无关模块：\n{query.stdout}\n{query_markdown}"
             )
+        print(f"文件影响查询 Markdown 报告落盘并通过内容核对：{query_path}")
+        print(
+            "影响查询核对：shop.repository.py → "
+            "shop.orders.service.find_order_item → shop.api；"
+            "终端和落盘报告均已核对"
+        )
 
-    print("已验证安装版 atlas、中文空格项目路径、模块导览和依赖影响报告。")
+    print("安装后首次使用验收通过；所有子命令退出码均为 0。")
     return 0
 
 

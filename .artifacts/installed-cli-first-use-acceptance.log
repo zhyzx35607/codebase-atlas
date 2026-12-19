@@ -1,0 +1,71 @@
+$ uv run python scripts/smoke_installed_cli_first_use.py
+源码目录：/data/factory-workspaces/auto-20280204-atlas-installed-cli-first-use
+源码目录外工作目录：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1
+子进程 PYTHONPATH：未设置
+命令：uv build --out-dir '/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/分发包'
+退出码：0
+输出：Building source distribution...
+输出：Building wheel from source distribution...
+输出：Successfully built /data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/分发包/codebase_atlas-1.0.0.tar.gz
+输出：Successfully built /data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/分发包/codebase_atlas-1.0.0-py3-none-any.whl
+命令：/data/factory-workspaces/auto-20280204-atlas-installed-cli-first-use/.venv/bin/python -m venv /data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/venv
+退出码：0
+输出：（无输出）
+命令：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/venv/bin/python -m pip install --disable-pip-version-check --no-input --no-cache-dir '/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/分发包/codebase_atlas-1.0.0-py3-none-any.whl'
+退出码：0
+输出：Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+输出：Processing ./分发包/codebase_atlas-1.0.0-py3-none-any.whl
+输出：Installing collected packages: codebase-atlas
+输出：Successfully installed codebase-atlas-1.0.0
+安装后的正式命令路径：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/venv/bin/atlas
+命令：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/venv/bin/atlas --help
+退出码：0
+输出：用法：codebase-atlas [-h] [--version]
+输出：                      {scan,incremental-index,affected,module-overview,search,symbol-query,symbol-usage,symbol-context,tour,routes,api-route-map,env-guide,env-map,config-usage,todo-map,todo-browser,dead-code-candidates,api-catalog,database-map,diagram,architecture-diagram,graph,module-deps,module-route,module-dependency-route,module-impact,module-risk-heatmap,dependency-map,architecture-report,repository-tour,module-guide,large-files,hotspots,churn,module-reference,history,git-ownership,review,api-diff,git-changed-symbols,change-impact,change-module-impact,change-impact-query,change-review-map,changed-files-test-map,working-tree-impact,impact,duplicates,symbol-calls,symbol-impact,symbol-call-path,callers,serve}
+输出：                      ...
+输出：
+输出：在本机扫描代码项目并浏览索引，不上传源码。
+输出摘要：共 74 行
+命令：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/venv/bin/atlas module-guide --help
+退出码：0
+输出：用法：codebase-atlas module-guide [-h] [--format {markdown,json}]
+输出：                                   [--output 报告路径]
+输出：                                   project
+输出：
+输出：位置参数：
+输出摘要：共 12 行
+命令：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/venv/bin/atlas change-impact-query --help
+退出码：0
+输出：用法：codebase-atlas change-impact-query [-h] --repo 仓库目录
+输出：                                          (--file 路径 | --symbol 符号)
+输出：                                          [--atlas ATLAS] [--markdown 报告路径]
+输出：
+输出：使用现有 Atlas 索引查询文件或符号的直接调用方和影响模块。
+输出摘要：共 13 行
+验收目标源码目录（含空格和中文）：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/示例 项目
+命令：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/venv/bin/atlas module-guide '/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/示例 项目' --output '/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/reports/模块导览.md'
+退出码：0
+输出：已生成模块导览：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/reports/模块导览.md
+导览报告落盘并通过内容核对：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/reports/模块导览.md
+导览内容核对：# 示例 项目 模块导览；shop.orders；示例商店的订单和商品查询模块；shop/orders/service.py；main.py:1
+命令：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/venv/bin/atlas scan '/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/示例 项目' --out '/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/本地 索引'
+退出码：0
+输出：已索引 7 个模块和 5 个符号，索引位置：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/本地 索引
+命令：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/venv/bin/atlas change-module-impact --repo '/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/示例 项目' --file shop/repository.py --atlas '/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/本地 索引' --format markdown --out '/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/reports/商品文件模块影响.md'
+退出码：0
+输出：已写入变更模块影响报告：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/reports/商品文件模块影响.md
+模块影响 Markdown 报告落盘并通过内容核对：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/reports/商品文件模块影响.md
+真实依赖影响路径核对：shop.api → shop.orders.service → shop.repository；未包含无关模块 shop.unrelated
+命令：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/venv/bin/atlas change-impact-query --repo '/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/示例 项目' --file shop/repository.py --atlas '/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/本地 索引' --markdown '/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/reports/商品文件影响查询.md'
+退出码：0
+输出：变更影响查询：shop/repository.py
+输出：目标文件：shop/repository.py
+输出：目标符号（1）
+输出：  shop.repository.load_item（shop/repository.py:3）
+输出：直接调用方（1）
+输出摘要：共 11 行
+文件影响查询 Markdown 报告落盘并通过内容核对：/data/factory-tmp/auto-20280204-atlas-installed-cli-first-use/atlas-installed-cli-first-use-8_55ayo1/reports/商品文件影响查询.md
+影响查询核对：shop.repository.py → shop.orders.service.find_order_item → shop.api；终端和落盘报告均已核对
+安装后首次使用验收通过；所有子命令退出码均为 0。
+验收脚本父进程退出码：0
+记录包装器退出码：0

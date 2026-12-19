@@ -1091,6 +1091,8 @@ cd /path/to/repo/src
 uv run atlas impact CheckoutService --depth 2
 ```
 
+运行 `uv run python scripts/smoke_installed_cli_subdirectory_impact.py` 可验证已安装 CLI 从 Git 根目录和两级子目录都能定位同一符号及其直接调用方，并确认查询不修改源码、暂存区或 `HEAD`。
+
 可以通过附带的示例项目体验分析流程：
 
 ```sh

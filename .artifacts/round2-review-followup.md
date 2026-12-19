@@ -25,3 +25,20 @@
 ## `uv.lock` 处理
 
 `d41bac1` 中的锁文件差异将包索引和下载地址从 PyPI 改成阿里云镜像，并改变部分锁文件元数据；未发现该差异与安装验收或最近 CI 失败之间的因果证据。镜像仅用于当前环境联网复验，不应固化为依赖锁定变更。因此本轮将 `uv.lock` 恢复为基线 `c1f7308` 的内容；最终相对基线不保留此项改动。
+
+## 子目录改动影响查询实跑
+
+复核日期：2026-12-19。完整逐命令及 stdout/stderr 保存在 `.artifacts/subdirectory-impact-installed-cli.log`。运行命令为 `UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple uv run python scripts/smoke_installed_cli_subdirectory_impact.py`，脚本退出码为 `0`；镜像仅用于本次网络受限环境的构建依赖解析。
+
+- 脚本构建 wheel 并将其安装到隔离虚拟环境，再调用安装生成的 `atlas` CLI；验收进程未设置 `PYTHONPATH`。
+- 临时 Git 项目路径为 `/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目`，包含中文和空格；验收项目 HEAD 为 `6639e9c087a136706adb2bd57171e5a2d432193a`。
+- 分别从仓库根目录和两级子目录 `app/深层` 运行 `atlas impact selected --format json`，两次均退出 `0`，均推断到同一 Git 根目录，并准确定位 `selected` 在 `app/core.py:1`、直接调用方 `caller` 在 `app/api.py:3` 及两个受影响文件。
+- 每次查询后均验证项目文件树哈希、Git index 哈希、`HEAD`、暂存差异、未暂存差异及 porcelain 状态未变化；所有只读断言通过。
+
+## 2026-12-19 CI 复验
+
+按 `.github/workflows/ci.yml` 顺序执行的完整输出保存在 `.artifacts/local-ci-round2-20261219.log`，汇总为 `LOCAL_CI_SEQUENCE_EXIT_CODE=0`。网络环境无法连接默认 PyPI 索引，因此仅通过 `UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple` 适配依赖下载；工作流中的命令本身未改。
+
+- `uv sync --dev` 成功；`uv run pytest` 为 `272 passed in 605.12s`。
+- 工作流列出的全部冒烟脚本、`uv run ruff check .`、`uv run ruff format --check .`（352 个文件已格式化）和 `uv build` 均退出 `0`。
+- 本次新增已安装 CLI 子目录查询脚本另行实跑并保留完整输出，见上一节。

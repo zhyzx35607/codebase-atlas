@@ -1,0 +1,289 @@
+本地复验日期：2026-12-19
+工作流：.github/workflows/ci.yml
+
+$ uv sync --dev
+Resolved 11 packages in 8ms
+Checked 7 packages in 0.35ms
+EXIT_CODE=0
+
+$ uv run pytest
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /data/factory-workspaces/auto-20261219-atlas-subdirectory-impact-usability
+configfile: pyproject.toml
+testpaths: tests, atlas/endpoint_explorer/tests
+collected 272 items
+
+tests/test_api_catalog.py ......                                         [  2%]
+tests/test_api_diff_cli.py ...                                           [  3%]
+tests/test_api_route_map_cli.py ...                                      [  4%]
+tests/test_architecture.py ......                                        [  6%]
+tests/test_architecture_cli.py .....                                     [  8%]
+tests/test_architecture_diagram_cli.py ...                               [  9%]
+tests/test_architecture_report_cli.py .                                  [  9%]
+tests/test_callers.py .....                                              [ 11%]
+tests/test_change_hotspots_smoke.py .                                    [ 12%]
+tests/test_change_impact.py ...                                          [ 13%]
+tests/test_change_impact_query_cli.py .......                            [ 15%]
+tests/test_change_review_map.py ........                                 [ 18%]
+tests/test_changed_files_test_map.py ...                                 [ 19%]
+tests/test_config_usage.py ..                                            [ 20%]
+tests/test_config_usage_cli.py ...                                       [ 21%]
+tests/test_database_map.py ..                                            [ 22%]
+tests/test_dead_code_candidates.py .                                     [ 22%]
+tests/test_dependency_map_cli.py ........                                [ 25%]
+tests/test_duplicate_blocks_cli.py .                                     [ 26%]
+tests/test_env_map_cli.py .                                              [ 26%]
+tests/test_file_churn_report.py ..                                       [ 27%]
+tests/test_file_history_cli.py ...                                       [ 28%]
+tests/test_git_ownership.py ..                                           [ 29%]
+tests/test_history.py .....                                              [ 30%]
+tests/test_history_view.py ....                                          [ 32%]
+tests/test_impact_explorer.py ....                                       [ 33%]
+tests/test_impact_report_smoke.py ..                                     [ 34%]
+tests/test_incremental_index_cli_output.py ....                          [ 36%]
+tests/test_incremental_index_refresh.py .....                            [ 37%]
+tests/test_incremental_reference_reconciliation.py ...                   [ 38%]
+tests/test_indexer.py ..                                                 [ 39%]
+tests/test_module_dependency_route.py .....                              [ 41%]
+tests/test_module_deps_cli.py ...                                        [ 42%]
+tests/test_module_graph_smoke.py ..                                      [ 43%]
+tests/test_module_guide_cli.py ....                                      [ 44%]
+tests/test_module_impact_cli.py ................                         [ 50%]
+tests/test_module_overview_cli.py ...                                    [ 51%]
+tests/test_module_reference_cli.py .                                     [ 52%]
+tests/test_module_risk_heatmap.py ...                                    [ 53%]
+tests/test_module_risk_heatmap_cli.py ..                                 [ 54%]
+tests/test_reading_tours.py ..                                           [ 54%]
+tests/test_repository_tour_cli.py ..                                     [ 55%]
+tests/test_review.py ..                                                  [ 56%]
+tests/test_route_map.py ...                                              [ 57%]
+tests/test_route_map_extract.py ..                                       [ 58%]
+tests/test_routes.py ....                                                [ 59%]
+tests/test_symbol_calls.py .........                                     [ 62%]
+tests/test_symbol_impact_report_cli.py ..                                [ 63%]
+tests/test_symbol_lookup_script.py ..                                    [ 64%]
+tests/test_symbol_query_cli.py ..............                            [ 69%]
+tests/test_symbol_search_api.py ...........                              [ 73%]
+tests/test_symbol_search_cli_output.py ...............                   [ 79%]
+tests/test_symbol_search_options.py .................................... [ 92%]
+..                                                                       [ 93%]
+tests/test_symbol_search_render.py ...........                           [ 97%]
+tests/test_symbol_search_script.py ..                                    [ 97%]
+tests/test_symbol_search_smoke.py .                                      [ 98%]
+tests/test_symbol_usage_cli.py ..                                        [ 98%]
+tests/test_todo_browser_cli.py .                                         [ 99%]
+tests/test_todo_map_cli.py .                                             [ 99%]
+atlas/endpoint_explorer/tests/test_endpoint_cli.py .                     [100%]
+
+======================= 272 passed in 605.12s (0:10:05) ========================
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_ci_recovery.py
+$ /usr/local/bin/uv run --project /data/factory-workspaces/auto-20261219-atlas-subdirectory-impact-usability --no-sync atlas scan /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-ci-recovery-qqrja9t7 --out /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-ci-recovery-qqrja9t7/.atlas
+stdout:
+已索引 1 个模块和 1 个符号，索引位置：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-ci-recovery-qqrja9t7/.atlas
+
+stderr:
+
+exit code: 0
+$ /usr/local/bin/uv run --project /data/factory-workspaces/auto-20261219-atlas-subdirectory-impact-usability --no-sync atlas search recover_ci_failure --atlas /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-ci-recovery-qqrja9t7/.atlas --kind function
+stdout:
+函数  recover_ci_failure  src/recovery.py:4
+  4 | def recover_ci_failure():
+  5 |     return "verified"
+
+stderr:
+
+exit code: 0
+CI 恢复冒烟检查通过：recover_ci_failure 准确定位到 src/recovery.py:4。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_module_overview.py
+模块概览冒烟通过：Git 样例、全局/包语言统计、Markdown、只读索引与缺失索引提示。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_repository_tour.py
+仓库导览冒烟通过：Git 样例、模块依赖、入口、Markdown、JSON 和空仓中文提示。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_module_guide.py
+模块指南冒烟通过：项目层级、用途、关键文件、入口与 Markdown 导出。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_file_churn_report.py
+文件变更频率冒烟验证通过：已检查真实提交频次、范围筛选、排名、数量限制、日期查询和 Markdown 导出。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_directory_contributors.py
+目录贡献者冒烟验证通过：真实 Git 提交、日期与目录筛选、贡献者排行及无提交提示均符合预期。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_large_file_report.py
+大文件报告冒烟验证通过：真实 Git 仓库、两种排序、数量限制、指标及源码链接均已核对。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_module_risk_heatmap.py
+模块风险热力图冒烟通过：风险排序、日期过滤和 Markdown 导出均已核对。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_dependency_graph.py
+依赖图网页冒烟通过：真实 Git 仓库、CLI 导出、模块和有向依赖边均已核对。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_module_dependency_map.py
+$ git init --quiet --template=
+$ git add -- app
+$ git -c 'user.name=Atlas Smoke' -c user.email=atlas-smoke@example.invalid commit --quiet -m '添加模块依赖图冒烟样例'
+$ /data/factory-workspaces/auto-20261219-atlas-subdirectory-impact-usability/.venv/bin/python -m atlas dependency-map /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-module-dependency-map-erfgl4u9/project --format mermaid
+[通过] Mermaid 含 6 个模块和 3 条直接依赖边，方向、去重和数量均正确。
+$ /data/factory-workspaces/auto-20261219-atlas-subdirectory-impact-usability/.venv/bin/python -m atlas dependency-map /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-module-dependency-map-erfgl4u9/project --format mermaid --out /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-module-dependency-map-erfgl4u9/reports/dependency-map.mmd
+[通过] Mermaid 导出文件与标准输出一致。
+$ /data/factory-workspaces/auto-20261219-atlas-subdirectory-impact-usability/.venv/bin/python -m atlas dependency-map /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-module-dependency-map-erfgl4u9/empty-project --format mermaid
+[通过] 无直接依赖的模块及无可分析模块的项目均有中文提示。
+$ /data/factory-workspaces/auto-20261219-atlas-subdirectory-impact-usability/.venv/bin/python -m atlas module-deps /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-module-dependency-map-erfgl4u9/project app.strat
+[通过] 查询不存在的模块返回错误并提示候选模块 app.start。
+$ /data/factory-workspaces/auto-20261219-atlas-subdirectory-impact-usability/.venv/bin/python -m atlas dependency-map /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-module-dependency-map-erfgl4u9/project
+[通过] 默认 HTML 包含模块、依赖边和源码链接。
+模块依赖图冒烟通过。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_module_dependency_route.py
+模块依赖路径冒烟通过：已核对相对导入、最短候选路径、循环依赖和无路径诊断。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_api_change_report.py
+公开接口差异冒烟通过：新增、删除、签名变化、源码位置及 Markdown 文件均已核对。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_current_pytest_recovery.py
+$ git init -q /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-current-pytest-d1r_tsxj
+退出码：0
+stdout:
+(empty)
+stderr:
+(empty)
+示例源码：src/recovery.py
+1: def recover_current_pytest_root_cause():
+2:     return "verified"
+$ /data/factory-workspaces/auto-20261219-atlas-subdirectory-impact-usability/.venv/bin/atlas scan /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-current-pytest-d1r_tsxj --out /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-current-pytest-d1r_tsxj/.atlas
+退出码：0
+stdout:
+已索引 1 个模块和 1 个符号，索引位置：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-current-pytest-d1r_tsxj/.atlas
+stderr:
+(empty)
+索引符号：{"end_lineno": 2, "id": "recovery:recover_current_pytest_root_cause@1", "kind": "function", "lineno": 1, "module": "recovery", "name": "recover_current_pytest_root_cause", "path": "src/recovery.py", "qualname": "recover_current_pytest_root_cause", "source": "def recover_current_pytest_root_cause():\n    return \"verified\"\n", "start_lineno": 1}
+$ /data/factory-workspaces/auto-20261219-atlas-subdirectory-impact-usability/.venv/bin/atlas search recover_current_pytest --atlas /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-current-pytest-d1r_tsxj/.atlas --kind function
+退出码：0
+stdout:
+函数  recover_current_pytest_root_cause  src/recovery.py:1
+  1 | def recover_current_pytest_root_cause():
+  2 |     return "verified"
+stderr:
+(empty)
+CLI 冒烟检查通过：recover_current_pytest_root_cause 准确定位到 src/recovery.py:1。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_symbol_search.py
+[通过] 临时 Git 仓库已初始化并提交样例，scan 已生成 .atlas/index.json
+[通过] 类型筛选与定义定位：函数 build_catalog catalog.py:5
+[通过] 类型筛选与定义定位：类 Catalog catalog.py:1
+[通过] 调用位置：build_catalog(items) checkout.py:4
+[通过] 同名函数定位：catalog_primary.py:1、catalog_archive.py:1
+[通过] 无匹配查询返回明确提示
+[通过] 正文搜索、Python/Rust 语言筛选及 py/rs 别名，路径和行号准确
+[通过] --path、--context 和 --limit：text_samples/notes.py:3，上下文第 2–4 行
+[通过] HTML 阅读页：text_samples/notes.py:3、:8，源码行锚点与本机链接可跳转
+符号搜索冒烟通过：临时 Git 提交、真实 CLI、类型筛选、定义位置、重复名称、调用位置、无匹配提示、正文与语言筛选、上下文与数量限制、HTML 源码锚点。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_symbol_lookup.py
+[通过] 已在临时 Git 仓库运行真实 CLI scan，生成 atlas/index.json
+[通过] 精确查询命中两个同名定义，行号及多个静态调用位置均准确
+[通过] 无匹配查询显示简体中文提示
+符号查询冒烟通过：临时 Git 仓库中的真实 CLI 命中、调用和无匹配验证。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_symbol_context_pack.py
+符号上下文包 CLI 烟测通过：定义、真实引用、消歧、参数校验与源码只读均已验证。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_symbol_impact_report.py
+符号影响报告冒烟通过：已核对 Python/Rust 调用、新增与重命名符号、无引用及无匹配/歧义提示、中文路径、终端/Markdown 输出及源码树只读性。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_symbol_usage.py
+符号使用冒烟通过：真实索引、查询行号、Markdown 导出和无匹配提示均已核对。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_changed_symbol_impact.py
+改动符号影响冒烟通过：函数、类型构造、调用源码行号、文件筛选、Markdown 导出、无调用与未索引提示及只读性均已核对。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_incremental_index.py
+增量索引冒烟通过：真实 Git 工作区已更新，并定位到 app.py:1 的 helper 符号。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_incremental_index_refresh.py
+增量索引刷新冒烟通过：真实 CLI 已验证首次查询、修改后刷新与再次查询、新增、删除、路径范围、JSON 查询和重复刷新。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_change_review_map.py
+变更审查地图冒烟通过：真实 Git 差异、源码位置、Markdown 导出与只读性均已核对。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_changed_files_test_map.py
+变更文件测试地图冒烟验证通过：工作区、提交范围映射和 Markdown 导出均正常。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_change_impact.py
+Git 改动影响冒烟通过：已核对变更符号、定义、调用位置及两类中文提示。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_change_impact_report.py
+变更模块影响冒烟通过：真实 Git 差异、Atlas 索引、下游依赖链、文本/Markdown/JSON 输出、缺失索引、非法路径及未匹配/无影响提示均已核对。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_working_tree_impact.py
+暂存与未暂存改动影响冒烟通过：已核对定义与源码片段、直接调用路径/行号/片段、已删除符号、非 Python 文件未映射、范围隔离、外部 Markdown 导出、无差异提示及 Git 状态/index 保持。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_worktree_impact.py
+命令：uv build --out-dir /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/distributions
+退出码：0
+命令：/data/factory-workspaces/auto-20261219-atlas-subdirectory-impact-usability/.venv/bin/python -m venv /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/venv
+退出码：0
+命令：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/venv/bin/python -m pip install --disable-pip-version-check --no-input --no-cache-dir --no-deps /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/distributions/codebase_atlas-1.0.0-py3-none-any.whl
+退出码：0
+命令：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/venv/bin/atlas scan /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/fixture-repo --out /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/atlas-index
+退出码：0
+命令：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/venv/bin/atlas change-impact-query --repo /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/fixture-repo --working-tree --atlas /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/atlas-index --markdown /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/reports/working-tree-impact.md
+退出码：0
+已核对：暂存与未暂存的 core 去重、重命名前后路径、传递影响及 Git 状态不变。
+命令：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/venv/bin/atlas change-impact-query --repo /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/fixture-repo --working-tree --atlas /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/atlas-index
+退出码：0
+命令：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/venv/bin/atlas change-impact-query --repo /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/not-a-git-repository --working-tree --atlas /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-worktree-impact-9aj5yint/atlas-index
+退出码：2
+已安装 CLI 的工作区影响查询冒烟通过。
+EXIT_CODE=0
+
+$ uv run python scripts/smoke_removed_renamed_impact.py
+删除与重命名影响冒烟通过：已核对 staged/unstaged 旧侧索引、D+A 路径、静态直接调用方、Markdown 输出及仓库状态保持。
+EXIT_CODE=0
+
+$ uv run ruff check .
+All checks passed!
+EXIT_CODE=0
+
+$ uv run ruff format --check .
+352 files already formatted
+EXIT_CODE=0
+
+$ uv build
+Building source distribution...
+Building wheel from source distribution...
+Successfully built dist/codebase_atlas-1.0.0.tar.gz
+Successfully built dist/codebase_atlas-1.0.0-py3-none-any.whl
+EXIT_CODE=0
+
+LOCAL_CI_SEQUENCE_EXIT_CODE=0

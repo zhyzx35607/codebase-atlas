@@ -1,0 +1,331 @@
+命令：uv build --out-dir '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/分发包'
+工作目录：/data/factory-workspaces/auto-20261219-atlas-subdirectory-impact-usability
+退出码：0
+标准输出：
+
+（无输出）
+标准错误：
+Building source distribution...
+Building wheel from source distribution...
+Successfully built /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/分发包/codebase_atlas-1.0.0.tar.gz
+Successfully built /data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/分发包/codebase_atlas-1.0.0-py3-none-any.whl
+命令：/data/factory-workspaces/auto-20261219-atlas-subdirectory-impact-usability/.venv/bin/python -m venv '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/隔离环境'
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv
+退出码：0
+标准输出：
+
+（无输出）
+标准错误：
+
+（无输出）
+命令：'/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/隔离环境/bin/python' -m pip install --disable-pip-version-check --no-input --no-cache-dir '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/分发包/codebase_atlas-1.0.0-py3-none-any.whl'
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv
+退出码：0
+标准输出：
+Looking in indexes: https://mirrors.aliyun.com/pypi/simple/
+Processing ./分发包/codebase_atlas-1.0.0-py3-none-any.whl
+Installing collected packages: codebase-atlas
+Successfully installed codebase-atlas-1.0.0
+标准错误：
+
+（无输出）
+已安装 CLI：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/隔离环境/bin/atlas
+验收进程 PYTHONPATH：未设置
+临时 Git 项目（路径含中文及空格）：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' init --quiet
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv
+退出码：0
+标准输出：
+
+（无输出）
+标准错误：
+
+（无输出）
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' config user.name 'Atlas Smoke Test'
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv
+退出码：0
+标准输出：
+
+（无输出）
+标准错误：
+
+（无输出）
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' config user.email atlas-smoke@example.invalid
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv
+退出码：0
+标准输出：
+
+（无输出）
+标准错误：
+
+（无输出）
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' add --all
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv
+退出码：0
+标准输出：
+
+（无输出）
+标准错误：
+
+（无输出）
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' -c commit.gpgsign=false commit --quiet -m '建立只读影响查询验收项目'
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv
+退出码：0
+标准输出：
+
+（无输出）
+标准错误：
+
+（无输出）
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' rev-parse HEAD
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目
+退出码：0
+标准输出：
+6639e9c087a136706adb2bd57171e5a2d432193a
+标准错误：
+
+（无输出）
+验收项目 HEAD：6639e9c087a136706adb2bd57171e5a2d432193a
+
+--- 从仓库根目录查询 ---
+命令：'/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/隔离环境/bin/atlas' impact selected --format json
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目
+退出码：0
+标准输出：
+{
+  "project": "中文 示例 项目",
+  "root_path": "/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目",
+  "git_revision": "6639e9c087a136706adb2bd57171e5a2d432193a",
+  "symbol": {
+    "id": "app.core:selected@1",
+    "name": "selected",
+    "qualname": "selected",
+    "kind": "function",
+    "module": "app.core",
+    "path": "app/core.py",
+    "line": 1,
+    "depth": 0,
+    "confidence": "static",
+    "language": "python",
+    "selected_route": null
+  },
+  "depth": 1,
+  "scope": "all",
+  "callers": [
+    {
+      "id": "app.api:caller@3",
+      "name": "caller",
+      "qualname": "caller",
+      "kind": "function",
+      "module": "app.api",
+      "path": "app/api.py",
+      "line": 3,
+      "depth": 1,
+      "confidence": "static",
+      "language": "python"
+    }
+  ],
+  "importers": [
+    {
+      "id": "import:app.api:1:selected",
+      "name": "selected",
+      "qualname": "app.api",
+      "kind": "importer",
+      "module": "app.api",
+      "path": "app/api.py",
+      "line": 1,
+      "depth": 1,
+      "confidence": "static",
+      "language": "python",
+      "target": "app.core:selected@1",
+      "target_name": "selected",
+      "statement": "from"
+    }
+  ],
+  "subclasses": [],
+  "callees": [],
+  "affected_routes": [],
+  "related_tests": [],
+  "affected_files": [
+    {
+      "path": "app/api.py",
+      "line": 1,
+      "role": "importer",
+      "name": "app.api"
+    },
+    {
+      "path": "app/api.py",
+      "line": 3,
+      "role": "caller",
+      "name": "caller"
+    },
+    {
+      "path": "app/core.py",
+      "line": 1,
+      "role": "selected symbol",
+      "name": "selected"
+    }
+  ]
+}
+标准错误：
+
+（无输出）
+报告核对通过：仓库根目录、selected（app/core.py:1）、直接调用方 caller（app/api.py:3）、受影响文件位置
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' rev-parse HEAD
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目
+退出码：0
+标准输出：
+6639e9c087a136706adb2bd57171e5a2d432193a
+标准错误：
+
+（无输出）
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' status --porcelain --untracked-files=all
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目
+退出码：0
+标准输出：
+
+（无输出）
+标准错误：
+
+（无输出）
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' diff --cached --exit-code
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目
+退出码：0
+标准输出：
+
+（无输出）
+标准错误：
+
+（无输出）
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' diff --exit-code
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目
+退出码：0
+标准输出：
+
+（无输出）
+标准错误：
+
+（无输出）
+只读核对通过：源码树、项目文件、暂存区 index 和 HEAD 均未变化
+
+--- 从两级子目录查询 ---
+命令：'/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/隔离环境/bin/atlas' impact selected --format json
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目/app/深层
+退出码：0
+标准输出：
+{
+  "project": "中文 示例 项目",
+  "root_path": "/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目",
+  "git_revision": "6639e9c087a136706adb2bd57171e5a2d432193a",
+  "symbol": {
+    "id": "app.core:selected@1",
+    "name": "selected",
+    "qualname": "selected",
+    "kind": "function",
+    "module": "app.core",
+    "path": "app/core.py",
+    "line": 1,
+    "depth": 0,
+    "confidence": "static",
+    "language": "python",
+    "selected_route": null
+  },
+  "depth": 1,
+  "scope": "all",
+  "callers": [
+    {
+      "id": "app.api:caller@3",
+      "name": "caller",
+      "qualname": "caller",
+      "kind": "function",
+      "module": "app.api",
+      "path": "app/api.py",
+      "line": 3,
+      "depth": 1,
+      "confidence": "static",
+      "language": "python"
+    }
+  ],
+  "importers": [
+    {
+      "id": "import:app.api:1:selected",
+      "name": "selected",
+      "qualname": "app.api",
+      "kind": "importer",
+      "module": "app.api",
+      "path": "app/api.py",
+      "line": 1,
+      "depth": 1,
+      "confidence": "static",
+      "language": "python",
+      "target": "app.core:selected@1",
+      "target_name": "selected",
+      "statement": "from"
+    }
+  ],
+  "subclasses": [],
+  "callees": [],
+  "affected_routes": [],
+  "related_tests": [],
+  "affected_files": [
+    {
+      "path": "app/api.py",
+      "line": 1,
+      "role": "importer",
+      "name": "app.api"
+    },
+    {
+      "path": "app/api.py",
+      "line": 3,
+      "role": "caller",
+      "name": "caller"
+    },
+    {
+      "path": "app/core.py",
+      "line": 1,
+      "role": "selected symbol",
+      "name": "selected"
+    }
+  ]
+}
+标准错误：
+
+（无输出）
+报告核对通过：仓库根目录、selected（app/core.py:1）、直接调用方 caller（app/api.py:3）、受影响文件位置
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' rev-parse HEAD
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目
+退出码：0
+标准输出：
+6639e9c087a136706adb2bd57171e5a2d432193a
+标准错误：
+
+（无输出）
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' status --porcelain --untracked-files=all
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目
+退出码：0
+标准输出：
+
+（无输出）
+标准错误：
+
+（无输出）
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' diff --cached --exit-code
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目
+退出码：0
+标准输出：
+
+（无输出）
+标准错误：
+
+（无输出）
+命令：git -C '/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目' diff --exit-code
+工作目录：/data/factory-tmp/auto-20261219-atlas-subdirectory-impact-usability/atlas-已安装子目录影响-5boes8lv/中文 示例 项目
+退出码：0
+标准输出：
+
+（无输出）
+标准错误：
+
+（无输出）
+只读核对通过：源码树、项目文件、暂存区 index 和 HEAD 均未变化
+安装版 CLI 子目录影响查询验收通过；所有查询退出码均为 0。

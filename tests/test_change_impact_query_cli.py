@@ -50,6 +50,24 @@ def _run_query(*arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _git(repository: Path, *arguments: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repository), *arguments],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout.strip()
+
+
+def _init_repository(repository: Path) -> None:
+    _git(repository, "init", "-q")
+    _git(repository, "config", "user.name", "Atlas Fixture")
+    _git(repository, "config", "user.email", "fixture@example.invalid")
+    _git(repository, "add", ".")
+    _git(repository, "commit", "-qm", "initial")
+
+
 def test_file_query_lists_direct_callers_and_affected_modules(tmp_path: Path) -> None:
     project, atlas = _query_project(tmp_path)
 
@@ -114,3 +132,76 @@ def test_file_query_reports_when_there_are_no_callers(tmp_path: Path) -> None:
         message in result.stdout
         for message in ("暂无", "没有", "未发现", "未找到", "无")
     )
+
+
+def test_working_tree_query_combines_tracked_changes_and_keeps_rename_paths(
+    tmp_path: Path,
+) -> None:
+    project, atlas = _query_project(tmp_path)
+    _init_repository(project)
+
+    core = project / "app" / "core.py"
+    core.write_text(
+        "def normalize_name(value):\n    return value.strip().casefold()\n",
+        encoding="utf-8",
+    )
+    _git(project, "add", "app/core.py")
+    core.write_text(
+        "def normalize_name(value):\n    return value.strip().upper()\n",
+        encoding="utf-8",
+    )
+    service = project / "app" / "service.py"
+    service.write_text(
+        "from app.core import normalize_name\n\n"
+        "def prepare(value):\n    return normalize_name(value.strip())\n",
+        encoding="utf-8",
+    )
+    _git(project, "add", "app/service.py")
+    _git(project, "mv", "app/api.py", "app/renamed_api.py")
+    (project / "app" / "orphan.py").unlink()
+    markdown_path = tmp_path / "working-tree.md"
+
+    result = _run_query(
+        "--repo",
+        str(project),
+        "--working-tree",
+        "--atlas",
+        str(atlas),
+        "--markdown",
+        str(markdown_path),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.count("变更影响查询：app/core.py") == 1
+    for path in (
+        "app/core.py",
+        "app/service.py",
+        "app/api.py",
+        "app/renamed_api.py",
+        "app/orphan.py",
+    ):
+        assert path in result.stdout
+        assert path in markdown_path.read_text(encoding="utf-8")
+    assert "未收录于现有 Atlas 索引" in result.stdout
+
+
+def test_working_tree_query_reports_clean_and_non_git_repositories(
+    tmp_path: Path,
+) -> None:
+    project, atlas = _query_project(tmp_path)
+    _init_repository(project)
+
+    clean = _run_query("--repo", str(project), "--working-tree", "--atlas", str(atlas))
+    assert clean.returncode == 0, clean.stderr
+    assert "当前工作区没有已跟踪文件的改动" in clean.stdout
+
+    non_git = _run_query(
+        "--repo",
+        str(tmp_path),
+        "--working-tree",
+        "--atlas",
+        str(atlas),
+    )
+    assert non_git.returncode == 2
+    assert "请确认 --repo 指向 Git 仓库目录" in non_git.stderr
+    assert "git init" in non_git.stderr

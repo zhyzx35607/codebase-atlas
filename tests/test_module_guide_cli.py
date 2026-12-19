@@ -6,8 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from atlas import architecture_report
-from atlas import module_guide
+from atlas import architecture_report, module_guide
 from atlas.module_guide import analyze, render_json, render_markdown
 
 REPOSITORY = Path(__file__).resolve().parents[1]

@@ -313,8 +313,14 @@ def analyze(
     else:
         if base is None or head is None:
             raise ValueError("比较提交时必须同时提供 base 和 head")
-        base_revision = _resolve_revision(project, base)
-        head_revision = _resolve_revision(project, head)
+        try:
+            base_revision = _resolve_revision(project, base)
+        except ValueError as error:
+            raise ValueError(f"无法解析 base 修订 {base!r}：{error}") from error
+        try:
+            head_revision = _resolve_revision(project, head)
+        except ValueError as error:
+            raise ValueError(f"无法解析 head 修订 {head!r}：{error}") from error
         changed = _changed_paths(project, base_revision, head_revision)
         base_label, head_label = base, head
 
@@ -325,6 +331,16 @@ def analyze(
         if missing:
             raise ValueError("指定文件没有出现在本次 Git 差异中：" + "、".join(missing))
         changed = [item for item in changed if item["path"] in requested]
+
+    if not working_tree and not changed:
+        return {
+            "repo": str(project),
+            "base": base_label,
+            "head": head_label,
+            "files": [],
+            "impacts": [],
+            "modules": [],
+        }
 
     with tempfile.TemporaryDirectory(prefix="atlas-change-impact-") as temporary:
         work = Path(temporary)

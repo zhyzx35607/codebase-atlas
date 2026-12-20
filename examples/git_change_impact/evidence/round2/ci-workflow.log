@@ -1,0 +1,1186 @@
+Round 2 CI verification
+Workflow: .github/workflows/ci.yml
+Environment: UV_CACHE_DIR=<UV_CACHE> UV_OFFLINE=1
+Started: 2026-12-20T21:42:40+00:00
+
+>>> uv sync --dev
+Resolved 11 packages in 4ms
+Checked 7 packages in 0.69ms
+[command 1/38 passed]
+
+>>> uv run pytest
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0
+rootdir: <WORKSPACE>
+configfile: pyproject.toml
+testpaths: tests, atlas/endpoint_explorer/tests
+collected 299 items
+
+tests/test_api_catalog.py ......                                         [  2%]
+tests/test_api_diff_cli.py ...                                           [  3%]
+tests/test_api_route_map_cli.py ...                                      [  4%]
+tests/test_architecture.py ......                                        [  6%]
+tests/test_architecture_cli.py .....                                     [  7%]
+tests/test_architecture_diagram_cli.py ...                               [  8%]
+tests/test_architecture_report_cli.py .                                  [  9%]
+tests/test_callers.py .....                                              [ 10%]
+tests/test_change_hotspots_smoke.py .                                    [ 11%]
+tests/test_change_impact.py .......                                      [ 13%]
+tests/test_change_impact_query_cli.py .......                            [ 15%]
+tests/test_change_review_map.py ........                                 [ 18%]
+tests/test_changed_files_test_map.py ...                                 [ 19%]
+tests/test_config_usage.py ..                                            [ 20%]
+tests/test_config_usage_cli.py ...                                       [ 21%]
+tests/test_database_map.py ..                                            [ 21%]
+tests/test_dead_code_candidates.py .                                     [ 22%]
+tests/test_dependency_map_cli.py ........                                [ 24%]
+tests/test_duplicate_blocks_cli.py .                                     [ 25%]
+tests/test_env_map_cli.py .                                              [ 25%]
+tests/test_file_churn_report.py ..                                       [ 26%]
+tests/test_file_history_cli.py ...                                       [ 27%]
+tests/test_focused_map.py ...........                                    [ 30%]
+tests/test_git_change_impact.py .........                                [ 33%]
+tests/test_git_ownership.py ..                                           [ 34%]
+tests/test_history.py .....                                              [ 36%]
+tests/test_history_view.py ....                                          [ 37%]
+tests/test_impact_explorer.py ....                                       [ 38%]
+tests/test_impact_report_smoke.py ..                                     [ 39%]
+tests/test_incremental_index_cli_output.py ....                          [ 40%]
+tests/test_incremental_index_refresh.py .....                            [ 42%]
+tests/test_incremental_reference_reconciliation.py ...                   [ 43%]
+tests/test_indexer.py ..                                                 [ 44%]
+tests/test_module_dependency_route.py .......                            [ 46%]
+tests/test_module_deps_cli.py ...                                        [ 47%]
+tests/test_module_graph_smoke.py ..                                      [ 48%]
+tests/test_module_guide_cli.py ....                                      [ 49%]
+tests/test_module_impact_cli.py .................                        [ 55%]
+tests/test_module_overview_cli.py ...                                    [ 56%]
+tests/test_module_reference_cli.py .                                     [ 56%]
+tests/test_module_risk_heatmap.py ...                                    [ 57%]
+tests/test_module_risk_heatmap_cli.py ..                                 [ 58%]
+tests/test_reading_tours.py ..                                           [ 58%]
+tests/test_repository_tour_cli.py ..                                     [ 59%]
+tests/test_review.py ..                                                  [ 60%]
+tests/test_route_map.py ...                                              [ 61%]
+tests/test_route_map_extract.py ..                                       [ 61%]
+tests/test_routes.py ....                                                [ 63%]
+tests/test_symbol_calls.py .........                                     [ 66%]
+tests/test_symbol_impact_report_cli.py ..                                [ 66%]
+tests/test_symbol_lookup_script.py ..                                    [ 67%]
+tests/test_symbol_query_cli.py ..............                            [ 72%]
+tests/test_symbol_search_api.py ...........                              [ 75%]
+tests/test_symbol_search_cli_output.py ...............                   [ 80%]
+tests/test_symbol_search_options.py .................................... [ 92%]
+..                                                                       [ 93%]
+tests/test_symbol_search_render.py ...........                           [ 97%]
+tests/test_symbol_search_script.py ..                                    [ 97%]
+tests/test_symbol_search_smoke.py .                                      [ 98%]
+tests/test_symbol_usage_cli.py ..                                        [ 98%]
+tests/test_todo_browser_cli.py .                                         [ 99%]
+tests/test_todo_map_cli.py .                                             [ 99%]
+atlas/endpoint_explorer/tests/test_endpoint_cli.py .                     [100%]
+
+======================= 299 passed in 218.72s (0:03:38) ========================
+[command 2/38 passed]
+
+>>> uv run python scripts/smoke_ci_recovery.py
+$ /usr/local/bin/uv run --project <WORKSPACE> --no-sync atlas scan <TMPDIR>/atlas-ci-recovery-hutxf66j --out <TMPDIR>/atlas-ci-recovery-hutxf66j/.atlas
+stdout:
+已索引 1 个模块和 1 个符号，索引位置：<TMPDIR>/atlas-ci-recovery-hutxf66j/.atlas
+
+stderr:
+
+exit code: 0
+$ /usr/local/bin/uv run --project <WORKSPACE> --no-sync atlas search recover_ci_failure --atlas <TMPDIR>/atlas-ci-recovery-hutxf66j/.atlas --kind function
+stdout:
+函数  recover_ci_failure  src/recovery.py:4
+  4 | def recover_ci_failure():
+  5 |     return "verified"
+
+stderr:
+
+exit code: 0
+CI 恢复冒烟检查通过：recover_ci_failure 准确定位到 src/recovery.py:4。
+[command 3/38 passed]
+
+>>> uv run python scripts/smoke_module_overview.py
+模块概览冒烟通过：Git 样例、全局/包语言统计、Markdown、只读索引与缺失索引提示。
+[command 4/38 passed]
+
+>>> uv run python scripts/smoke_repository_tour.py
+仓库导览冒烟通过：Git 样例、模块依赖、入口、Markdown、JSON 和空仓中文提示。
+[command 5/38 passed]
+
+>>> uv run python scripts/smoke_module_guide.py
+模块指南冒烟通过：项目层级、用途、关键文件、入口与 Markdown 导出。
+[command 6/38 passed]
+
+>>> uv run python scripts/smoke_file_churn_report.py
+文件变更频率冒烟验证通过：已检查真实提交频次、范围筛选、排名、数量限制、日期查询和 Markdown 导出。
+[command 7/38 passed]
+
+>>> uv run python scripts/smoke_directory_contributors.py
+目录贡献者冒烟验证通过：真实 Git 提交、日期与目录筛选、贡献者排行及无提交提示均符合预期。
+[command 8/38 passed]
+
+>>> uv run python scripts/smoke_large_file_report.py
+大文件报告冒烟验证通过：真实 Git 仓库、两种排序、数量限制、指标及源码链接均已核对。
+[command 9/38 passed]
+
+>>> uv run python scripts/smoke_module_risk_heatmap.py
+模块风险热力图冒烟通过：风险排序、日期过滤和 Markdown 导出均已核对。
+[command 10/38 passed]
+
+>>> uv run python scripts/smoke_dependency_graph.py
+依赖图网页冒烟通过：真实 Git 仓库、CLI 导出、模块和有向依赖边均已核对。
+[command 11/38 passed]
+
+>>> uv run python scripts/smoke_module_dependency_map.py
+$ git init --quiet --template=
+$ git add -- app
+$ git -c 'user.name=Atlas Smoke' -c user.email=atlas-smoke@example.invalid commit --quiet -m '添加模块依赖图冒烟样例'
+$ <WORKSPACE>/.venv/bin/python -m atlas dependency-map <TMPDIR>/atlas-module-dependency-map-0znwk5ke/project --format mermaid
+[通过] Mermaid 含 6 个模块和 3 条直接依赖边，方向、去重和数量均正确。
+$ <WORKSPACE>/.venv/bin/python -m atlas dependency-map <TMPDIR>/atlas-module-dependency-map-0znwk5ke/project --format mermaid --out <TMPDIR>/atlas-module-dependency-map-0znwk5ke/reports/dependency-map.mmd
+[通过] Mermaid 导出文件与标准输出一致。
+$ <WORKSPACE>/.venv/bin/python -m atlas dependency-map <TMPDIR>/atlas-module-dependency-map-0znwk5ke/empty-project --format mermaid
+[通过] 无直接依赖的模块及无可分析模块的项目均有中文提示。
+$ <WORKSPACE>/.venv/bin/python -m atlas module-deps <TMPDIR>/atlas-module-dependency-map-0znwk5ke/project app.strat
+[通过] 查询不存在的模块返回错误并提示候选模块 app.start。
+$ <WORKSPACE>/.venv/bin/python -m atlas dependency-map <TMPDIR>/atlas-module-dependency-map-0znwk5ke/project
+[通过] 默认 HTML 包含模块、依赖边和源码链接。
+模块依赖图冒烟通过。
+[command 12/38 passed]
+
+>>> uv run python scripts/smoke_focused_mermaid_map.py
+$ git init --quiet --template= <TMPDIR>/atlas-focused-map-gr4x_cfq/project
+$ <WORKSPACE>/.venv/bin/atlas scan <TMPDIR>/atlas-focused-map-gr4x_cfq/project --out <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index
+[通过] 正式 CLI 已扫描临时 Git 项目；源码已移走，后续查询只能复用索引。
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app.center --direction dependencies --depth 0 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/dependencies-depth-0.md
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app.center --direction dependencies --depth 1 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/dependencies-depth-1.md
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app.center --direction dependencies --depth 2 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/dependencies-depth-2.md
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app.center --direction dependencies --depth 2 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/dependencies-repeat.md
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index/index.json --module app/center.py --direction dependencies --depth 2 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/center-by-path.md
+[通过] 依赖方向的 0/1/2 层范围、循环去重、稳定 ID 和模块路径选择均正确。
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app.leaf --direction dependents --depth 0 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/dependents-depth-0.md
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app.leaf --direction dependents --depth 1 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/dependents-depth-1.md
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app.leaf --direction dependents --depth 2 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/dependents-depth-2.md
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app.leaf --direction dependents --depth 3 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/dependents-depth-3.md
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app.cycle_a --direction dependencies --depth 12 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/cycle.md
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app.isolated --direction dependencies --depth 2 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/isolated-dependencies.md
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app.isolated --direction dependents --depth 2 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/isolated-dependents.md
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app/one/common.py --direction dependencies --depth 0 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/common-one.md
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app/two/common.py --direction dependencies --depth 0 --out <TMPDIR>/atlas-focused-map-gr4x_cfq/reports/common-two.md
+[通过] 反向 0/1/2/3 层保持源码边方向；跨范围 ID、循环、孤立及同名路径均正确。
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module common.py --depth 1
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app.missing --depth 1
+$ <WORKSPACE>/.venv/bin/atlas focused-map --atlas <TMPDIR>/atlas-focused-map-gr4x_cfq/atlas-index --module app.center --depth -1
+[通过] 同名歧义、缺失模块和负层数均失败并给出诊断；索引及源码保持只读。
+聚焦 Mermaid 图冒烟通过：真实已安装 CLI 的扫描、局部图内容和 Markdown 导出均已核对。
+需要保留 Markdown 和可渲染 .mmd 时，请使用 --artifacts 或 ATLAS_FOCUSED_ARTIFACTS。
+[command 13/38 passed]
+
+>>> uv run python scripts/smoke_module_dependency_route.py
+模块依赖路径冒烟通过：已核对相对导入、最短候选路径、循环依赖和无路径诊断。
+[command 14/38 passed]
+
+>>> uv run python scripts/smoke_dependency_path.py
+依赖路径冒烟通过：CLI scan/query、直接/间接最短路径、反向无路径和源码只读均已核对。
+[command 15/38 passed]
+
+>>> uv run python scripts/smoke_module_dependency_path.py
+已通过隔离安装的正式 CLI 验证直接、间接、不可达和循环依赖路径。
+命令、退出码及脱敏输出已保存至：$TMPDIR/module_dependency_path_smoke.json
+[command 16/38 passed]
+
+>>> uv run python scripts/smoke_api_change_report.py
+公开接口差异冒烟通过：新增、删除、签名变化、源码位置及 Markdown 文件均已核对。
+[command 17/38 passed]
+
+>>> uv run python scripts/smoke_current_pytest_recovery.py
+$ git init -q <TMPDIR>/atlas-current-pytest-cc8l9ofo
+退出码：0
+stdout:
+(empty)
+stderr:
+(empty)
+示例源码：src/recovery.py
+1: def recover_current_pytest_root_cause():
+2:     return "verified"
+$ <WORKSPACE>/.venv/bin/atlas scan <TMPDIR>/atlas-current-pytest-cc8l9ofo --out <TMPDIR>/atlas-current-pytest-cc8l9ofo/.atlas
+退出码：0
+stdout:
+已索引 1 个模块和 1 个符号，索引位置：<TMPDIR>/atlas-current-pytest-cc8l9ofo/.atlas
+stderr:
+(empty)
+索引符号：{"end_lineno": 2, "id": "recovery:recover_current_pytest_root_cause@1", "kind": "function", "lineno": 1, "module": "recovery", "name": "recover_current_pytest_root_cause", "path": "src/recovery.py", "qualname": "recover_current_pytest_root_cause", "source": "def recover_current_pytest_root_cause():\n    return \"verified\"\n", "start_lineno": 1}
+$ <WORKSPACE>/.venv/bin/atlas search recover_current_pytest --atlas <TMPDIR>/atlas-current-pytest-cc8l9ofo/.atlas --kind function
+退出码：0
+stdout:
+函数  recover_current_pytest_root_cause  src/recovery.py:1
+  1 | def recover_current_pytest_root_cause():
+  2 |     return "verified"
+stderr:
+(empty)
+CLI 冒烟检查通过：recover_current_pytest_root_cause 准确定位到 src/recovery.py:1。
+[command 18/38 passed]
+
+>>> uv run python scripts/smoke_symbol_search.py
+[通过] 临时 Git 仓库已初始化并提交样例，scan 已生成 .atlas/index.json
+[通过] 类型筛选与定义定位：函数 build_catalog catalog.py:5
+[通过] 类型筛选与定义定位：类 Catalog catalog.py:1
+[通过] 调用位置：build_catalog(items) checkout.py:4
+[通过] 同名函数定位：catalog_primary.py:1、catalog_archive.py:1
+[通过] 无匹配查询返回明确提示
+[通过] 正文搜索、Python/Rust 语言筛选及 py/rs 别名，路径和行号准确
+[通过] --path、--context 和 --limit：text_samples/notes.py:3，上下文第 2–4 行
+[通过] HTML 阅读页：text_samples/notes.py:3、:8，源码行锚点与本机链接可跳转
+符号搜索冒烟通过：临时 Git 提交、真实 CLI、类型筛选、定义位置、重复名称、调用位置、无匹配提示、正文与语言筛选、上下文与数量限制、HTML 源码锚点。
+[command 19/38 passed]
+
+>>> uv run python scripts/smoke_symbol_lookup.py
+[通过] 已在临时 Git 仓库运行真实 CLI scan，生成 atlas/index.json
+[通过] 精确查询命中两个同名定义，行号及多个静态调用位置均准确
+[通过] 无匹配查询显示简体中文提示
+符号查询冒烟通过：临时 Git 仓库中的真实 CLI 命中、调用和无匹配验证。
+[command 20/38 passed]
+
+>>> uv run python scripts/smoke_symbol_context_pack.py
+符号上下文包 CLI 烟测通过：定义、真实引用、消歧、参数校验与源码只读均已验证。
+[command 21/38 passed]
+
+>>> uv run python scripts/smoke_symbol_impact_report.py
+符号影响报告冒烟通过：已核对 Python/Rust 调用、新增与重命名符号、无引用及无匹配/歧义提示、中文路径、终端/Markdown 输出及源码树只读性。
+[command 22/38 passed]
+
+>>> uv run python scripts/smoke_symbol_usage_report.py
+符号使用冒烟通过：真实索引、函数与类定义、跨文件引用行号、Markdown 导出和无匹配提示均已核对。
+[command 23/38 passed]
+
+>>> uv run python scripts/smoke_changed_symbol_impact.py
+改动符号影响冒烟通过：函数、类型构造、调用源码行号、文件筛选、Markdown 导出、无调用与未索引提示及只读性均已核对。
+[command 24/38 passed]
+
+>>> uv run python scripts/smoke_incremental_index.py
+增量索引冒烟通过：真实 Git 工作区已更新，并定位到 app.py:1 的 helper 符号。
+[command 25/38 passed]
+
+>>> uv run python scripts/smoke_incremental_index_refresh.py
+增量索引刷新冒烟通过：真实 CLI 已验证首次查询、修改后刷新与再次查询、新增、删除、路径范围、JSON 查询和重复刷新。
+[command 26/38 passed]
+
+>>> uv run python scripts/smoke_change_review_map.py
+变更审查地图冒烟通过：真实 Git 差异、源码位置、Markdown 导出与只读性均已核对。
+[command 27/38 passed]
+
+>>> uv run python scripts/smoke_changed_files_test_map.py
+变更文件测试地图冒烟验证通过：工作区、提交范围映射和 Markdown 导出均正常。
+[command 28/38 passed]
+
+>>> uv run python scripts/smoke_change_impact.py
+Git 改动影响冒烟通过：已核对变更符号、定义、调用位置及两类中文提示。
+[command 29/38 passed]
+
+>>> uv run python scripts/smoke_compare_ref_impact.py
+跨 ref 模块影响冒烟通过：已核对真实 Git 差异、下游依赖路径、未匹配文件、空差异、坏 ref，以及查询前后的仓库和索引状态。
+[command 30/38 passed]
+
+>>> uv run python scripts/smoke_change_impact_report.py
+变更模块影响冒烟通过：真实 Git 差异、Atlas 索引、下游依赖链、文本/Markdown/JSON 输出、缺失索引、非法路径及未匹配/无影响提示均已核对。
+[command 31/38 passed]
+
+>>> uv run python scripts/smoke_working_tree_impact.py
+暂存与未暂存改动影响冒烟通过：已核对定义与源码片段、直接调用路径/行号/片段、已删除符号、非 Python 文件未映射、范围隔离、外部 Markdown 导出、无差异提示及 Git 状态/index 保持。
+[command 32/38 passed]
+
+>>> uv run python scripts/smoke_worktree_impact.py
+命令：uv build --out-dir <TMPDIR>/atlas-worktree-impact-7wta32em/distributions
+退出码：0
+命令：<WORKSPACE>/.venv/bin/python -m venv <TMPDIR>/atlas-worktree-impact-7wta32em/venv
+退出码：0
+命令：<TMPDIR>/atlas-worktree-impact-7wta32em/venv/bin/python -m pip install --disable-pip-version-check --no-input --no-cache-dir --no-deps <TMPDIR>/atlas-worktree-impact-7wta32em/distributions/codebase_atlas-1.0.0-py3-none-any.whl
+退出码：0
+命令：<TMPDIR>/atlas-worktree-impact-7wta32em/venv/bin/atlas scan <TMPDIR>/atlas-worktree-impact-7wta32em/fixture-repo --out <TMPDIR>/atlas-worktree-impact-7wta32em/atlas-index
+退出码：0
+命令：<TMPDIR>/atlas-worktree-impact-7wta32em/venv/bin/atlas change-impact-query --repo <TMPDIR>/atlas-worktree-impact-7wta32em/fixture-repo --working-tree --atlas <TMPDIR>/atlas-worktree-impact-7wta32em/atlas-index --markdown <TMPDIR>/atlas-worktree-impact-7wta32em/reports/working-tree-impact.md
+退出码：0
+已核对：暂存与未暂存的 core 去重、重命名前后路径、传递影响及 Git 状态不变。
+命令：<TMPDIR>/atlas-worktree-impact-7wta32em/venv/bin/atlas change-impact-query --repo <TMPDIR>/atlas-worktree-impact-7wta32em/fixture-repo --working-tree --atlas <TMPDIR>/atlas-worktree-impact-7wta32em/atlas-index
+退出码：0
+命令：<TMPDIR>/atlas-worktree-impact-7wta32em/venv/bin/atlas change-impact-query --repo <TMPDIR>/atlas-worktree-impact-7wta32em/not-a-git-repository --working-tree --atlas <TMPDIR>/atlas-worktree-impact-7wta32em/atlas-index
+退出码：2
+已安装 CLI 的工作区影响查询冒烟通过。
+[command 33/38 passed]
+
+>>> uv run python scripts/smoke_removed_renamed_impact.py
+删除与重命名影响冒烟通过：已核对 staged/unstaged 旧侧索引、D+A 路径、静态直接调用方、Markdown 输出及仓库状态保持。
+[command 34/38 passed]
+
+>>> uv run python scripts/smoke_git_change_impact.py
+已安装 CLI：<WORKSPACE>/.venv/bin/atlas
+临时 Git 项目：<TEMP_RUN>/中文 示例 项目
+base：bf896711122a35798219d2d2f88410a1d8441aa7
+head：44c4bec6fad0f877561e2f5124123f6c0dbb9e9a
+验收前脏工作区：
+ M service.py
+MM unrelated.py
+?? "\346\234\252\350\267\237\350\270\252\347\233\256\345\275\225/\345\216\237\345\247\213\346\225\260\346\215\256.bin"
+?? "\346\234\252\350\267\237\350\270\252\347\233\256\345\275\225/\346\214\207\345\220\221\346\225\260\346\215\256"
+
+命令：<WORKSPACE>/.venv/bin/atlas impact --root '<TEMP_RUN>/中文 示例 项目' --base bf896711122a35798219d2d2f88410a1d8441aa7 --format json
+退出码：0
+标准输出：
+{
+  "changed_files": [
+    "common.py"
+  ],
+  "changed_modules": [
+    {
+      "id": "common",
+      "name": "common",
+      "path": "common.py",
+      "directory": ".",
+      "language": "python",
+      "package": "(root)",
+      "symbols": [
+        {
+          "id": "common:value@1",
+          "name": "value",
+          "qualname": "value",
+          "kind": "function",
+          "module": "common",
+          "path": "common.py",
+          "lineno": 1,
+          "start_lineno": 1,
+          "end_lineno": 2,
+          "source": "def value():\n    return 2\n"
+        }
+      ],
+      "lineno": 1,
+      "source": "",
+      "incoming_count": 1,
+      "outgoing_count": 0,
+      "relationship_count": 1
+    }
+  ],
+  "unmatched_files": [],
+  "impacts": [
+    {
+      "module": {
+        "id": "app",
+        "name": "app",
+        "path": "app.py",
+        "directory": ".",
+        "language": "python",
+        "package": "(root)",
+        "symbols": [
+          {
+            "id": "app:main@3",
+            "name": "main",
+            "qualname": "main",
+            "kind": "function",
+            "module": "app",
+            "path": "app.py",
+            "lineno": 3,
+            "start_lineno": 3,
+            "end_lineno": 4,
+            "source": "def main():\n    return service.serve()\n"
+          }
+        ],
+        "lineno": 1,
+        "source": "",
+        "incoming_count": 0,
+        "outgoing_count": 1,
+        "relationship_count": 1
+      },
+      "changed_module": "common",
+      "path": [
+        "app",
+        "service",
+        "common"
+      ]
+    },
+    {
+      "module": {
+        "id": "service",
+        "name": "service",
+        "path": "service.py",
+        "directory": ".",
+        "language": "python",
+        "package": "(root)",
+        "symbols": [
+          {
+            "id": "service:serve@3",
+            "name": "serve",
+            "qualname": "serve",
+            "kind": "function",
+            "module": "service",
+            "path": "service.py",
+            "lineno": 3,
+            "start_lineno": 3,
+            "end_lineno": 4,
+            "source": "def serve():\n    return common.value()\n"
+          }
+        ],
+        "lineno": 1,
+        "source": "",
+        "incoming_count": 1,
+        "outgoing_count": 1,
+        "relationship_count": 2
+      },
+      "changed_module": "common",
+      "path": [
+        "service",
+        "common"
+      ]
+    }
+  ],
+  "repo": "<TEMP_RUN>/中文 示例 项目",
+  "base": "bf896711122a35798219d2d2f88410a1d8441aa7",
+  "head": "HEAD",
+  "base_revision": "bf896711122a35798219d2d2f88410a1d8441aa7",
+  "head_revision": "44c4bec6fad0f877561e2f5124123f6c0dbb9e9a",
+  "files": [
+    {
+      "status": "M",
+      "path": "common.py"
+    }
+  ],
+  "deleted_files": [],
+  "direct_impacts": [
+    {
+      "module": {
+        "id": "service",
+        "name": "service",
+        "path": "service.py",
+        "directory": ".",
+        "language": "python",
+        "package": "(root)",
+        "symbols": [
+          {
+            "id": "service:serve@3",
+            "name": "serve",
+            "qualname": "serve",
+            "kind": "function",
+            "module": "service",
+            "path": "service.py",
+            "lineno": 3,
+            "start_lineno": 3,
+            "end_lineno": 4,
+            "source": "def serve():\n    return common.value()\n"
+          }
+        ],
+        "lineno": 1,
+        "source": "",
+        "incoming_count": 1,
+        "outgoing_count": 1,
+        "relationship_count": 2
+      },
+      "changed_module": "common",
+      "path": [
+        "service",
+        "common"
+      ]
+    }
+  ],
+  "indirect_impacts": [
+    {
+      "module": {
+        "id": "app",
+        "name": "app",
+        "path": "app.py",
+        "directory": ".",
+        "language": "python",
+        "package": "(root)",
+        "symbols": [
+          {
+            "id": "app:main@3",
+            "name": "main",
+            "qualname": "main",
+            "kind": "function",
+            "module": "app",
+            "path": "app.py",
+            "lineno": 3,
+            "start_lineno": 3,
+            "end_lineno": 4,
+            "source": "def main():\n    return service.serve()\n"
+          }
+        ],
+        "lineno": 1,
+        "source": "",
+        "incoming_count": 0,
+        "outgoing_count": 1,
+        "relationship_count": 1
+      },
+      "changed_module": "common",
+      "path": [
+        "app",
+        "service",
+        "common"
+      ]
+    }
+  ],
+  "limitations": [
+    "仅基于目标提交中 Python/Rust 的既有静态解析与已解析模块依赖，报告是静态候选影响，不保证覆盖全部运行时行为。",
+    "动态导入、反射、插件、配置、生成代码及未解析依赖可能遗漏；未匹配文件不能据此判定为没有影响。",
+    "删除文件不在目标提交依赖图中，单独列出，不推断其删除前的下游影响；重命名按删除和新增分别处理。"
+  ]
+}
+
+标准错误：
+（无输出）
+只读核对通过：status、index 字节/条目、暂存/未暂存差异及全部工作区内容不变
+命令：<WORKSPACE>/.venv/bin/atlas impact --root '<TEMP_RUN>/中文 示例 项目' --base bf896711122a35798219d2d2f88410a1d8441aa7 --head 44c4bec6fad0f877561e2f5124123f6c0dbb9e9a --format json
+退出码：0
+标准输出：
+{
+  "changed_files": [
+    "common.py"
+  ],
+  "changed_modules": [
+    {
+      "id": "common",
+      "name": "common",
+      "path": "common.py",
+      "directory": ".",
+      "language": "python",
+      "package": "(root)",
+      "symbols": [
+        {
+          "id": "common:value@1",
+          "name": "value",
+          "qualname": "value",
+          "kind": "function",
+          "module": "common",
+          "path": "common.py",
+          "lineno": 1,
+          "start_lineno": 1,
+          "end_lineno": 2,
+          "source": "def value():\n    return 2\n"
+        }
+      ],
+      "lineno": 1,
+      "source": "",
+      "incoming_count": 1,
+      "outgoing_count": 0,
+      "relationship_count": 1
+    }
+  ],
+  "unmatched_files": [],
+  "impacts": [
+    {
+      "module": {
+        "id": "app",
+        "name": "app",
+        "path": "app.py",
+        "directory": ".",
+        "language": "python",
+        "package": "(root)",
+        "symbols": [
+          {
+            "id": "app:main@3",
+            "name": "main",
+            "qualname": "main",
+            "kind": "function",
+            "module": "app",
+            "path": "app.py",
+            "lineno": 3,
+            "start_lineno": 3,
+            "end_lineno": 4,
+            "source": "def main():\n    return service.serve()\n"
+          }
+        ],
+        "lineno": 1,
+        "source": "",
+        "incoming_count": 0,
+        "outgoing_count": 1,
+        "relationship_count": 1
+      },
+      "changed_module": "common",
+      "path": [
+        "app",
+        "service",
+        "common"
+      ]
+    },
+    {
+      "module": {
+        "id": "service",
+        "name": "service",
+        "path": "service.py",
+        "directory": ".",
+        "language": "python",
+        "package": "(root)",
+        "symbols": [
+          {
+            "id": "service:serve@3",
+            "name": "serve",
+            "qualname": "serve",
+            "kind": "function",
+            "module": "service",
+            "path": "service.py",
+            "lineno": 3,
+            "start_lineno": 3,
+            "end_lineno": 4,
+            "source": "def serve():\n    return common.value()\n"
+          }
+        ],
+        "lineno": 1,
+        "source": "",
+        "incoming_count": 1,
+        "outgoing_count": 1,
+        "relationship_count": 2
+      },
+      "changed_module": "common",
+      "path": [
+        "service",
+        "common"
+      ]
+    }
+  ],
+  "repo": "<TEMP_RUN>/中文 示例 项目",
+  "base": "bf896711122a35798219d2d2f88410a1d8441aa7",
+  "head": "44c4bec6fad0f877561e2f5124123f6c0dbb9e9a",
+  "base_revision": "bf896711122a35798219d2d2f88410a1d8441aa7",
+  "head_revision": "44c4bec6fad0f877561e2f5124123f6c0dbb9e9a",
+  "files": [
+    {
+      "status": "M",
+      "path": "common.py"
+    }
+  ],
+  "deleted_files": [],
+  "direct_impacts": [
+    {
+      "module": {
+        "id": "service",
+        "name": "service",
+        "path": "service.py",
+        "directory": ".",
+        "language": "python",
+        "package": "(root)",
+        "symbols": [
+          {
+            "id": "service:serve@3",
+            "name": "serve",
+            "qualname": "serve",
+            "kind": "function",
+            "module": "service",
+            "path": "service.py",
+            "lineno": 3,
+            "start_lineno": 3,
+            "end_lineno": 4,
+            "source": "def serve():\n    return common.value()\n"
+          }
+        ],
+        "lineno": 1,
+        "source": "",
+        "incoming_count": 1,
+        "outgoing_count": 1,
+        "relationship_count": 2
+      },
+      "changed_module": "common",
+      "path": [
+        "service",
+        "common"
+      ]
+    }
+  ],
+  "indirect_impacts": [
+    {
+      "module": {
+        "id": "app",
+        "name": "app",
+        "path": "app.py",
+        "directory": ".",
+        "language": "python",
+        "package": "(root)",
+        "symbols": [
+          {
+            "id": "app:main@3",
+            "name": "main",
+            "qualname": "main",
+            "kind": "function",
+            "module": "app",
+            "path": "app.py",
+            "lineno": 3,
+            "start_lineno": 3,
+            "end_lineno": 4,
+            "source": "def main():\n    return service.serve()\n"
+          }
+        ],
+        "lineno": 1,
+        "source": "",
+        "incoming_count": 0,
+        "outgoing_count": 1,
+        "relationship_count": 1
+      },
+      "changed_module": "common",
+      "path": [
+        "app",
+        "service",
+        "common"
+      ]
+    }
+  ],
+  "limitations": [
+    "仅基于目标提交中 Python/Rust 的既有静态解析与已解析模块依赖，报告是静态候选影响，不保证覆盖全部运行时行为。",
+    "动态导入、反射、插件、配置、生成代码及未解析依赖可能遗漏；未匹配文件不能据此判定为没有影响。",
+    "删除文件不在目标提交依赖图中，单独列出，不推断其删除前的下游影响；重命名按删除和新增分别处理。"
+  ]
+}
+
+标准错误：
+（无输出）
+只读核对通过：status、index 字节/条目、暂存/未暂存差异及全部工作区内容不变
+命令：<WORKSPACE>/.venv/bin/atlas impact --root '<TEMP_RUN>/中文 示例 项目' --base bf896711122a35798219d2d2f88410a1d8441aa7
+退出码：0
+标准输出：
+提交范围：bf896711122a35798219d2d2f88410a1d8441aa7（bf896711122a35798219d2d2f88410a1d8441aa7） → HEAD（44c4bec6fad0f877561e2f5124123f6c0dbb9e9a）
+变更文件（1）
+  common.py
+匹配模块（1）
+  common（common.py）
+直接受影响模块（1）
+  service
+间接受影响模块（1）
+  app
+受影响下游模块（2）
+  app（app.py）：受变更模块 common 影响；依赖路径：app → service → common
+  service（service.py）：受变更模块 common 影响；依赖路径：service → common
+静态分析边界
+  仅基于目标提交中 Python/Rust 的既有静态解析与已解析模块依赖，报告是静态候选影响，不保证覆盖全部运行时行为。
+  动态导入、反射、插件、配置、生成代码及未解析依赖可能遗漏；未匹配文件不能据此判定为没有影响。
+  删除文件不在目标提交依赖图中，单独列出，不推断其删除前的下游影响；重命名按删除和新增分别处理。
+
+标准错误：
+（无输出）
+只读核对通过：status、index 字节/条目、暂存/未暂存差异及全部工作区内容不变
+命令：<WORKSPACE>/.venv/bin/atlas impact --root '<TEMP_RUN>/中文 示例 项目' --base bf896711122a35798219d2d2f88410a1d8441aa7 --format markdown --output '<TEMP_RUN>/module-impact.md'
+退出码：0
+标准输出：
+已写入影响报告：<TEMP_RUN>/module-impact.md
+
+标准错误：
+（无输出）
+只读核对通过：status、index 字节/条目、暂存/未暂存差异及全部工作区内容不变
+验收前脏工作区：
+ M service.py
+MM unrelated.py
+?? "\346\234\252\350\267\237\350\270\252\347\233\256\345\275\225/\345\216\237\345\247\213\346\225\260\346\215\256.bin"
+?? "\346\234\252\350\267\237\350\270\252\347\233\256\345\275\225/\346\214\207\345\220\221\346\225\260\346\215\256"
+
+命令：<WORKSPACE>/.venv/bin/atlas impact --root '<TEMP_RUN>/中文 示例 项目' --base bf896711122a35798219d2d2f88410a1d8441aa7 --head 44c4bec6fad0f877561e2f5124123f6c0dbb9e9a --format json
+退出码：0
+标准输出：
+{
+  "changed_files": [
+    "common.py"
+  ],
+  "changed_modules": [
+    {
+      "id": "common",
+      "name": "common",
+      "path": "common.py",
+      "directory": ".",
+      "language": "python",
+      "package": "(root)",
+      "symbols": [
+        {
+          "id": "common:value@1",
+          "name": "value",
+          "qualname": "value",
+          "kind": "function",
+          "module": "common",
+          "path": "common.py",
+          "lineno": 1,
+          "start_lineno": 1,
+          "end_lineno": 2,
+          "source": "def value():\n    return 2\n"
+        }
+      ],
+      "lineno": 1,
+      "source": "",
+      "incoming_count": 1,
+      "outgoing_count": 0,
+      "relationship_count": 1
+    }
+  ],
+  "unmatched_files": [],
+  "impacts": [
+    {
+      "module": {
+        "id": "app",
+        "name": "app",
+        "path": "app.py",
+        "directory": ".",
+        "language": "python",
+        "package": "(root)",
+        "symbols": [
+          {
+            "id": "app:main@3",
+            "name": "main",
+            "qualname": "main",
+            "kind": "function",
+            "module": "app",
+            "path": "app.py",
+            "lineno": 3,
+            "start_lineno": 3,
+            "end_lineno": 4,
+            "source": "def main():\n    return service.serve()\n"
+          }
+        ],
+        "lineno": 1,
+        "source": "",
+        "incoming_count": 0,
+        "outgoing_count": 1,
+        "relationship_count": 1
+      },
+      "changed_module": "common",
+      "path": [
+        "app",
+        "service",
+        "common"
+      ]
+    },
+    {
+      "module": {
+        "id": "service",
+        "name": "service",
+        "path": "service.py",
+        "directory": ".",
+        "language": "python",
+        "package": "(root)",
+        "symbols": [
+          {
+            "id": "service:serve@3",
+            "name": "serve",
+            "qualname": "serve",
+            "kind": "function",
+            "module": "service",
+            "path": "service.py",
+            "lineno": 3,
+            "start_lineno": 3,
+            "end_lineno": 4,
+            "source": "def serve():\n    return common.value()\n"
+          }
+        ],
+        "lineno": 1,
+        "source": "",
+        "incoming_count": 1,
+        "outgoing_count": 1,
+        "relationship_count": 2
+      },
+      "changed_module": "common",
+      "path": [
+        "service",
+        "common"
+      ]
+    }
+  ],
+  "repo": "<TEMP_RUN>/中文 示例 项目",
+  "base": "bf896711122a35798219d2d2f88410a1d8441aa7",
+  "head": "44c4bec6fad0f877561e2f5124123f6c0dbb9e9a",
+  "base_revision": "bf896711122a35798219d2d2f88410a1d8441aa7",
+  "head_revision": "44c4bec6fad0f877561e2f5124123f6c0dbb9e9a",
+  "files": [
+    {
+      "status": "M",
+      "path": "common.py"
+    }
+  ],
+  "deleted_files": [],
+  "direct_impacts": [
+    {
+      "module": {
+        "id": "service",
+        "name": "service",
+        "path": "service.py",
+        "directory": ".",
+        "language": "python",
+        "package": "(root)",
+        "symbols": [
+          {
+            "id": "service:serve@3",
+            "name": "serve",
+            "qualname": "serve",
+            "kind": "function",
+            "module": "service",
+            "path": "service.py",
+            "lineno": 3,
+            "start_lineno": 3,
+            "end_lineno": 4,
+            "source": "def serve():\n    return common.value()\n"
+          }
+        ],
+        "lineno": 1,
+        "source": "",
+        "incoming_count": 1,
+        "outgoing_count": 1,
+        "relationship_count": 2
+      },
+      "changed_module": "common",
+      "path": [
+        "service",
+        "common"
+      ]
+    }
+  ],
+  "indirect_impacts": [
+    {
+      "module": {
+        "id": "app",
+        "name": "app",
+        "path": "app.py",
+        "directory": ".",
+        "language": "python",
+        "package": "(root)",
+        "symbols": [
+          {
+            "id": "app:main@3",
+            "name": "main",
+            "qualname": "main",
+            "kind": "function",
+            "module": "app",
+            "path": "app.py",
+            "lineno": 3,
+            "start_lineno": 3,
+            "end_lineno": 4,
+            "source": "def main():\n    return service.serve()\n"
+          }
+        ],
+        "lineno": 1,
+        "source": "",
+        "incoming_count": 0,
+        "outgoing_count": 1,
+        "relationship_count": 1
+      },
+      "changed_module": "common",
+      "path": [
+        "app",
+        "service",
+        "common"
+      ]
+    }
+  ],
+  "limitations": [
+    "仅基于目标提交中 Python/Rust 的既有静态解析与已解析模块依赖，报告是静态候选影响，不保证覆盖全部运行时行为。",
+    "动态导入、反射、插件、配置、生成代码及未解析依赖可能遗漏；未匹配文件不能据此判定为没有影响。",
+    "删除文件不在目标提交依赖图中，单独列出，不推断其删除前的下游影响；重命名按删除和新增分别处理。"
+  ]
+}
+
+标准错误：
+（无输出）
+只读核对通过：status、index 字节/条目、暂存/未暂存差异及全部工作区内容不变
+命令：<WORKSPACE>/.venv/bin/atlas impact --root '<TEMP_RUN>/中文 示例 项目' --base 44c4bec6fad0f877561e2f5124123f6c0dbb9e9a --head 44c4bec6fad0f877561e2f5124123f6c0dbb9e9a --format json
+退出码：0
+标准输出：
+{
+  "changed_files": [],
+  "changed_modules": [],
+  "unmatched_files": [],
+  "impacts": [],
+  "repo": "<TEMP_RUN>/中文 示例 项目",
+  "base": "44c4bec6fad0f877561e2f5124123f6c0dbb9e9a",
+  "head": "44c4bec6fad0f877561e2f5124123f6c0dbb9e9a",
+  "base_revision": "44c4bec6fad0f877561e2f5124123f6c0dbb9e9a",
+  "head_revision": "44c4bec6fad0f877561e2f5124123f6c0dbb9e9a",
+  "files": [],
+  "deleted_files": [],
+  "direct_impacts": [],
+  "indirect_impacts": [],
+  "limitations": [
+    "仅基于目标提交中 Python/Rust 的既有静态解析与已解析模块依赖，报告是静态候选影响，不保证覆盖全部运行时行为。",
+    "动态导入、反射、插件、配置、生成代码及未解析依赖可能遗漏；未匹配文件不能据此判定为没有影响。",
+    "删除文件不在目标提交依赖图中，单独列出，不推断其删除前的下游影响；重命名按删除和新增分别处理。"
+  ]
+}
+
+标准错误：
+（无输出）
+只读核对通过：status、index 字节/条目、暂存/未暂存差异及全部工作区内容不变
+命令：<WORKSPACE>/.venv/bin/atlas impact --root '<TEMP_RUN>/中文 示例 项目' --base 44c4bec6fad0f877561e2f5124123f6c0dbb9e9a --head 44c4bec6fad0f877561e2f5124123f6c0dbb9e9a
+退出码：0
+标准输出：
+提交范围：44c4bec6fad0f877561e2f5124123f6c0dbb9e9a（44c4bec6fad0f877561e2f5124123f6c0dbb9e9a） → 44c4bec6fad0f877561e2f5124123f6c0dbb9e9a（44c4bec6fad0f877561e2f5124123f6c0dbb9e9a）
+变更文件（0）
+  未检测到变更文件。
+匹配模块（0）
+  未找到与变更文件匹配的模块。
+直接受影响模块（0）
+间接受影响模块（0）
+受影响下游模块（0）
+  未发现依赖变更模块的下游模块。
+静态分析边界
+  仅基于目标提交中 Python/Rust 的既有静态解析与已解析模块依赖，报告是静态候选影响，不保证覆盖全部运行时行为。
+  动态导入、反射、插件、配置、生成代码及未解析依赖可能遗漏；未匹配文件不能据此判定为没有影响。
+  删除文件不在目标提交依赖图中，单独列出，不推断其删除前的下游影响；重命名按删除和新增分别处理。
+
+标准错误：
+（无输出）
+只读核对通过：status、index 字节/条目、暂存/未暂存差异及全部工作区内容不变
+验收前脏工作区：
+ M service.py
+MM unrelated.py
+?? "\346\234\252\350\267\237\350\270\252\347\233\256\345\275\225/\345\216\237\345\247\213\346\225\260\346\215\256.bin"
+?? "\346\234\252\350\267\237\350\270\252\347\233\256\345\275\225/\346\214\207\345\220\221\346\225\260\346\215\256"
+
+命令：<WORKSPACE>/.venv/bin/atlas impact --root '<TEMP_RUN>/中文 示例 项目' --base 44c4bec6fad0f877561e2f5124123f6c0dbb9e9a --head 24e5c6491d726787fba7c82841d3c1d8fa9f2ff6 --format json
+退出码：0
+标准输出：
+{
+  "changed_files": [
+    "README.md",
+    "settings.atlas-smoke"
+  ],
+  "changed_modules": [],
+  "unmatched_files": [
+    "README.md",
+    "settings.atlas-smoke"
+  ],
+  "impacts": [],
+  "repo": "<TEMP_RUN>/中文 示例 项目",
+  "base": "44c4bec6fad0f877561e2f5124123f6c0dbb9e9a",
+  "head": "24e5c6491d726787fba7c82841d3c1d8fa9f2ff6",
+  "base_revision": "44c4bec6fad0f877561e2f5124123f6c0dbb9e9a",
+  "head_revision": "24e5c6491d726787fba7c82841d3c1d8fa9f2ff6",
+  "files": [
+    {
+      "status": "M",
+      "path": "README.md"
+    },
+    {
+      "status": "M",
+      "path": "settings.atlas-smoke"
+    }
+  ],
+  "deleted_files": [],
+  "direct_impacts": [],
+  "indirect_impacts": [],
+  "limitations": [
+    "仅基于目标提交中 Python/Rust 的既有静态解析与已解析模块依赖，报告是静态候选影响，不保证覆盖全部运行时行为。",
+    "动态导入、反射、插件、配置、生成代码及未解析依赖可能遗漏；未匹配文件不能据此判定为没有影响。",
+    "删除文件不在目标提交依赖图中，单独列出，不推断其删除前的下游影响；重命名按删除和新增分别处理。"
+  ]
+}
+
+标准错误：
+（无输出）
+只读核对通过：status、index 字节/条目、暂存/未暂存差异及全部工作区内容不变
+命令：<WORKSPACE>/.venv/bin/atlas impact --root '<TEMP_RUN>/中文 示例 项目' --base 44c4bec6fad0f877561e2f5124123f6c0dbb9e9a --head 24e5c6491d726787fba7c82841d3c1d8fa9f2ff6
+退出码：0
+标准输出：
+提交范围：44c4bec6fad0f877561e2f5124123f6c0dbb9e9a（44c4bec6fad0f877561e2f5124123f6c0dbb9e9a） → 24e5c6491d726787fba7c82841d3c1d8fa9f2ff6（24e5c6491d726787fba7c82841d3c1d8fa9f2ff6）
+变更文件（2）
+  README.md
+  settings.atlas-smoke
+匹配模块（0）
+  未找到与变更文件匹配的模块。
+未匹配文件（2）
+  README.md
+  settings.atlas-smoke
+直接受影响模块（0）
+间接受影响模块（0）
+受影响下游模块（0）
+  未发现依赖变更模块的下游模块。
+静态分析边界
+  仅基于目标提交中 Python/Rust 的既有静态解析与已解析模块依赖，报告是静态候选影响，不保证覆盖全部运行时行为。
+  动态导入、反射、插件、配置、生成代码及未解析依赖可能遗漏；未匹配文件不能据此判定为没有影响。
+  删除文件不在目标提交依赖图中，单独列出，不推断其删除前的下游影响；重命名按删除和新增分别处理。
+
+标准错误：
+（无输出）
+只读核对通过：status、index 字节/条目、暂存/未暂存差异及全部工作区内容不变
+验收前脏工作区：
+ M service.py
+MM unrelated.py
+?? "\346\234\252\350\267\237\350\270\252\347\233\256\345\275\225/\345\216\237\345\247\213\346\225\260\346\215\256.bin"
+?? "\346\234\252\350\267\237\350\270\252\347\233\256\345\275\225/\346\214\207\345\220\221\346\225\260\346\215\256"
+
+命令：<WORKSPACE>/.venv/bin/atlas impact --root '<TEMP_RUN>/中文 示例 项目' --base 24e5c6491d726787fba7c82841d3c1d8fa9f2ff6 --head 7f80c772ae02887fed2a7a1d020238a8fb3692e7 --format json
+退出码：0
+标准输出：
+{
+  "changed_files": [
+    "common.py"
+  ],
+  "changed_modules": [],
+  "unmatched_files": [],
+  "impacts": [],
+  "repo": "<TEMP_RUN>/中文 示例 项目",
+  "base": "24e5c6491d726787fba7c82841d3c1d8fa9f2ff6",
+  "head": "7f80c772ae02887fed2a7a1d020238a8fb3692e7",
+  "base_revision": "24e5c6491d726787fba7c82841d3c1d8fa9f2ff6",
+  "head_revision": "7f80c772ae02887fed2a7a1d020238a8fb3692e7",
+  "files": [
+    {
+      "status": "D",
+      "path": "common.py"
+    }
+  ],
+  "deleted_files": [
+    "common.py"
+  ],
+  "direct_impacts": [],
+  "indirect_impacts": [],
+  "limitations": [
+    "仅基于目标提交中 Python/Rust 的既有静态解析与已解析模块依赖，报告是静态候选影响，不保证覆盖全部运行时行为。",
+    "动态导入、反射、插件、配置、生成代码及未解析依赖可能遗漏；未匹配文件不能据此判定为没有影响。",
+    "删除文件不在目标提交依赖图中，单独列出，不推断其删除前的下游影响；重命名按删除和新增分别处理。"
+  ]
+}
+
+标准错误：
+（无输出）
+只读核对通过：status、index 字节/条目、暂存/未暂存差异及全部工作区内容不变
+命令：<WORKSPACE>/.venv/bin/atlas impact --root '<TEMP_RUN>/中文 示例 项目' --base 24e5c6491d726787fba7c82841d3c1d8fa9f2ff6 --head 7f80c772ae02887fed2a7a1d020238a8fb3692e7
+退出码：0
+标准输出：
+提交范围：24e5c6491d726787fba7c82841d3c1d8fa9f2ff6（24e5c6491d726787fba7c82841d3c1d8fa9f2ff6） → 7f80c772ae02887fed2a7a1d020238a8fb3692e7（7f80c772ae02887fed2a7a1d020238a8fb3692e7）
+变更文件（1）
+  common.py
+匹配模块（0）
+  未找到与变更文件匹配的模块。
+已删除文件（1，未在目标提交图中映射）
+  common.py
+直接受影响模块（0）
+间接受影响模块（0）
+受影响下游模块（0）
+  未发现依赖变更模块的下游模块。
+静态分析边界
+  仅基于目标提交中 Python/Rust 的既有静态解析与已解析模块依赖，报告是静态候选影响，不保证覆盖全部运行时行为。
+  动态导入、反射、插件、配置、生成代码及未解析依赖可能遗漏；未匹配文件不能据此判定为没有影响。
+  删除文件不在目标提交依赖图中，单独列出，不推断其删除前的下游影响；重命名按删除和新增分别处理。
+
+标准错误：
+（无输出）
+只读核对通过：status、index 字节/条目、暂存/未暂存差异及全部工作区内容不变
+命令：<WORKSPACE>/.venv/bin/atlas impact --root '<TEMP_RUN>/中文 示例 项目' --base 24e5c6491d726787fba7c82841d3c1d8fa9f2ff6 --head 7f80c772ae02887fed2a7a1d020238a8fb3692e7 --format markdown --output '<TEMP_RUN>/deleted-module-impact.md'
+退出码：0
+标准输出：
+已写入影响报告：<TEMP_RUN>/deleted-module-impact.md
+
+标准错误：
+（无输出）
+只读核对通过：status、index 字节/条目、暂存/未暂存差异及全部工作区内容不变
+Git 提交影响冒烟通过：正式安装入口、默认 HEAD、直接/间接依赖路径、历史目标提交图、无差异、删除与未映射文件，以及脏工作区逐次只读核对。
+[command 35/38 passed]
+
+>>> uv run ruff check .
+All checks passed!
+[command 36/38 passed]
+
+>>> uv run ruff format --check .
+380 files already formatted
+[command 37/38 passed]
+
+>>> uv build
+Building source distribution...
+Building wheel from source distribution...
+Successfully built dist/codebase_atlas-1.0.0.tar.gz
+Successfully built dist/codebase_atlas-1.0.0-py3-none-any.whl
+[command 38/38 passed]
+
+CI WORKFLOW GREEN: 38/38 commands passed
+Finished: 2026-12-20T21:48:12+00:00

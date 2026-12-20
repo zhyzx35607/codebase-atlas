@@ -1,0 +1,106 @@
+diff --git a/scripts/smoke_git_change_impact.py b/scripts/smoke_git_change_impact.py
+index efc2f14..4c8554f 100644
+--- a/scripts/smoke_git_change_impact.py
++++ b/scripts/smoke_git_change_impact.py
+@@ -158,6 +158,38 @@ def _assert_text(output: str, *expected: str) -> None:
+         raise AssertionError(f"中文文本报告缺少预期内容：{missing!r}")
+ 
+ 
++def _assert_text_markdown_parity(text: str, markdown: str, *sections: str) -> None:
++    def extract(report: str, section: str, *, is_markdown: bool) -> tuple[str, ...]:
++        prefix = ("## " if is_markdown else "") + section + "（"
++        lines = report.splitlines()
++        matching_headers = [
++            index for index, line in enumerate(lines) if line.startswith(prefix)
++        ]
++        if len(matching_headers) != 1:
++            raise AssertionError(
++                f"报告章节数量不正确：章节={section!r}，报告={'Markdown' if is_markdown else '终端'}"
++            )
++        index = matching_headers[0]
++        heading = lines[index][3:] if is_markdown else lines[index]
++        items: list[str] = []
++        for line in lines[index + 1 :]:
++            item_prefix = "- " if is_markdown else "  "
++            if not line.startswith(item_prefix):
++                break
++            item = line[len(item_prefix) :]
++            items.append(item.replace("`", "") if is_markdown else item)
++        return (heading, *items)
++
++    for section in sections:
++        text_section = extract(text, section, is_markdown=False)
++        markdown_section = extract(markdown, section, is_markdown=True)
++        if text_section != markdown_section:
++            raise AssertionError(
++                "终端与 Markdown 报告结论不一致："
++                f"章节={section!r}，终端={text_section!r}，Markdown={markdown_section!r}"
++            )
++
++
+ def _assert_chain(report: dict[str, Any]) -> None:
+     _assert_fields(
+         report, changed_files=["common.py"], deleted_files=[], unmatched_files=[]
+@@ -321,6 +353,31 @@ def main() -> int:
+         )
+         if "unrelated" in text.stdout:
+             raise AssertionError("默认文本报告错误包含无关模块 unrelated")
++        markdown_path = root / "module-impact.md"
++        markdown_export = _query(
++            atlas,
++            project,
++            environment,
++            "--base",
++            base,
++            "--format",
++            "markdown",
++            "--output",
++            str(markdown_path),
++        )
++        _assert_text(markdown_export.stdout, f"已写入影响报告：{markdown_path}")
++        markdown = markdown_path.read_text(encoding="utf-8")
++        _assert_text_markdown_parity(
++            text.stdout,
++            markdown,
++            "变更文件",
++            "匹配模块",
++            "直接受影响模块",
++            "间接受影响模块",
++            "受影响下游模块",
++        )
++        if "unrelated" in markdown:
++            raise AssertionError("Markdown 报告错误包含无关模块 unrelated")
+ 
+         _restore(project, environment, target)
+         (project / "service.py").write_text(
+@@ -415,6 +472,30 @@ def main() -> int:
+             "未找到与变更文件匹配的模块。",
+             "未发现依赖变更模块的下游模块。",
+         )
++        deleted_markdown_path = root / "deleted-module-impact.md"
++        deleted_markdown_export = _query(
++            atlas,
++            project,
++            environment,
++            "--base",
++            docs,
++            "--head",
++            deleted,
++            "--format",
++            "markdown",
++            "--output",
++            str(deleted_markdown_path),
++        )
++        _assert_text(
++            deleted_markdown_export.stdout,
++            f"已写入影响报告：{deleted_markdown_path}",
++        )
++        deleted_markdown = deleted_markdown_path.read_text(encoding="utf-8")
++        _assert_text_markdown_parity(
++            deletion_text.stdout,
++            deleted_markdown,
++            "已删除文件",
++        )
+     print(
+         "Git 提交影响冒烟通过：正式安装入口、默认 HEAD、直接/间接依赖路径、"
+         "历史目标提交图、无差异、删除与未映射文件，以及脏工作区逐次只读核对。"

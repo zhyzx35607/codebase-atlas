@@ -82,7 +82,7 @@ def _assert_report_edges(
     path = report.get("path")
     edges = report.get("edges")
     if not isinstance(path, list) or not isinstance(edges, list):
-        raise AssertionError(f"路径报告结构无效：{report!r}")
+        raise TypeError(f"路径报告结构无效：{report!r}")
     if len(edges) != max(0, len(path) - 1):
         raise AssertionError(f"路径跳数与边数量不一致：{report!r}")
     for (source, target), edge in zip(pairwise(path), edges, strict=True):
@@ -155,7 +155,6 @@ def main() -> int:
             environment = os.environ.copy()
             environment["TMPDIR"] = str(temporary_root)
             environment["PIP_CACHE_DIR"] = str(temporary_root / "pip-cache")
-            environment["UV_CACHE_DIR"] = str(temporary_root / "uv-cache")
             environment["PYTHONDONTWRITEBYTECODE"] = "1"
             environment.pop("PYTHONPATH", None)
             environment.pop("PYTHONHOME", None)

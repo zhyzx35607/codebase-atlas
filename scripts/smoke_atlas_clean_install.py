@@ -76,7 +76,6 @@ def main() -> int:
         environment.pop("PYTHONHOME", None)
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
         environment["PYTHONNOUSERSITE"] = "1"
-        environment["UV_CACHE_DIR"] = str(root / "uv-cache")
         environment["PIP_CACHE_DIR"] = str(root / "pip-cache")
         for variable in ("TMPDIR", "TEMP", "TMP"):
             environment[variable] = str(root)
@@ -86,6 +85,7 @@ def main() -> int:
             ["uv", "build", "--out-dir", str(distribution)],
             cwd=REPOSITORY,
             environment=environment,
+            show_all_output=True,
         )
         wheels = sorted(distribution.glob("codebase_atlas-*.whl"))
         if len(wheels) != 1:
@@ -113,12 +113,18 @@ def main() -> int:
             ],
             cwd=root,
             environment=environment,
+            show_all_output=True,
         )
         if not atlas.is_file():
             raise AssertionError(f"安装后没有生成正式 CLI 入口：{atlas}")
         print(f"正式命令路径：{atlas}")
 
-        help_output = _run([str(atlas), "--help"], cwd=root, environment=environment)
+        help_output = _run(
+            [str(atlas), "--help"],
+            cwd=root,
+            environment=environment,
+            show_all_output=True,
+        )
         _assert_contains(
             help_output.stdout,
             "根据变更文件分析受影响模块",
@@ -128,6 +134,7 @@ def main() -> int:
             [str(atlas), "change-module-impact", "--help"],
             cwd=root,
             environment=environment,
+            show_all_output=True,
         )
         _assert_contains(
             impact_help.stdout,
@@ -187,6 +194,7 @@ def main() -> int:
             [str(atlas), "scan", str(project), "--out", str(index_path)],
             cwd=root,
             environment=environment,
+            show_all_output=True,
         )
         if not (index_path / "index.json").is_file():
             raise AssertionError(f"scan 没有生成索引：{index_path / 'index.json'}")

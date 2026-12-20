@@ -138,7 +138,7 @@ python -m pip install --no-cache-dir .
 atlas --version
 ```
 
-后续以 `uv run atlas` 开头的示例，在已激活上述虚拟环境时可直接写成 `atlas`，`uv run python` 同理可改为 `python`；无需再运行 `uv sync`。若选择继续用 uv，请保留上面设置的 `UV_PROJECT_ENVIRONMENT`、`UV_CACHE_DIR` 和 `UV_PYTHON_INSTALL_DIR`。更换终端后，需要重新激活虚拟环境；如果提示找不到 `atlas`，先检查当前环境，而不是重新扫描项目。
+后续以 `uv run atlas` 开头的示例，在已激活上述虚拟环境时可直接写成 `atlas`，`uv run python` 同理可改为 `python`；无需再运行 `uv sync`。若选择继续用 uv，请保留上面设置的 `UV_PROJECT_ENVIRONMENT`、`UV_CACHE_DIR` 和 `UV_PYTHON_INSTALL_DIR`。更换终端后，请用安装时记录的实际路径重新激活环境，例如 `. "/path/to/atlas-demo/venv/bin/activate"`，再运行 `command -v atlas` 和 `atlas --version` 确认命令来自该环境。继续使用 uv 时，先恢复上面记录的环境变量，再在仓库根目录运行 `uv run atlas --version`。如果提示找不到 `atlas`，先确认已激活安装环境且其 `bin` 目录位于 `PATH`；入口未找到时无需重新扫描项目。
 
 ### 一键运行内置示例
 
@@ -1444,4 +1444,16 @@ uv build
 uv run python scripts/smoke_incremental_index_refresh.py
 uv run python scripts/smoke_current_pytest_recovery.py
 uv run python scripts/smoke_symbol_call_path.py
+```
+
+要验证新构建的 wheel 能否在源码仓库外干净安装并首次使用 CLI（不依赖仓库路径或 `PYTHONPATH`），运行：
+
+```sh
+uv run python scripts/smoke_installed_cli_first_use.py
+```
+
+要从当前源码构建 wheel，在独立环境中安装，并从仓库外验证正式 `atlas` 入口的简体中文帮助、扫描和两提交变更影响查询（包含被修改模块、直接引用方及无关模块排除），运行：
+
+```sh
+uv run python scripts/smoke_atlas_clean_install.py
 ```

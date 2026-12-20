@@ -27,6 +27,7 @@ jobs:
       - run: uv run python scripts/smoke_module_risk_heatmap.py
       - run: uv run python scripts/smoke_dependency_graph.py
       - run: uv run python scripts/smoke_module_dependency_map.py
+      - run: uv run python scripts/smoke_focused_mermaid_map.py
       - run: uv run python scripts/smoke_module_dependency_route.py
       - run: uv run python scripts/smoke_dependency_path.py
       - run: uv run python scripts/smoke_api_change_report.py

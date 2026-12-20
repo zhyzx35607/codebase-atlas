@@ -197,6 +197,7 @@ from .review_risk.render import (
 
 class _ChineseArgumentParser(argparse.ArgumentParser):
     def __init__(self, *args: object, **kwargs: object) -> None:
+        self.chinese_errors = kwargs.pop("chinese_errors", False)
         kwargs["add_help"] = False
         super().__init__(*args, **kwargs)
         self._positionals.title = "位置参数"
@@ -214,6 +215,27 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
 
     def format_usage(self) -> str:
         return super().format_usage().replace("usage: ", "用法：", 1)
+
+    def error(self, message: str) -> None:
+        if not self.chinese_errors:
+            super().error(message)
+            return
+        if message.startswith("argument "):
+            argument, _, detail = message.removeprefix("argument ").partition(": ")
+            message = f"参数 {argument}：{detail}"
+        message = (
+            message.replace("the following arguments are required: ", "缺少必需参数：")
+            .replace("unrecognized arguments: ", "无法识别的参数：")
+            .replace("expected one argument", "需要一个参数值")
+            .replace("invalid choice: ", "无效选项：")
+            .replace("ignored explicit argument ", "不接受显式参数值：")
+        )
+        if " (choose from " in message:
+            message = (
+                message.replace(" (choose from ", "（可选值：").removesuffix(")") + "）"
+            )
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}：错误：{message}\n")
 
 
 def _nonnegative_int(value: str) -> int:
@@ -795,6 +817,48 @@ def _parser() -> argparse.ArgumentParser:
         "--out",
         type=Path,
         help="Mermaid 输出路径（默认：索引目录/architecture-diagram.mmd）",
+    )
+
+    focused_map_command = commands.add_parser(
+        "focused-map",
+        help="从已有索引导出以单个模块为中心的静态依赖 Markdown 图",
+        description=(
+            "从已有 Atlas 索引导出聚焦 Mermaid 图及模块清单，不重新扫描源码。"
+            "连线表示已解析的项目内静态依赖，不代表运行时调用事实。"
+        ),
+        chinese_errors=True,
+    )
+    focused_map_command.add_argument(
+        "--atlas",
+        type=Path,
+        default=Path(".atlas"),
+        metavar="索引路径",
+        help="已有 Atlas 索引目录或 index.json 文件（默认：.atlas）",
+    )
+    focused_map_command.add_argument(
+        "--module",
+        required=True,
+        metavar="模块",
+        help="中心模块的精确模块 ID 或项目相对路径",
+    )
+    focused_map_command.add_argument(
+        "--direction",
+        choices=("dependencies", "dependents"),
+        default="dependencies",
+        help="展开方向：dependencies（依赖项）或 dependents（依赖方）；默认：dependencies",
+    )
+    focused_map_command.add_argument(
+        "--depth",
+        type=_nonnegative_int,
+        default=1,
+        metavar="层数",
+        help="展开的静态依赖层数，必须为非负整数；0 仅显示中心模块（默认：1）",
+    )
+    focused_map_command.add_argument(
+        "--out",
+        type=Path,
+        metavar="Markdown路径",
+        help="Markdown 输出路径，自动创建父目录（默认输出到终端）",
     )
 
     graph_command = commands.add_parser(
@@ -1963,7 +2027,10 @@ def _write_symbol_context_pack(index_path: Path, output: Path, content: str) -> 
 
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
-    args = parser.parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments and arguments[0] == "focused-map":
+        parser.chinese_errors = True
+    args = parser.parse_args(arguments)
     try:
         if args.command == "scan":
             data = scan(args.project, args.out)
@@ -2560,6 +2627,25 @@ def main(argv: list[str] | None = None) -> int:
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(contents, encoding="utf-8")
             print(f"已生成目录模块关系 Mermaid 图：{output.resolve()}")
+            return 0
+        if args.command == "focused-map":
+            from .focused_map import analyze as analyze_focused_map
+            from .focused_map import render_markdown as render_focused_map_markdown
+
+            report = analyze_focused_map(
+                args.atlas,
+                args.module,
+                direction=args.direction,
+                depth=args.depth,
+            )
+            contents = render_focused_map_markdown(report)
+            if args.out is not None:
+                output = args.out.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(contents, encoding="utf-8")
+                print(f"已生成聚焦模块静态依赖图：{output.resolve()}")
+            else:
+                print(contents, end="")
             return 0
         if args.command == "graph":
             from atlas.module_graph import analyze as analyze_module_graph
@@ -3642,6 +3728,10 @@ def main(argv: list[str] | None = None) -> int:
             serve(args.atlas, args.host, args.port)
             return 0
     except (OSError, TypeError, ValueError) as error:
+        if args.command == "focused-map" and isinstance(error, OSError):
+            parser.error(
+                f"无法读取索引或写入 Markdown 文件：{error.filename or args.atlas}"
+            )
         parser.error(str(error))
     return 2
 

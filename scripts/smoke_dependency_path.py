@@ -135,9 +135,8 @@ def _assert_route(
 
 
 def main() -> int:
-    temporary_root = os.environ.get("TMPDIR")
-    if not temporary_root:
-        raise RuntimeError("请先设置 TMPDIR，再运行依赖路径冒烟。")
+    temporary_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir()))
+    temporary_root.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(
         prefix="atlas-dependency-path-", dir=temporary_root

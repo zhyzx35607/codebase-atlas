@@ -2741,14 +2741,36 @@ def main(argv: list[str] | None = None) -> int:
             report = analyze_module_route(
                 args.project.expanduser().resolve(), args.source, args.target
             )
+            path = report["path"]
+            hops = len(report["edges"])
+            if not path:
+                relationship = "no_path"
+                relationship_text = "无路径"
+            elif hops == 0:
+                relationship = "same_module"
+                relationship_text = "同一模块"
+            elif hops == 1:
+                relationship = "direct_dependency"
+                relationship_text = "直接依赖"
+            else:
+                relationship = "indirect_dependency"
+                relationship_text = "间接依赖"
             if args.format == "json":
-                contents = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+                output_report = {
+                    **report,
+                    "relationship": relationship,
+                    "hops": hops if path else None,
+                }
+                contents = (
+                    json.dumps(output_report, ensure_ascii=False, indent=2) + "\n"
+                )
             else:
                 source = report["source"]
                 target = report["target"]
-                path = report["path"]
                 lines = [
                     f"模块依赖路径：{source['id']} → {target['id']}",
+                    f"关系类型：{relationship_text}",
+                    f"总跳数：{hops if path else '无路径'}",
                     f"源模块：{source['id']}（{source['path']}）",
                     f"目标模块：{target['id']}（{target['path']}）",
                 ]

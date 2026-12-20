@@ -889,15 +889,16 @@ uv run atlas module-impact examples/dependency_map/project sample_store/catalog.
 
 ## 查询模块之间的依赖路径
 
-`module-route` 从源码中的**导入方**沿着依赖方向查找目标模块，返回最短的静态导入路径。边的方向是“导入模块 → 被导入模块”，不是反向的“谁依赖了我”。命令会直接扫描项目源码，不需要预先运行 `scan` 或创建索引。
+`module-route` 从源码中的**导入方**沿着依赖方向查找目标模块，返回一条最短的静态导入路径，并标明直接依赖、间接依赖或无路径及总跳数。边的方向是“导入模块 → 被导入模块”，不是反向的“谁依赖了我”。该命令会直接分析项目源码，不依赖 `scan` 生成的索引；下面仍先运行 `scan`，演示陌生仓库常用的安装、扫描和查询流程。
 
-先按[安装与快速开始](#安装与快速开始)安装 Atlas，并保留临时虚拟环境与缓存的设置；若已在 pip 安装的虚拟环境中，则可把下方的 `uv run atlas` 换成 `atlas`，无需再次同步环境。
+先按[安装与快速开始](#安装与快速开始)安装 Atlas，并激活安装时创建的虚拟环境。接着从仓库外运行以下完整示例：
 
 以下示例会在 `TMPDIR` 中创建一个包含三个业务模块的临时 Python 项目。`shop.app` 导入 `shop.service`，而 `shop.service` 再导入 `shop.catalog`，所以从 `shop.app` 到 `shop.catalog` 的路径为 `shop.app → shop.service → shop.catalog`：
 
 ```sh
 ATLAS_DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/atlas-module-route.XXXXXX")
 PROJECT="$ATLAS_DEMO_DIR/project"
+INDEX="$ATLAS_DEMO_DIR/index"
 mkdir -p "$PROJECT/shop"
 cat > "$PROJECT/shop/__init__.py" <<'PY'
 PY
@@ -914,14 +915,18 @@ cat > "$PROJECT/shop/catalog.py" <<'PY'
 PRICE = 12
 PY
 
-uv run atlas module-route "$PROJECT" shop.app shop.catalog
-uv run atlas module-route "$PROJECT" shop.app shop.catalog --format json
+cd "$ATLAS_DEMO_DIR"
+atlas scan "$PROJECT" --out "$INDEX"
+atlas module-route "$PROJECT" shop.app shop.catalog
+atlas module-route "$PROJECT" shop.app shop.catalog --format json
 ```
 
-在仓库根目录运行以下冒烟命令，可通过正式 CLI 在临时项目中复验直接依赖、间接最短路径、无路径诊断和源码只读行为。脚本优先使用 `TMPDIR`，未设置时使用系统默认临时目录：
+第一条查询会显示 `shop.app → shop.service → shop.catalog`，关系类型为“间接依赖”，总跳数为 `2`；若从 `shop.app` 查询到直接导入的模块，则标记为“直接依赖”，只有一跳。反向查询不会自动倒转边：只有从起点沿实际导入方向可达目标时才有路径。路径中的模块及导入位置均使用仓库相对路径，不会显示临时项目的绝对目录。
+
+在仓库根目录运行以下命令，可通过隔离安装的正式 CLI 复验中文帮助、扫描索引中的真实有向边、直接依赖、间接最短路径、反向不可达和循环依赖。记录保存在 `TMPDIR`，未设置时使用系统默认临时目录：
 
 ```sh
-uv run python scripts/smoke_dependency_path.py
+uv run python scripts/smoke_module_dependency_path.py
 ```
 
 常用命令形式如下：
@@ -932,7 +937,7 @@ atlas module-route <项目目录> <起始模块> <目标模块> [--format text|j
 
 起始模块和目标模块可使用模块 ID（例如 `shop.app`），或项目根目录下精确的相对 `.py` 路径（例如 `shop/app.py`）。默认以文本输出到终端；`--format json` 输出 JSON，`--out PATH` 可将所选格式写入文件。文本结果会列出路径上的导入语句及其文件行号。
 
-查询范围仅包括项目内可静态解析的 Python 导入；不会覆盖 Rust、外部依赖、动态导入、反射或其他运行时关系，也不会把函数调用关系当作模块依赖。若起始模块无法到达目标模块，会返回空路径和诊断信息；模块选择器无效时会报错并提供候选模块。
+查询范围仅包括项目内可静态解析的 Python 导入；不会覆盖 Rust、外部依赖、动态导入、反射或其他运行时关系，也不会把函数调用关系当作模块依赖。这里展示的是静态依赖关系，不是程序运行时调用链。若起始模块无法到达目标模块，会明确显示无路径并附诊断信息；模块选择器无效时会报错并提供候选模块。
 
 ## 生成模块变更风险热力图
 

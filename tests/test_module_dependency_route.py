@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import sys
+from contextlib import redirect_stdout
 from itertools import pairwise
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -19,8 +22,8 @@ def _create_project(root: Path) -> None:
     modules = {
         "__init__.py": "",
         "source.py": "from .branch_one import relay\nfrom .branch_two import relay\n",
-        "branch_one.py": "from .target import finish\n",
-        "branch_two.py": "from .cycle_a import relay\n",
+        "branch_one.py": "from .cycle_a import relay\n",
+        "branch_two.py": "from .target import finish\n",
         "cycle_a.py": "from .cycle_b import relay\n",
         "cycle_b.py": "from .cycle_a import loop\nfrom .target import finish\n",
         "target.py": "def finish():\n    return None\n",
@@ -59,7 +62,7 @@ def test_module_route_resolves_module_ids_and_normalized_relative_paths(
     by_path = analyze(project, "./app\\source.py", "app/target.py")
     by_id = analyze(project, "app.source", "app.target")
 
-    expected_path = ["app.source", "app.branch_one", "app.target"]
+    expected_path = ["app.source", "app.branch_two", "app.target"]
     assert by_path["path"] == expected_path
     assert by_id["path"] == expected_path
     assert [(edge["source"], edge["target"]) for edge in by_path["edges"]] == list(
@@ -68,15 +71,15 @@ def test_module_route_resolves_module_ids_and_normalized_relative_paths(
     assert by_path["edges"] == [
         {
             "source": "app.source",
-            "target": "app.branch_one",
+            "target": "app.branch_two",
             "path": "app/source.py",
-            "line": 1,
-            "statement": "from .branch_one import relay",
+            "line": 2,
+            "statement": "from .branch_two import relay",
         },
         {
-            "source": "app.branch_one",
+            "source": "app.branch_two",
             "target": "app.target",
-            "path": "app/branch_one.py",
+            "path": "app/branch_two.py",
             "line": 1,
             "statement": "from .target import finish",
         },
@@ -108,6 +111,16 @@ def test_module_route_handles_same_module_cycles_and_unreachable_target(
         )
     ]
 
+    reverse = analyze(project, "app.target", "app.source")
+    assert reverse["path"] == []
+    assert reverse["edges"] == []
+    assert reverse["diagnostics"] == [
+        (
+            "无路径：未找到从 app.target 到 app.source 的静态导入依赖路径。"
+            "当前分析仅覆盖可静态解析到项目内 Python 模块的导入。"
+        )
+    ]
+
 
 def test_module_route_cli_formats_text_and_json(tmp_path: Path) -> None:
     project = tmp_path / "project"
@@ -116,10 +129,10 @@ def test_module_route_cli_formats_text_and_json(tmp_path: Path) -> None:
 
     text_result = _run(project, "app.source", "app.target")
     assert text_result.returncode == 0, text_result.stderr
-    assert "路径：app.source → app.branch_one → app.target" in text_result.stdout
+    assert "路径：app.source → app.branch_two → app.target" in text_result.stdout
     assert (
-        "app.source → app.branch_one（app/source.py:1，"
-        "from .branch_one import relay）" in text_result.stdout
+        "app.source → app.branch_two（app/source.py:2，"
+        "from .branch_two import relay）" in text_result.stdout
     )
 
     json_result = _run(project, "app.source", "app.target", "--format", "json")
@@ -127,7 +140,7 @@ def test_module_route_cli_formats_text_and_json(tmp_path: Path) -> None:
     report = json.loads(json_result.stdout)
     assert report["source"]["id"] == "app.source"
     assert report["target"]["id"] == "app.target"
-    assert report["path"] == ["app.source", "app.branch_one", "app.target"]
+    assert report["path"] == ["app.source", "app.branch_two", "app.target"]
     assert len(report["edges"]) == 2
 
 
@@ -147,6 +160,57 @@ def test_module_route_cli_rejects_unknown_selectors_with_candidates(
     assert missing_target.returncode != 0
     assert "未找到模块：app.targt" in missing_target.stderr
     assert "app.target" in missing_target.stderr
+
+
+def test_module_route_keeps_dependency_without_source_line(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    index = {
+        "modules": [
+            {
+                "id": "app.source",
+                "name": "app.source",
+                "path": "app/source.py",
+                "language": "python",
+                "imports": [{"resolved": True, "target": "app.target"}],
+                "symbols": [],
+            },
+            {
+                "id": "app.target",
+                "name": "app.target",
+                "path": "app/target.py",
+                "language": "python",
+                "imports": [],
+                "symbols": [],
+            },
+        ]
+    }
+
+    with patch("atlas.module_dependency_route.index_project", return_value=index):
+        report = analyze(project, "app.source", "app.target")
+
+    assert report["path"] == ["app.source", "app.target"]
+    assert report["edges"] == [
+        {
+            "source": "app.source",
+            "target": "app.target",
+            "path": "app/source.py",
+            "line": None,
+            "statement": "",
+        }
+    ]
+
+    with patch("atlas.module_dependency_route.index_project", return_value=index):
+        from codebase_atlas.cli import main
+
+        output = io.StringIO()
+        with redirect_stdout(output):
+            exit_code = main(["module-route", str(project), "app.source", "app.target"])
+
+    assert exit_code == 0
+    assert "app.source → app.target（app/source.py，行号不可用）" in output.getvalue()
 
 
 def test_module_route_selectors_only_include_python_modules(tmp_path: Path) -> None:

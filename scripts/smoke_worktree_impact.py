@@ -216,7 +216,6 @@ def main() -> int:
         environment = os.environ.copy()
         environment.pop("PYTHONPATH", None)
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
-        environment["UV_CACHE_DIR"] = str(root / "uv-cache")
         for variable in ("TMPDIR", "TEMP", "TMP"):
             environment[variable] = str(root)
 

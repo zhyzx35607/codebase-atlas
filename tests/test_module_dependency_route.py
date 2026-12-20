@@ -130,6 +130,8 @@ def test_module_route_cli_formats_text_and_json(tmp_path: Path) -> None:
     text_result = _run(project, "app.source", "app.target")
     assert text_result.returncode == 0, text_result.stderr
     assert "路径：app.source → app.branch_two → app.target" in text_result.stdout
+    assert "关系类型：间接依赖" in text_result.stdout
+    assert "总跳数：2" in text_result.stdout
     assert (
         "app.source → app.branch_two（app/source.py:2，"
         "from .branch_two import relay）" in text_result.stdout
@@ -142,6 +144,47 @@ def test_module_route_cli_formats_text_and_json(tmp_path: Path) -> None:
     assert report["target"]["id"] == "app.target"
     assert report["path"] == ["app.source", "app.branch_two", "app.target"]
     assert len(report["edges"]) == 2
+    assert report["relationship"] == "indirect_dependency"
+    assert report["hops"] == 2
+
+    direct_result = _run(project, "app.branch_two", "app.target", "--format", "json")
+    assert direct_result.returncode == 0, direct_result.stderr
+    direct_report = json.loads(direct_result.stdout)
+    assert direct_report["relationship"] == "direct_dependency"
+    assert direct_report["hops"] == 1
+
+    unreachable_result = _run(project, "app.target", "app.source", "--format", "json")
+    assert unreachable_result.returncode == 0, unreachable_result.stderr
+    unreachable_report = json.loads(unreachable_result.stdout)
+    assert unreachable_report["relationship"] == "no_path"
+    assert unreachable_report["hops"] is None
+
+    unreachable_text = _run(project, "app.target", "app.source")
+    assert unreachable_text.returncode == 0, unreachable_text.stderr
+    assert "关系类型：无路径" in unreachable_text.stdout
+    assert "总跳数：无路径" in unreachable_text.stdout
+    assert "无路径：未找到从 app.target 到 app.source" in unreachable_text.stdout
+
+
+def test_module_route_chooses_stable_shortest_path(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    package = project / "app"
+    package.mkdir(parents=True)
+    modules = {
+        "__init__.py": "",
+        "source.py": "from .zeta import relay\nfrom .alpha import relay\n",
+        "alpha.py": "from .target import finish\n",
+        "zeta.py": "from .target import finish\n",
+        "target.py": "def finish():\n    return None\n",
+    }
+    for filename, source in modules.items():
+        (package / filename).write_text(source, encoding="utf-8")
+
+    first = analyze(project, "app.source", "app.target")
+    second = analyze(project, "app.source", "app.target")
+
+    assert first["path"] == ["app.source", "app.alpha", "app.target"]
+    assert second["path"] == first["path"]
 
 
 def test_module_route_cli_rejects_unknown_selectors_with_candidates(

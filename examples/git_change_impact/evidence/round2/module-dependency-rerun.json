@@ -1,0 +1,119 @@
+{
+  "status": "passed",
+  "verified": {
+    "direct": [
+      "shop.app",
+      "shop.catalog"
+    ],
+    "indirect": [
+      "shop.checkout",
+      "shop.service",
+      "shop.catalog"
+    ],
+    "unreachable": "no_path",
+    "cycle": [
+      "shop.cycle_a",
+      "shop.cycle_b",
+      "shop.catalog"
+    ],
+    "reverse_cycle": [
+      "shop.cycle_b",
+      "shop.cycle_a"
+    ],
+    "text_output": "模块依赖路径：shop.checkout → shop.catalog\n关系类型：间接依赖\n总跳数：2\n源模块：shop.checkout（shop/checkout.py）\n目标模块：shop.catalog（shop/catalog.py）\n路径：shop.checkout → shop.service → shop.catalog\n依赖边：\n  shop.checkout → shop.service（shop/checkout.py:1，from .service import get_price）\n  shop.service → shop.catalog（shop/service.py:1，from .catalog import PRICE）\n",
+    "unreachable_text": "模块依赖路径：shop.catalog → shop.checkout\n关系类型：无路径\n总跳数：无路径\n源模块：shop.catalog（shop/catalog.py）\n目标模块：shop.checkout（shop/checkout.py）\n路径：（无）\n无路径：未找到从 shop.catalog 到 shop.checkout 的静态导入依赖路径。当前分析仅覆盖可静态解析到项目内 Python 模块的导入。\n"
+  },
+  "commands": [
+    {
+      "command": "/usr/local/bin/uv build --wheel --out-dir <TMPDIR>/wheelhouse",
+      "cwd": "<REPOSITORY>",
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": "Building wheel...\nSuccessfully built <TMPDIR>/wheelhouse/codebase_atlas-1.0.0-py3-none-any.whl\n"
+    },
+    {
+      "command": "<REPOSITORY>/.venv/bin/python -m venv <TMPDIR>/venv",
+      "cwd": "<TMPDIR>",
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": "<TMPDIR>/venv/bin/python -m pip install --disable-pip-version-check <TMPDIR>/wheelhouse/codebase_atlas-1.0.0-py3-none-any.whl",
+      "cwd": "<TMPDIR>",
+      "exit_code": 0,
+      "stdout": "Looking in indexes: https://mirrors.aliyun.com/pypi/simple/\nProcessing ./wheelhouse/codebase_atlas-1.0.0-py3-none-any.whl\nInstalling collected packages: codebase-atlas\nSuccessfully installed codebase-atlas-1.0.0\n",
+      "stderr": ""
+    },
+    {
+      "command": "<TMPDIR>/venv/bin/atlas --help",
+      "cwd": "<TMPDIR>/outside-repository",
+      "exit_code": 0,
+      "stdout": "用法：codebase-atlas [-h] [--version]\n                      {scan,incremental-index,affected,module-overview,search,symbol-query,symbol-usage,symbol-context,tour,routes,api-route-map,env-guide,env-map,config-usage,todo-map,todo-browser,dead-code-candidates,api-catalog,database-map,diagram,architecture-diagram,focused-map,graph,module-deps,module-route,module-dependency-route,module-impact,module-risk-heatmap,dependency-map,architecture-report,repository-tour,module-guide,large-files,hotspots,churn,module-reference,history,git-ownership,review,api-diff,git-changed-symbols,change-impact,change-module-impact,compare-ref-impact,change-impact-query,change-review-map,changed-files-test-map,working-tree-impact,impact,duplicates,symbol-calls,symbol-impact,symbol-call-path,callers,serve}\n                      ...\n\n在本机扫描代码项目并浏览索引，不上传源码。\n\n位置参数：\n  {scan,incremental-index,affected,module-overview,search,symbol-query,symbol-usage,symbol-context,tour,routes,api-route-map,env-guide,env-map,config-usage,todo-map,todo-browser,dead-code-candidates,api-catalog,database-map,diagram,architecture-diagram,focused-map,graph,module-deps,module-route,module-dependency-route,module-impact,module-risk-heatmap,dependency-map,architecture-report,repository-tour,module-guide,large-files,hotspots,churn,module-reference,history,git-ownership,review,api-diff,git-changed-symbols,change-impact,change-module-impact,compare-ref-impact,change-impact-query,change-review-map,changed-files-test-map,working-tree-impact,impact,duplicates,symbol-calls,symbol-impact,symbol-call-path,callers,serve}\n    scan                为项目生成本地 Atlas 索引\n    incremental-index   同步已有索引中的新增、修改和删除源文件\n    affected            查看最近一次增量索引涉及的文件和符号\n    module-overview     从已有索引生成模块与语言概览\n    search              在已有 Atlas 索引中搜索符号、文件或源码正文\n    symbol-query        搜索符号定义并可选显示调用位置\n    symbol-usage        查询已索引符号的定义与引用位置，并导出 Markdown 报告\n    symbol-context      为函数或类型生成定义与直接引用的 Markdown 上下文包\n    tour                编排并导出源码阅读路线\n    routes (api-route-map)\n                        扫描 FastAPI 和 Flask 路由并生成可点击的接口地图\n    env-guide           生成环境变量清单、HTML 指南和 .env.example\n    env-map             扫描 Python 环境变量读取位置并生成可搜索配置清单\n    config-usage        查找环境变量在 Python 源码中的读取位置和默认值\n    todo-map            扫描待办标记并生成可点击的源码清单\n    todo-browser        浏览 TODO、FIXME、HACK 注释并定位到源码\n    dead-code-candidates\n                        列出未发现项目内调用者的 Python 函数候选\n    api-catalog         生成 FastAPI 接口清单和 curl 请求示例\n    database-map        扫描静态声明的数据库模型和关系\n    diagram             从 Atlas 索引导出模块依赖图\n    architecture-diagram\n                        从已有 Atlas 索引导出目录模块关系 Mermaid 图并标注循环依赖\n    focused-map         从已有索引导出以单个模块为中心的静态依赖 Markdown 图\n    graph               扫描 Python 和 Rust 仓库并生成可点击的模块依赖图\n    module-deps         查询指定模块的直接依赖并可导出 Mermaid 图\n    module-route (module-dependency-route)\n                        查询两个模块之间的静态依赖路径\n    module-impact       分析指定模块的依赖方及影响范围\n    module-risk-heatmap\n                        按 Git 历史分析模块风险热图\n    dependency-map      扫描项目并生成 HTML 或 Mermaid 模块依赖图\n    architecture-report\n                        生成项目技术栈与关键依赖概览\n    repository-tour     扫描项目并生成 Markdown 或 JSON 仓库导览\n    module-guide        为项目生成 Markdown 或 JSON 模块导览\n    large-files         按文件大小或源码行数生成可筛选报告\n    hotspots            按 Git 提交范围统计文件与模块变更热点\n    churn               统计 Git 范围内变更最频繁的文件\n    module-reference    为指定模块生成中文接口速查页\n    history             查看文件、符号和提交的 Git 历史\n    git-ownership       按目录查看 Git 贡献者排行并生成离线报告\n    review              按下游影响评估变更符号的审查风险\n    api-diff            比较两个 Git 版本的公开函数、类及签名变化\n    git-changed-symbols\n                        定位 Git 差异中的变更行及所属符号\n    change-impact       分析 Git 改动涉及的函数、直接调用者和模块\n    change-module-impact (compare-ref-impact)\n                        根据变更文件分析受影响模块\n    change-impact-query\n                        按文件、符号或工作区改动查询直接调用方和受影响模块\n    change-review-map   按文件差异、变更符号和直接调用者生成审查地图\n    changed-files-test-map\n                        为 Git 变更文件映射相关测试\n    working-tree-impact\n                        分别分析暂存或未暂存的工作区改动影响\n    impact              查看符号影响，或比较两个 Git 提交的模块影响\n    duplicates          查找 Python 项目中的重复代码片段\n    symbol-calls        查询 Python 函数的调用者和被调用函数\n    symbol-impact       分析已索引符号的调用者、被调用函数和未解析调用\n    symbol-call-path    查找两个 Python 函数之间的静态调用路径\n    callers             查找 Python 函数的调用者并展开上游调用链\n    serve               在浏览器中查看生成的 Atlas 索引\n\n选项：\n  -h, --help            显示此帮助信息并退出\n  --version             显示版本号并退出\n",
+      "stderr": ""
+    },
+    {
+      "command": "<TMPDIR>/venv/bin/atlas module-route --help",
+      "cwd": "<TMPDIR>/outside-repository",
+      "exit_code": 0,
+      "stdout": "用法：codebase-atlas module-route [-h] [--format {text,json}] [--out OUT]\n                                   project source target\n\n位置参数：\n  project               要分析的项目目录\n  source                起始模块 ID 或项目相对路径\n  target                目标模块 ID 或项目相对路径\n\n选项：\n  -h, --help            显示此帮助信息并退出\n  --format {text,json}  输出格式（默认：text）\n  --out OUT             输出文件路径\n",
+      "stderr": ""
+    },
+    {
+      "command": "<TMPDIR>/venv/bin/atlas scan <TMPDIR>/project --out <TMPDIR>/index",
+      "cwd": "<TMPDIR>/outside-repository",
+      "exit_code": 0,
+      "stdout": "已索引 8 个模块和 3 个符号，索引位置：<TMPDIR>/index\n",
+      "stderr": ""
+    },
+    {
+      "command": "<TMPDIR>/venv/bin/atlas module-route <TMPDIR>/project shop.app shop.catalog --format json",
+      "cwd": "<TMPDIR>/outside-repository",
+      "exit_code": 0,
+      "stdout": "{\n  \"source\": {\n    \"id\": \"shop.app\",\n    \"name\": \"shop.app\",\n    \"path\": \"shop/app.py\",\n    \"directory\": \"shop\",\n    \"language\": \"python\",\n    \"package\": \"shop\",\n    \"symbols\": [],\n    \"lineno\": 1,\n    \"source\": \"from .catalog import PRICE\\n\",\n    \"incoming_count\": 0,\n    \"outgoing_count\": 1,\n    \"relationship_count\": 1\n  },\n  \"target\": {\n    \"id\": \"shop.catalog\",\n    \"name\": \"shop.catalog\",\n    \"path\": \"shop/catalog.py\",\n    \"directory\": \"shop\",\n    \"language\": \"python\",\n    \"package\": \"shop\",\n    \"symbols\": [\n      {\n        \"id\": \"shop.catalog:PRICE@1\",\n        \"name\": \"PRICE\",\n        \"qualname\": \"PRICE\",\n        \"kind\": \"config\",\n        \"module\": \"shop.catalog\",\n        \"path\": \"shop/catalog.py\",\n        \"lineno\": 1,\n        \"start_lineno\": 1,\n        \"end_lineno\": 1,\n        \"source\": \"PRICE = 12\\n\"\n      }\n    ],\n    \"lineno\": 1,\n    \"source\": \"PRICE = 12\\n\",\n    \"incoming_count\": 3,\n    \"outgoing_count\": 0,\n    \"relationship_count\": 3\n  },\n  \"path\": [\n    \"shop.app\",\n    \"shop.catalog\"\n  ],\n  \"edges\": [\n    {\n      \"source\": \"shop.app\",\n      \"target\": \"shop.catalog\",\n      \"path\": \"shop/app.py\",\n      \"line\": 1,\n      \"statement\": \"from .catalog import PRICE\"\n    }\n  ],\n  \"diagnostics\": [],\n  \"relationship\": \"direct_dependency\",\n  \"hops\": 1\n}\n",
+      "stderr": ""
+    },
+    {
+      "command": "<TMPDIR>/venv/bin/atlas module-route <TMPDIR>/project shop.checkout shop.catalog --format json",
+      "cwd": "<TMPDIR>/outside-repository",
+      "exit_code": 0,
+      "stdout": "{\n  \"source\": {\n    \"id\": \"shop.checkout\",\n    \"name\": \"shop.checkout\",\n    \"path\": \"shop/checkout.py\",\n    \"directory\": \"shop\",\n    \"language\": \"python\",\n    \"package\": \"shop\",\n    \"symbols\": [],\n    \"lineno\": 1,\n    \"source\": \"from .service import get_price\\n\",\n    \"incoming_count\": 0,\n    \"outgoing_count\": 1,\n    \"relationship_count\": 1\n  },\n  \"target\": {\n    \"id\": \"shop.catalog\",\n    \"name\": \"shop.catalog\",\n    \"path\": \"shop/catalog.py\",\n    \"directory\": \"shop\",\n    \"language\": \"python\",\n    \"package\": \"shop\",\n    \"symbols\": [\n      {\n        \"id\": \"shop.catalog:PRICE@1\",\n        \"name\": \"PRICE\",\n        \"qualname\": \"PRICE\",\n        \"kind\": \"config\",\n        \"module\": \"shop.catalog\",\n        \"path\": \"shop/catalog.py\",\n        \"lineno\": 1,\n        \"start_lineno\": 1,\n        \"end_lineno\": 1,\n        \"source\": \"PRICE = 12\\n\"\n      }\n    ],\n    \"lineno\": 1,\n    \"source\": \"PRICE = 12\\n\",\n    \"incoming_count\": 3,\n    \"outgoing_count\": 0,\n    \"relationship_count\": 3\n  },\n  \"path\": [\n    \"shop.checkout\",\n    \"shop.service\",\n    \"shop.catalog\"\n  ],\n  \"edges\": [\n    {\n      \"source\": \"shop.checkout\",\n      \"target\": \"shop.service\",\n      \"path\": \"shop/checkout.py\",\n      \"line\": 1,\n      \"statement\": \"from .service import get_price\"\n    },\n    {\n      \"source\": \"shop.service\",\n      \"target\": \"shop.catalog\",\n      \"path\": \"shop/service.py\",\n      \"line\": 1,\n      \"statement\": \"from .catalog import PRICE\"\n    }\n  ],\n  \"diagnostics\": [],\n  \"relationship\": \"indirect_dependency\",\n  \"hops\": 2\n}\n",
+      "stderr": ""
+    },
+    {
+      "command": "<TMPDIR>/venv/bin/atlas module-route <TMPDIR>/project shop.catalog shop.checkout --format json",
+      "cwd": "<TMPDIR>/outside-repository",
+      "exit_code": 0,
+      "stdout": "{\n  \"source\": {\n    \"id\": \"shop.catalog\",\n    \"name\": \"shop.catalog\",\n    \"path\": \"shop/catalog.py\",\n    \"directory\": \"shop\",\n    \"language\": \"python\",\n    \"package\": \"shop\",\n    \"symbols\": [\n      {\n        \"id\": \"shop.catalog:PRICE@1\",\n        \"name\": \"PRICE\",\n        \"qualname\": \"PRICE\",\n        \"kind\": \"config\",\n        \"module\": \"shop.catalog\",\n        \"path\": \"shop/catalog.py\",\n        \"lineno\": 1,\n        \"start_lineno\": 1,\n        \"end_lineno\": 1,\n        \"source\": \"PRICE = 12\\n\"\n      }\n    ],\n    \"lineno\": 1,\n    \"source\": \"PRICE = 12\\n\",\n    \"incoming_count\": 3,\n    \"outgoing_count\": 0,\n    \"relationship_count\": 3\n  },\n  \"target\": {\n    \"id\": \"shop.checkout\",\n    \"name\": \"shop.checkout\",\n    \"path\": \"shop/checkout.py\",\n    \"directory\": \"shop\",\n    \"language\": \"python\",\n    \"package\": \"shop\",\n    \"symbols\": [],\n    \"lineno\": 1,\n    \"source\": \"from .service import get_price\\n\",\n    \"incoming_count\": 0,\n    \"outgoing_count\": 1,\n    \"relationship_count\": 1\n  },\n  \"path\": [],\n  \"edges\": [],\n  \"diagnostics\": [\n    \"无路径：未找到从 shop.catalog 到 shop.checkout 的静态导入依赖路径。当前分析仅覆盖可静态解析到项目内 Python 模块的导入。\"\n  ],\n  \"relationship\": \"no_path\",\n  \"hops\": null\n}\n",
+      "stderr": ""
+    },
+    {
+      "command": "<TMPDIR>/venv/bin/atlas module-route <TMPDIR>/project shop.cycle_a shop.catalog --format json",
+      "cwd": "<TMPDIR>/outside-repository",
+      "exit_code": 0,
+      "stdout": "{\n  \"source\": {\n    \"id\": \"shop.cycle_a\",\n    \"name\": \"shop.cycle_a\",\n    \"path\": \"shop/cycle_a.py\",\n    \"directory\": \"shop\",\n    \"language\": \"python\",\n    \"package\": \"shop\",\n    \"symbols\": [],\n    \"lineno\": 1,\n    \"source\": \"from .cycle_b import relay\\n\",\n    \"incoming_count\": 1,\n    \"outgoing_count\": 1,\n    \"relationship_count\": 2\n  },\n  \"target\": {\n    \"id\": \"shop.catalog\",\n    \"name\": \"shop.catalog\",\n    \"path\": \"shop/catalog.py\",\n    \"directory\": \"shop\",\n    \"language\": \"python\",\n    \"package\": \"shop\",\n    \"symbols\": [\n      {\n        \"id\": \"shop.catalog:PRICE@1\",\n        \"name\": \"PRICE\",\n        \"qualname\": \"PRICE\",\n        \"kind\": \"config\",\n        \"module\": \"shop.catalog\",\n        \"path\": \"shop/catalog.py\",\n        \"lineno\": 1,\n        \"start_lineno\": 1,\n        \"end_lineno\": 1,\n        \"source\": \"PRICE = 12\\n\"\n      }\n    ],\n    \"lineno\": 1,\n    \"source\": \"PRICE = 12\\n\",\n    \"incoming_count\": 3,\n    \"outgoing_count\": 0,\n    \"relationship_count\": 3\n  },\n  \"path\": [\n    \"shop.cycle_a\",\n    \"shop.cycle_b\",\n    \"shop.catalog\"\n  ],\n  \"edges\": [\n    {\n      \"source\": \"shop.cycle_a\",\n      \"target\": \"shop.cycle_b\",\n      \"path\": \"shop/cycle_a.py\",\n      \"line\": 1,\n      \"statement\": \"from .cycle_b import relay\"\n    },\n    {\n      \"source\": \"shop.cycle_b\",\n      \"target\": \"shop.catalog\",\n      \"path\": \"shop/cycle_b.py\",\n      \"line\": 2,\n      \"statement\": \"from .catalog import PRICE\"\n    }\n  ],\n  \"diagnostics\": [],\n  \"relationship\": \"indirect_dependency\",\n  \"hops\": 2\n}\n",
+      "stderr": ""
+    },
+    {
+      "command": "<TMPDIR>/venv/bin/atlas module-route <TMPDIR>/project shop.cycle_b shop.cycle_a --format json",
+      "cwd": "<TMPDIR>/outside-repository",
+      "exit_code": 0,
+      "stdout": "{\n  \"source\": {\n    \"id\": \"shop.cycle_b\",\n    \"name\": \"shop.cycle_b\",\n    \"path\": \"shop/cycle_b.py\",\n    \"directory\": \"shop\",\n    \"language\": \"python\",\n    \"package\": \"shop\",\n    \"symbols\": [],\n    \"lineno\": 1,\n    \"source\": \"from .cycle_a import relay\\nfrom .catalog import PRICE\\n\",\n    \"incoming_count\": 1,\n    \"outgoing_count\": 2,\n    \"relationship_count\": 3\n  },\n  \"target\": {\n    \"id\": \"shop.cycle_a\",\n    \"name\": \"shop.cycle_a\",\n    \"path\": \"shop/cycle_a.py\",\n    \"directory\": \"shop\",\n    \"language\": \"python\",\n    \"package\": \"shop\",\n    \"symbols\": [],\n    \"lineno\": 1,\n    \"source\": \"from .cycle_b import relay\\n\",\n    \"incoming_count\": 1,\n    \"outgoing_count\": 1,\n    \"relationship_count\": 2\n  },\n  \"path\": [\n    \"shop.cycle_b\",\n    \"shop.cycle_a\"\n  ],\n  \"edges\": [\n    {\n      \"source\": \"shop.cycle_b\",\n      \"target\": \"shop.cycle_a\",\n      \"path\": \"shop/cycle_b.py\",\n      \"line\": 1,\n      \"statement\": \"from .cycle_a import relay\"\n    }\n  ],\n  \"diagnostics\": [],\n  \"relationship\": \"direct_dependency\",\n  \"hops\": 1\n}\n",
+      "stderr": ""
+    },
+    {
+      "command": "<TMPDIR>/venv/bin/atlas module-route <TMPDIR>/project shop.checkout shop.catalog",
+      "cwd": "<TMPDIR>/outside-repository",
+      "exit_code": 0,
+      "stdout": "模块依赖路径：shop.checkout → shop.catalog\n关系类型：间接依赖\n总跳数：2\n源模块：shop.checkout（shop/checkout.py）\n目标模块：shop.catalog（shop/catalog.py）\n路径：shop.checkout → shop.service → shop.catalog\n依赖边：\n  shop.checkout → shop.service（shop/checkout.py:1，from .service import get_price）\n  shop.service → shop.catalog（shop/service.py:1，from .catalog import PRICE）\n",
+      "stderr": ""
+    },
+    {
+      "command": "<TMPDIR>/venv/bin/atlas module-route <TMPDIR>/project shop.catalog shop.checkout",
+      "cwd": "<TMPDIR>/outside-repository",
+      "exit_code": 0,
+      "stdout": "模块依赖路径：shop.catalog → shop.checkout\n关系类型：无路径\n总跳数：无路径\n源模块：shop.catalog（shop/catalog.py）\n目标模块：shop.checkout（shop/checkout.py）\n路径：（无）\n无路径：未找到从 shop.catalog 到 shop.checkout 的静态导入依赖路径。当前分析仅覆盖可静态解析到项目内 Python 模块的导入。\n",
+      "stderr": ""
+    }
+  ]
+}

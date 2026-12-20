@@ -1,0 +1,28 @@
+既有冒烟首次复跑：使用会话预设 UV_CACHE_DIR=<PRESET_UV_CACHE>。
+该缓存缺少隔离构建依赖，回退访问 PyPI 时连接被拒；未修改任何断言。
+
+>>> uv run python scripts/smoke_module_dependency_path.py
+Traceback (most recent call last):
+  File "<WORKSPACE>/scripts/smoke_module_dependency_path.py", line 392, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "<WORKSPACE>/scripts/smoke_module_dependency_path.py", line 165, in main
+    _run(
+  File "<WORKSPACE>/scripts/smoke_module_dependency_path.py", line 54, in _run
+    raise RuntimeError(
+RuntimeError: 命令失败（2）：/usr/local/bin/uv build --wheel --out-dir <TMPDIR>/wheelhouse
+stdout:
+
+stderr:
+Building wheel...
+error: Failed to build `<REPOSITORY>`
+  cause: Failed to resolve requirements from `build-system.requires`
+  cause: No solution found when resolving: `hatchling>=1.27`
+  cause: Request failed after 3 retries in 11.3s
+  cause: Failed to fetch: https://pypi.org/simple/hatchling/
+  cause: error sending request for url (https://pypi.org/simple/hatchling/)
+  cause: client error (Connect)
+  cause: tcp connect error
+  cause: Connection refused (os error 111)
+
+[command 16 failed: exit 1]

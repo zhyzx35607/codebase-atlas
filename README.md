@@ -750,8 +750,7 @@ uv run atlas module-impact examples/dependency_map/project sample_store/catalog.
 以下示例会在 `TMPDIR` 中创建一个包含三个业务模块的临时 Python 项目。`shop.app` 导入 `shop.service`，而 `shop.service` 再导入 `shop.catalog`，所以从 `shop.app` 到 `shop.catalog` 的路径为 `shop.app → shop.service → shop.catalog`：
 
 ```sh
-: "${TMPDIR:?请先设置 TMPDIR 环境变量}"
-ATLAS_DEMO_DIR=$(mktemp -d "$TMPDIR/atlas-module-route.XXXXXX")
+ATLAS_DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/atlas-module-route.XXXXXX")
 PROJECT="$ATLAS_DEMO_DIR/project"
 mkdir -p "$PROJECT/shop"
 cat > "$PROJECT/shop/__init__.py" <<'PY'
@@ -771,6 +770,12 @@ PY
 
 uv run atlas module-route "$PROJECT" shop.app shop.catalog
 uv run atlas module-route "$PROJECT" shop.app shop.catalog --format json
+```
+
+在仓库根目录运行以下冒烟命令，可通过正式 CLI 在临时项目中复验直接依赖、间接最短路径、无路径诊断和源码只读行为。脚本优先使用 `TMPDIR`，未设置时使用系统默认临时目录：
+
+```sh
+uv run python scripts/smoke_dependency_path.py
 ```
 
 常用命令形式如下：

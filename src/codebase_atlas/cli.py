@@ -94,6 +94,7 @@ from atlas.impact_report import render_terminal as render_impact_terminal
 from atlas.large_file_report import analyze as analyze_large_file_report
 from atlas.large_file_report import render_html as render_large_file_report_html
 from atlas.module_change_impact import analyze as analyze_module_change_impact
+from atlas.module_change_impact import analyze_git as analyze_git_module_change_impact
 from atlas.module_change_impact import (
     render_json as render_module_change_impact_json,
 )
@@ -1354,16 +1355,33 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     impact_command = commands.add_parser(
-        "impact", help="查看符号的调用者、导入者、相关测试和受影响路由"
+        "impact",
+        help="查看符号影响，或比较两个 Git 提交的模块影响",
+        description=(
+            "符号查询：impact 符号 [--root 仓库目录]，兼容 impact 项目目录 --symbol 符号。"
+            "提交比较：impact [仓库目录] --base 基准版本 [--head 目标版本]，"
+            "或 impact --root 仓库目录 --base 基准版本。目标版本默认为 HEAD；"
+            "仅扫描目标提交，不读取或写入 Atlas 索引，不切换工作区，不联网。"
+        ),
     )
     impact_command.add_argument(
         "target",
-        help="符号名称（默认从当前目录推断仓库根目录，可配合 --root），或旧格式中的项目目录",
+        nargs="?",
+        metavar="符号或仓库目录",
+        help="符号名称、旧格式项目目录，或 --base 提交比较模式的仓库目录（默认：当前目录）",
     )
     impact_command.add_argument(
         "--root",
         type=Path,
-        help="包含目标符号的仓库目录（默认：当前 Git 仓库根目录，非 Git 目录使用当前目录）",
+        help="仓库目录（默认：当前 Git 仓库根目录，非 Git 目录使用当前目录）",
+    )
+    impact_command.add_argument(
+        "--base", metavar="基准版本", help="比较模块影响的基准提交、分支或标签"
+    )
+    impact_command.add_argument(
+        "--head",
+        metavar="目标版本",
+        help="比较模块影响的目标提交、分支或标签（需指定 --base；默认：HEAD）",
     )
     impact_command.add_argument(
         "--symbol",
@@ -1372,13 +1390,11 @@ def _parser() -> argparse.ArgumentParser:
     impact_command.add_argument(
         "--depth",
         type=int,
-        default=1,
         help="依赖追踪的最大深度（默认：1）",
     )
     impact_command.add_argument(
         "--direction",
         choices=("incoming", "outgoing", "both"),
-        default="both",
         help="追踪调用者、被调用函数或两者",
     )
     impact_command.add_argument("--package", help="按包或模块前缀筛选关联符号")
@@ -1395,13 +1411,12 @@ def _parser() -> argparse.ArgumentParser:
     impact_command.add_argument(
         "--scope",
         choices=("all", "production", "tests"),
-        default="all",
         help="显示所有受影响代码、生产代码或测试（默认：all）",
     )
     impact_command.add_argument(
         "--format",
         choices=("terminal", "text", "markdown", "json", "html"),
-        help="报告格式（--root 默认输出终端，旧格式默认输出 Markdown）",
+        help="报告格式（提交比较默认 text，符号查询默认终端，旧格式默认 Markdown）",
     )
     impact_format = impact_command.add_mutually_exclusive_group()
     impact_format.add_argument(
@@ -3341,24 +3356,90 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"已生成工作区改动影响检查清单：{output}")
             return 0
         if args.command == "impact":
+            if args.head is not None and args.base is None:
+                parser.error("使用 --head 时必须同时指定 --base")
+            if args.base is not None:
+                if args.root is not None and args.target is not None:
+                    parser.error(
+                        "提交比较请通过仓库目录位置参数或 --root 指定目录，不能同时使用"
+                    )
+                symbol_options = (
+                    ("--symbol", args.symbol),
+                    ("--depth", args.depth),
+                    ("--direction", args.direction),
+                    ("--package", args.package),
+                    ("--file-type", args.file_type),
+                    ("--kind", args.kind),
+                    ("--changed", args.changed),
+                    ("--scope", args.scope),
+                )
+                unsupported_options = [
+                    option for option, value in symbol_options if value is not None
+                ]
+                if unsupported_options:
+                    parser.error(
+                        "Git 提交比较模式不支持符号查询选项："
+                        + "、".join(unsupported_options)
+                    )
+                if args.html is not None or args.format == "html":
+                    parser.error(
+                        "Git 提交比较模式不支持 HTML，请使用 text、json 或 markdown"
+                    )
+                if args.format not in (None, "text", "json", "markdown"):
+                    parser.error("Git 提交比较模式仅支持 text、json 或 markdown 格式")
+                repository = args.root
+                if repository is None:
+                    repository = (
+                        Path(args.target)
+                        if args.target is not None
+                        else _impact_root_from_cwd()
+                    )
+                report = analyze_git_module_change_impact(
+                    repository,
+                    base=args.base,
+                    head=args.head or "HEAD",
+                )
+                git_renderers = {
+                    "text": render_module_change_impact_text,
+                    "json": render_module_change_impact_json,
+                    "markdown": render_module_change_impact_markdown,
+                }
+                output = git_renderers[args.format or "text"](report)
+                if args.output is not None:
+                    output_path = args.output.expanduser()
+                    output_path.parent.mkdir(parents=True, exist_ok=True)
+                    output_path.write_text(output, encoding="utf-8")
+                    print(f"已写入影响报告：{output_path}")
+                else:
+                    print(output, end="")
+                return 0
+            elif args.target is None:
+                parser.error(
+                    "符号查询必须提供符号或项目目录；比较 Git 提交请指定 --base"
+                )
+            depth = args.depth if args.depth is not None else 1
+            direction = args.direction or "both"
+            scope = args.scope or "all"
             legacy_invocation = args.symbol is not None
             if legacy_invocation:
                 if args.root is not None:
-                    parser.error("use either --root SYMBOL or PROJECT --symbol SYMBOL")
+                    parser.error(
+                        "请使用 符号 --root 目录，或 项目目录 --symbol 符号，不能混用"
+                    )
                 if args.html is not None or args.format == "html":
                     report = analyze_impact_report(
                         args.target,
                         args.symbol,
-                        depth=args.depth,
-                        scope=args.scope,
+                        depth=depth,
+                        scope=scope,
                     )
                     output = render_impact_html(report)
                 else:
                     report = analyze_impact(
                         args.target,
                         args.symbol,
-                        depth=args.depth,
-                        direction=args.direction,
+                        depth=depth,
+                        direction=direction,
                         package=args.package,
                         file_type=args.file_type,
                         kind=args.kind,
@@ -3373,18 +3454,16 @@ def main(argv: list[str] | None = None) -> int:
                     }
                     render = legacy_renderers.get(format_name)
                     if render is None:
-                        parser.error(
-                            "unsupported output format for the legacy impact command"
-                        )
+                        parser.error("旧格式 impact 不支持此输出格式")
                     output = render(report)
             else:
                 if args.html is not None and args.format not in (None, "html"):
-                    parser.error("--html cannot be combined with a non-HTML --format")
+                    parser.error("--html 不能与非 HTML 的 --format 同时使用")
                 report = analyze_impact_report(
                     args.root or _impact_root_from_cwd(),
                     args.target,
-                    depth=args.depth,
-                    scope=args.scope,
+                    depth=depth,
+                    scope=scope,
                 )
                 format_name = (
                     "html" if args.html is not None else (args.format or "terminal")
@@ -3396,7 +3475,7 @@ def main(argv: list[str] | None = None) -> int:
                     "html": render_impact_html,
                 }
                 if format_name not in renderers:
-                    parser.error("symbol-first impact supports terminal, JSON, or HTML")
+                    parser.error("符号优先 impact 仅支持 terminal、text、json 或 html")
                 output = renderers[format_name](report)
 
             output_path = args.html or args.output
@@ -3404,7 +3483,7 @@ def main(argv: list[str] | None = None) -> int:
                 output_path = output_path.expanduser()
                 output_path.parent.mkdir(parents=True, exist_ok=True)
                 output_path.write_text(output, encoding="utf-8")
-                print(f"Wrote {output_path}")
+                print(f"已写入影响报告：{output_path}")
             else:
                 print(output, end="")
             return 0

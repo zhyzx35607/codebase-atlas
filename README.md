@@ -14,7 +14,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `incremental-index` 在首次扫描后只更新新增或修改的文件，处理删除文件，并在解析失败后保留可用的旧索引以便重试。
 - 使用 `api-route-map` 生成可离线搜索的 FastAPI 和 Flask 路由地图，查看 HTTP 方法、处理函数及可点击的源码行号。
 - 使用 `search` 模糊查找 Python、Rust 符号定义，或以 `--mode text` 搜索源码内容；支持路径、语言、类型筛选及上下文片段，可导出 JSON 和带行号跳转的离线 HTML 报告。
-- 使用 `symbol-usage` 查询已索引符号的引用位置，并将带有项目相对路径、行号和引用片段的结果输出为 Markdown。
+- 使用 `symbol-usage` 查询已索引函数、类或方法的定义与引用位置，并将带有项目相对路径、行号和引用片段的结果输出为 Markdown。
 - 使用 `symbol-context` 将函数或类型的定义、直接引用位置和代码片段整理为可直接用于评审或讨论的 Markdown 上下文包。
 - 使用 `architecture-report` 生成项目技术栈、主要入口和关键依赖的可浏览概览，并从报告跳转到源码。
 - 使用 `repository-tour` 扫描项目并生成模块清单、静态模块依赖和常见入口点的 Markdown 或 JSON 导览。
@@ -423,7 +423,7 @@ JSON 输出采用 `codebase-atlas.symbol-query.v1` 格式，`data` 中包含查�
 
 ## 查询符号引用并导出 Markdown
 
-`atlas symbol-usage SYMBOL --atlas INDEX [--output PATH]` 从已有索引中查找符号的引用位置，生成 Markdown 报告。先用 `scan` 建立索引，之后查询时必须传入索引目录或其中的 `index.json`；该命令不会自行扫描项目。`SYMBOL` 可填写符号名称、限定名或索引中的符号 ID；名称有歧义时可改用限定名或 ID。报告列出项目相对路径、行号及引用片段，省略 `--output` 时直接打印到终端，指定 `--output PATH` 时保存为 Markdown 文件。
+`atlas symbol-usage SYMBOL --atlas INDEX [--output PATH]` 从已有索引中查询函数、类或方法，生成 Markdown 报告。先用 `scan` 建立索引，之后查询时必须传入索引目录或其中的 `index.json`；该命令不会自行扫描项目。`SYMBOL` 可填写符号名称、限定名或索引中的符号 ID；名称有歧义时可改用限定名或 ID。报告列出匹配的符号名、定义位置，以及项目相对路径、行号和引用片段；省略 `--output` 时直接打印到终端，指定 `--output PATH` 时保存为 Markdown 文件。
 
 以下命令使用仓库内的图书馆示例，展示建立索引、查询符号和导出 Markdown 的完整流程：
 
@@ -435,6 +435,8 @@ uv run atlas symbol-usage load_library --atlas .atlas --output .atlas/load-libra
 ```
 
 第二条命令确认索引中的符号名称和定义位置，第三条命令在终端查看引用报告，第四条命令将同一报告保存为 Markdown。修改源码后应重新扫描或运行 `incremental-index`，再查询最新的引用位置。
+
+运行 `python scripts/smoke_symbol_usage_report.py` 可在临时多文件项目中通过真实 CLI 验证函数和类的定义位置、跨文件导入与调用行号、Markdown 导出及无匹配提示；临时项目和索引会在脚本结束时清理。
 
 ## 生成符号上下文包
 

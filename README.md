@@ -6,7 +6,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [项目模块导览](#生成项目模块导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [Git 改动影响](#查看-git-改动影响) · [分别分析暂存与未暂存改动](#分别分析暂存与未暂存改动) · [变更文件的模块影响](#查询变更文件的模块影响) · [模块依赖路径](#查询模块之间的依赖路径) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [项目模块导览](#生成项目模块导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [比较 Git 提交的模块影响](#比较-git-提交的模块影响) · [Git 改动影响](#查看-git-改动影响) · [分别分析暂存与未暂存改动](#分别分析暂存与未暂存改动) · [变更文件的模块影响](#查询变更文件的模块影响) · [模块依赖路径](#查询模块之间的依赖路径) · [开发](#开发)
 
 ## 功能亮点
 
@@ -30,6 +30,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `module-risk-heatmap` 综合模块依赖复杂度与近期提交频率，排序查看值得优先关注的变更风险模块，并可导出 Markdown。
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
+- 使用 `impact --base BASE [--head HEAD]` 比较 Git 提交，直接扫描目标提交树中的模块依赖，列出变更模块及其直接、间接依赖者，不需要已有 Atlas 索引。
 - 使用 `change-review-map` 汇总当前工作区相对于 Git 基准版本的文件差异、变更符号、源码证据和直接调用者，生成 Markdown 或 JSON 报告。
 - 使用 `changed-files-test-map` 根据 Git 工作区或两个提交之间的文件改动查找相关测试，并可按文件筛选或导出 Markdown 报告。
 - 使用 `history file` 按路径查看 Git 提交时间、作者、说明和代码差异；也可生成离线报告，并用 `history view` 浏览文件、Python 类或函数的演进时间线。
@@ -51,33 +52,36 @@ Atlas 适合在本机快速阅读代码、浏览模块关系，以及根据 Git 
 
 ### 安装并从项目目录外运行
 
-需要 Python 3.10 或更新版本和 Git。以下命令在 macOS 或 Linux 上从源码安装 Atlas，并创建一个可在新终端中重新激活的独立环境：
+需要 Python 3.10 或更新版本和 Git。以下命令在 macOS 或 Linux 上从源码安装 Atlas；虚拟环境、安装临时文件和后续示例输出均放在系统临时目录，不需要修改系统 Python：
 
 ```sh
 git clone https://github.com/zhyzx35607/codebase-atlas.git
 cd codebase-atlas
-python3 -m venv "$HOME/.venvs/codebase-atlas"
-. "$HOME/.venvs/codebase-atlas/bin/activate"
-python -m pip install .
+export TMPDIR="${TMPDIR:-/tmp}"
+ATLAS_DEMO_DIR=$(mktemp -d "$TMPDIR/atlas-demo.XXXXXX")
+python3 -m venv "$ATLAS_DEMO_DIR/venv"
+. "$ATLAS_DEMO_DIR/venv/bin/activate"
+python -m pip install --no-cache-dir .
 atlas --version
 ```
 
-以后打开新终端时，先激活这个环境。设置目标仓库的绝对路径后，扫描、概览和影响查询都可以从任意工作目录运行。将示例文件路径替换为目标仓库中存在的源码文件相对路径：
+已有源码时，可跳过 `git clone`，从仓库根目录的 `export TMPDIR` 开始运行。设置目标仓库的绝对路径后，扫描、概览和影响查询都可以从任意工作目录运行。将示例文件路径替换为目标仓库中存在的源码文件相对路径：
 
 ```sh
-. "$HOME/.venvs/codebase-atlas/bin/activate"
-cd /tmp
+cd "$TMPDIR"
 REPO="/path/to/我的 项目"
-INDEX="$HOME/.cache/codebase-atlas/我的 项目"
+INDEX="$ATLAS_DEMO_DIR/我的 项目索引"
 atlas scan "$REPO" --out "$INDEX"
-atlas module-guide "$REPO" --output "$HOME/我的 项目模块导览.md"
+atlas module-guide "$REPO" --output "$ATLAS_DEMO_DIR/我的 项目模块导览.md"
 atlas change-module-impact --repo "$REPO" --atlas "$INDEX" \
   --file "src/服务 层/用户服务.py" --format markdown \
-  --out "$HOME/我的 项目模块影响.md"
+  --out "$ATLAS_DEMO_DIR/我的 项目模块影响.md"
 atlas change-impact-query --repo "$REPO" --atlas "$INDEX" \
   --file "src/服务 层/用户服务.py" \
-  --markdown "$HOME/我的 文件影响查询.md"
+  --markdown "$ATLAS_DEMO_DIR/我的 文件影响查询.md"
 ```
+
+新终端需要用实际临时目录路径重新激活环境，例如 `. /tmp/atlas-demo.XXXXXX/venv/bin/activate`；请将 `XXXXXX` 替换为创建时的值。临时目录被清理后，重新执行安装步骤即可。
 
 ### 在新机器上安装
 
@@ -90,12 +94,17 @@ git clone https://github.com/zhyzx35607/codebase-atlas.git codebase-atlas
 cd codebase-atlas
 ```
 
-如果本机已经安装 uv，可以在干净环境中直接同步项目和开发依赖。uv 会按 `pyproject.toml` 创建项目虚拟环境，默认位置是仓库根目录下的 `.venv`。激活后即可直接运行内置示例中的 `atlas` 命令。
+如果本机已经安装 uv，可以在干净环境中直接同步项目和开发依赖。显式设置虚拟环境、缓存和 Python 下载目录，避免 uv 在仓库根目录创建 `.venv` 或使用主目录缓存。激活后即可直接运行内置示例中的 `atlas` 命令。
 
 ```sh
-uv sync --dev
-uv run atlas --version
-. "${UV_PROJECT_ENVIRONMENT:-.venv}/bin/activate"
+export TMPDIR="${TMPDIR:-/tmp}"
+ATLAS_DEMO_DIR=$(mktemp -d "$TMPDIR/atlas-demo.XXXXXX")
+export UV_PROJECT_ENVIRONMENT="$ATLAS_DEMO_DIR/venv"
+export UV_CACHE_DIR="$ATLAS_DEMO_DIR/uv-cache"
+export UV_PYTHON_INSTALL_DIR="$ATLAS_DEMO_DIR/python"
+uv sync --frozen --dev
+. "$UV_PROJECT_ENVIRONMENT/bin/activate"
+atlas --version
 ```
 
 如果还没有 uv，先按照下面的命令安装到临时目录，再同步项目和开发依赖。临时目录便于试用，删除该目录即可清理 uv、Python、缓存和虚拟环境。
@@ -103,7 +112,8 @@ uv run atlas --version
 项目需要 Python 3.10 或更新版本。下面用 uv 安装 Python 3.12，并按 `uv.lock` 安装项目和开发依赖。工具、虚拟环境和缓存放在系统临时目录中。[uv 安装文档](https://docs.astral.sh/uv/getting-started/installation/)
 
 ```sh
-ATLAS_DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/atlas-demo.XXXXXX")
+export TMPDIR="${TMPDIR:-/tmp}"
+ATLAS_DEMO_DIR=$(mktemp -d "$TMPDIR/atlas-demo.XXXXXX")
 curl -fsSL https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$ATLAS_DEMO_DIR/bin" sh
 export PATH="$ATLAS_DEMO_DIR/bin:$PATH"
 export UV_CACHE_DIR="$ATLAS_DEMO_DIR/uv-cache"
@@ -120,13 +130,15 @@ atlas --version
 如果本机已有 Python 3.10 或更新版本，也可以在克隆后的仓库根目录使用标准虚拟环境安装，无需另装 uv。下面的安装方式与上面的 uv 方式任选其一；`atlas` 和 `codebase-atlas` 是等价的命令入口。
 
 ```sh
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install .
+export TMPDIR="${TMPDIR:-/tmp}"
+ATLAS_DEMO_DIR=$(mktemp -d "$TMPDIR/atlas-demo.XXXXXX")
+python3 -m venv "$ATLAS_DEMO_DIR/venv"
+. "$ATLAS_DEMO_DIR/venv/bin/activate"
+python -m pip install --no-cache-dir .
 atlas --version
 ```
 
-后续以 `uv run atlas` 开头的示例，在已激活上述虚拟环境时可直接写成 `atlas`。更换终端后，需要重新激活虚拟环境；如果提示找不到 `atlas`，先检查当前环境，而不是重新扫描项目。
+后续以 `uv run atlas` 开头的示例，在已激活上述虚拟环境时可直接写成 `atlas`，`uv run python` 同理可改为 `python`；无需再运行 `uv sync`。若选择继续用 uv，请保留上面设置的 `UV_PROJECT_ENVIRONMENT`、`UV_CACHE_DIR` 和 `UV_PYTHON_INSTALL_DIR`。更换终端后，需要重新激活虚拟环境；如果提示找不到 `atlas`，先检查当前环境，而不是重新扫描项目。
 
 ### 一键运行内置示例
 
@@ -168,7 +180,6 @@ uv run atlas architecture-report . \
 在本仓库根目录运行以下命令，为待分析项目建立索引并查询符号。先将 `PROJECT` 设置为待分析项目根目录，将 `INDEX` 设置为索引输出目录。再把 `ActualSymbol` 替换为项目中已有的函数、类或方法名，并把 `src/module.py` 替换为源码修改文件相对于项目根目录的路径。源码修改后运行增量刷新，再执行同一条搜索即可查看最新结果。最后一条 `serve` 命令会以前台方式启动本地浏览器服务。
 
 ```sh
-uv sync --dev
 PROJECT=/path/to/project
 INDEX=/path/to/project-atlas
 uv run atlas scan "$PROJECT" --out "$INDEX"
@@ -513,7 +524,7 @@ uv run atlas callers examples/callers/project --atlas "$CALLERS_ATLAS" --symbol 
 查询 `sample_store.callbacks.invoke` 时，终端会提示“未发现可静态解析的调用者。”，并将函数内部的 `callback(subtotal)` 标为动态调用。打开 `$TMPDIR/callers.html` 后，点击调用位置可在报告侧栏查看对应的调用语句和精确文件行号，并可从侧栏链接打开本机源码文件。示例覆盖跨文件导入别名、同名函数和动态回调。安装后的 CLI 冒烟脚本位于 `examples/callers/smoke.py`：
 
 ```sh
-TMPDIR="${TMPDIR:-/tmp}" UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache" uv run python examples/callers/smoke.py
+python examples/callers/smoke.py
 ```
 
 ## 查看直接调用关系
@@ -560,7 +571,7 @@ uv run atlas dead-code-candidates examples/dead_code_candidates/project --html /
 仓库附带的原创示例覆盖有调用者的普通函数、历史遗留候选和 `__all__` 公开扩展入口。安装开发版本后运行冒烟脚本，会调用真实 CLI 并核对候选、源码行号、HTML 跳转及 CSV 导出：
 
 ```sh
-UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/venv" uv run python examples/dead_code_candidates/smoke.py
+python examples/dead_code_candidates/smoke.py
 ```
 
 ## 生成仓库导览
@@ -745,7 +756,7 @@ uv run atlas module-impact examples/dependency_map/project sample_store/catalog.
 
 `module-route` 从源码中的**导入方**沿着依赖方向查找目标模块，返回最短的静态导入路径。边的方向是“导入模块 → 被导入模块”，不是反向的“谁依赖了我”。命令会直接扫描项目源码，不需要预先运行 `scan` 或创建索引。
 
-先按[安装与快速开始](#安装与快速开始)安装 Atlas。使用仓库中的开发环境时，在仓库根目录执行 `uv sync --dev`；若已在 pip 安装的虚拟环境中，则可把下方的 `uv run atlas` 换成 `atlas`。
+先按[安装与快速开始](#安装与快速开始)安装 Atlas，并保留临时虚拟环境与缓存的设置；若已在 pip 安装的虚拟环境中，则可把下方的 `uv run atlas` 换成 `atlas`，无需再次同步环境。
 
 以下示例会在 `TMPDIR` 中创建一个包含三个业务模块的临时 Python 项目。`shop.app` 导入 `shop.service`，而 `shop.service` 再导入 `shop.catalog`，所以从 `shop.app` 到 `shop.catalog` 的路径为 `shop.app → shop.service → shop.catalog`：
 
@@ -962,23 +973,28 @@ uv run atlas module-reference examples/mini_shop mini_shop.catalog --html /tmp/m
 仓库附带的示例会创建一个包含三次中文提交的真实 Git 项目，分别查询文件、函数和类并生成 HTML 报告：
 
 ```sh
-export TMPDIR="$PWD/.tmp"
-export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
-sh examples/history_view/setup_git.sh
-uv run atlas scan examples/history_view/repository --out examples/history_view/repository/.atlas
-uv run atlas history file src/catalog.py --repo examples/history_view/repository --html examples/history_view/repository/.atlas/catalog-file-history.html
-uv run atlas history view src/catalog.py --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas --html examples/history_view/repository/.atlas/catalog-history.html
-uv run atlas history view price_for --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas --html examples/history_view/repository/.atlas/price-for-history.html
-uv run atlas history view Catalog --repo examples/history_view/repository --atlas examples/history_view/repository/.atlas --html examples/history_view/repository/.atlas/catalog-class-history.html
+export TMPDIR="${TMPDIR:-/tmp}"
+HISTORY_DEMO_DIR=$(mktemp -d "$TMPDIR/atlas-history.XXXXXX")
+HISTORY_REPO="$HISTORY_DEMO_DIR/repository"
+sh examples/history_view/setup_git.sh "$HISTORY_REPO"
+atlas scan "$HISTORY_REPO" --out "$HISTORY_DEMO_DIR/index"
+atlas history file src/catalog.py --repo "$HISTORY_REPO" --html "$HISTORY_DEMO_DIR/catalog-file-history.html"
+atlas history view src/catalog.py --repo "$HISTORY_REPO" --atlas "$HISTORY_DEMO_DIR/index" --html "$HISTORY_DEMO_DIR/catalog-history.html"
+atlas history view price_for --repo "$HISTORY_REPO" --atlas "$HISTORY_DEMO_DIR/index" --html "$HISTORY_DEMO_DIR/price-for-history.html"
+atlas history view Catalog --repo "$HISTORY_REPO" --atlas "$HISTORY_DEMO_DIR/index" --html "$HISTORY_DEMO_DIR/catalog-class-history.html"
 ```
 
 打开 `catalog-file-history.html` 可查看文件各次修改的完整差异；其他 HTML 报告可浏览文件、函数或类的演进时间线，并跳到当前源码预览或点击链接打开源码文件。端到端脚本会创建临时 Git 仓库、建立索引并通过真实 CLI 分别查询文件、函数和类：
 
 ```sh
-TMPDIR="$PWD/.tmp" UV_PROJECT_ENVIRONMENT="$PWD/.tmp/venv" uv run python examples/history_view/smoke.py
+export TMPDIR="${TMPDIR:-/tmp}"
+HISTORY_SMOKE_DIR=$(mktemp -d "$TMPDIR/atlas-history-smoke.XXXXXX")
+export UV_PROJECT_ENVIRONMENT="$HISTORY_SMOKE_DIR/venv"
+export UV_CACHE_DIR="$HISTORY_SMOKE_DIR/uv-cache"
+python examples/history_view/smoke.py
 ```
 
-初始化脚本也支持传入自定义仓库目录；若要重新生成默认示例，请先删除 `examples/history_view/repository`。
+上述 HTML 位于 `$HISTORY_DEMO_DIR` 中。初始化脚本的参数用于指定示例仓库目录；重新运行整段命令会创建新的临时目录，无需清理仓库内的文件。
 
 ## 按目录查看近期代码贡献者
 
@@ -1224,19 +1240,73 @@ atlas changed-files-test-map --repo . --base HEAD~1 --head HEAD
 atlas changed-files-test-map --repo . --working-tree --file src/codebase_atlas/cli.py --markdown changed-tests.md
 ```
 
+## 比较 Git 提交的模块影响
+
+`atlas impact --base BASE [--head HEAD]` 比较两个本地 Git 提交的模块影响。`BASE` 必填，`HEAD` 默认是当前 `HEAD`；两者都可使用提交哈希、分支或标签。命令读取目标提交树中的源码与模块依赖，不需要先运行 `scan`，也不读取或更新已有 Atlas 索引。分析不会切换分支、修改工作区或访问网络，未提交、已暂存和未跟踪的工作区文件不会混入提交比较。
+
+先按[安装与快速开始](#安装与快速开始)激活已安装 Atlas 的虚拟环境，再复制以下命令。示例只在 `$TMPDIR` 下创建一个包含两次提交的小型 Git 仓库，不修改全局 Git 配置：
+
+```sh
+export TMPDIR="${TMPDIR:-/tmp}"
+IMPACT_REPO=$(mktemp -d "$TMPDIR/atlas-impact.XXXXXX")
+git init --quiet "$IMPACT_REPO"
+mkdir -p "$IMPACT_REPO/app"
+printf '' > "$IMPACT_REPO/app/__init__.py"
+cat > "$IMPACT_REPO/app/pricing.py" <<'PY'
+def price():
+    return 100
+PY
+cat > "$IMPACT_REPO/app/service.py" <<'PY'
+from app.pricing import price
+
+def checkout():
+    return price()
+PY
+cat > "$IMPACT_REPO/app/api.py" <<'PY'
+from app.service import checkout
+
+def handle():
+    return checkout()
+PY
+git -C "$IMPACT_REPO" add app
+git -C "$IMPACT_REPO" -c user.name='Atlas 示例' -c user.email='atlas@example.invalid' -c commit.gpgsign=false commit --quiet -m '新增价格与结账模块'
+BASE=$(git -C "$IMPACT_REPO" rev-parse HEAD)
+printf 'def price():\n    return 120\n' > "$IMPACT_REPO/app/pricing.py"
+git -C "$IMPACT_REPO" add app/pricing.py
+git -C "$IMPACT_REPO" -c user.name='Atlas 示例' -c user.email='atlas@example.invalid' -c commit.gpgsign=false commit --quiet -m '调整价格'
+atlas impact "$IMPACT_REPO" --base "$BASE"
+atlas impact --root "$IMPACT_REPO" --base "$BASE" --head HEAD
+```
+
+两条 `impact` 命令比较相同的提交。也可以进入目标 Git 仓库后直接运行 `atlas impact --base BASE --head HEAD`，省略仓库路径。对自己的项目运行时，将 `BASE`、`HEAD` 换成实际存在的本地版本；命令不会自动获取远程分支。
+
+默认输出文本报告；可用 `--format json` 或 `--format markdown` 切换格式，并用 `--output PATH` 写入文件。提交比较不支持 HTML，也不能与 `--symbol`、`--depth`、`--scope` 等符号查询选项混用。
+
+阅读结果时，区分三类信息：
+
+- **直接变更模块**：由提交差异中的文件映射到目标提交树中的模块；示例为 `app.pricing`。
+- **受影响模块及依赖链**：沿反向依赖查找谁使用了变更模块。示例中 `app.service` 是直接依赖者，`app.api` 是间接依赖者，依赖链为 `app.api → app.service → app.pricing`；箭头表示“导入方 → 被导入模块”，不是调用发生的时间顺序。
+- **删除或无法映射的文件**：单独报告；删除文件不在目标提交依赖图中，不推断其删除前的下游影响，重命名按删除和新增分别处理。非源码文件及静态扫描无法识别的路径会标为未匹配；未匹配不等于没有影响。
+
+这是目标提交快照上基于现有 Python、Rust 解析能力的静态模块依赖分析，不是完整的函数调用分析或运行时追踪，也不会自动推断完整测试集。动态导入、反射、外部调用方及目标树中已消失的依赖关系可能缺失；请结合差异、测试和人工审查判断真实影响。原有 `atlas impact SYMBOL --root PROJECT` 与 `atlas impact PROJECT --symbol SYMBOL` 仍用于符号影响查询；下面的 `change-module-impact` 则使用已有索引，三种入口不要混淆。
+
+在源码仓库根目录、已激活安装环境的终端中，可通过真实 CLI 运行端到端冒烟：
+
+```sh
+python scripts/smoke_git_change_impact.py
+```
+
 ## 查看 Git 改动影响
 
 `change-impact` 根据 Git 差异定位变更涉及的函数，列出这些函数的定义位置、静态解析到的直接调用点和相关模块，并在终端摘要与离线 HTML 报告中显示源码路径和行号。可以比较任意两个提交、分支或标签，也可以分析当前工作区中尚未提交的改动：
 
 ```sh
-mkdir -p .tmp
-export TMPDIR="$PWD/.tmp"
-export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
-uv sync --frozen --dev
-sh examples/change_impact/setup_git.sh
-uv run atlas change-impact --repo examples/change_impact/repository --base main --head feature --html .tmp/change-impact.html
-uv run atlas change-impact --repo /path/to/repo --working-tree --html .tmp/worktree-impact.html
-uv run atlas change-impact --repo /path/to/repo --working-tree --file src/service.py --file src/api.py
+export TMPDIR="${TMPDIR:-/tmp}"
+CHANGE_DEMO_DIR=$(mktemp -d "$TMPDIR/atlas-change-impact.XXXXXX")
+sh examples/change_impact/setup_git.sh "$CHANGE_DEMO_DIR/repository"
+atlas change-impact --repo "$CHANGE_DEMO_DIR/repository" --base main --head feature --html "$CHANGE_DEMO_DIR/change-impact.html"
+atlas change-impact --repo /path/to/repo --working-tree --html "$CHANGE_DEMO_DIR/worktree-impact.html"
+atlas change-impact --repo /path/to/repo --working-tree --file src/service.py --file src/api.py
 ```
 
 示例命令初始化附带的小型 Git 项目，比较 `main` 到 `feature` 的提交差异。报告应列出变更函数 `shop.pricing.calculate_discount`、直接调用者 `shop.checkout.build_invoice`，以及两个模块摘要。HTML 中点击源码位置会跳到报告内嵌的源码摘录，并显示仓库相对路径和准确行号；新增或修改符号取目标版本源码，删除符号及其调用者取基准版本源码，因此无需先切换到报告涉及的提交。调用者仅列出 Atlas 静态解析到该符号的直接调用点，不追踪多层调用链，也无法完整覆盖反射、动态派发等运行时关系。工作区模式会比较 `HEAD` 与当前工作区，包含已修改、已暂存和未跟踪的源码文件。可重复指定 `--file 相对路径`，只分析列出的差异文件。无差异时会提示“没有发现差异文件。”；若改动没有可识别的函数或模块符号，则会明确提示。完整示例与端到端冒烟命令见[Git 改动影响示例](examples/change_impact/README.md)。
@@ -1349,13 +1419,20 @@ uv run atlas change-impact-query --repo examples/callers/project \
 
 ## 开发
 
-在干净环境中准备 Python 3.10 或更新版本和 uv，然后在仓库根目录运行以下命令。`uv sync --dev` 会按项目配置创建 `.venv`，安装项目及 `pytest`、`ruff` 开发依赖；后续命令复验 CI 的测试、恢复冒烟、代码检查和构建步骤。恢复冒烟在临时目录创建 Python 源码，调用 `atlas scan` 建立索引，再通过 `atlas search` 核对函数定义的文件路径和行号。
+在干净环境中准备 Python 3.10 或更新版本和 uv，然后在仓库根目录运行以下命令。虚拟环境、Python 下载与缓存均放在 `$TMPDIR` 下，不在仓库创建 `.venv`。同步会安装项目及 `pytest`、`ruff` 开发依赖；后续命令复验 CI 的测试、恢复冒烟、代码检查和构建步骤。恢复冒烟在临时目录创建 Python 源码，调用 `atlas scan` 建立索引，再通过 `atlas search` 核对函数定义的文件路径和行号。
 
 ```sh
-uv sync --dev
+export TMPDIR="${TMPDIR:-/tmp}"
+ATLAS_DEV_DIR=$(mktemp -d "$TMPDIR/atlas-dev.XXXXXX")
+export UV_PROJECT_ENVIRONMENT="$ATLAS_DEV_DIR/venv"
+export UV_CACHE_DIR="$ATLAS_DEV_DIR/uv-cache"
+export UV_PYTHON_INSTALL_DIR="$ATLAS_DEV_DIR/python"
+uv sync --frozen --dev
+. "$UV_PROJECT_ENVIRONMENT/bin/activate"
 uv run pytest
 uv run python scripts/smoke_ci_recovery.py
 uv run python scripts/smoke_removed_renamed_impact.py
+python scripts/smoke_git_change_impact.py
 uv run ruff check .
 uv run ruff format --check .
 uv build
@@ -1364,9 +1441,6 @@ uv build
 以下冒烟脚本通过命令行入口验证临时项目。增量刷新冒烟会实际调用 CLI 建立索引、查询符号、修改文件并刷新索引，再次查询以确认文件路径、符号和源码均已更新。其他脚本检查索引搜索结果的源码位置，以及多文件符号调用路径中的上下游关系、行号和调用语句：
 
 ```sh
-mkdir -p .tmp
-export TMPDIR="$PWD/.tmp"
-export UV_PROJECT_ENVIRONMENT="$TMPDIR/venv"
 uv run python scripts/smoke_incremental_index_refresh.py
 uv run python scripts/smoke_current_pytest_recovery.py
 uv run python scripts/smoke_symbol_call_path.py

@@ -3,11 +3,21 @@
 from __future__ import annotations
 
 import json
+import os
 import posixpath
+import tempfile
 from collections import defaultdict, deque
+from pathlib import Path
 from typing import Any
 
+from atlas.change_impact import _changed_paths, _git, _index_revision, _resolve_revision
 from codebase_atlas.architecture.graph import build_graph
+
+_LIMITATIONS = [
+    "仅基于目标提交中 Python/Rust 的既有静态解析与已解析模块依赖，报告是静态候选影响，不保证覆盖全部运行时行为。",
+    "动态导入、反射、插件、配置、生成代码及未解析依赖可能遗漏；未匹配文件不能据此判定为没有影响。",
+    "删除文件不在目标提交依赖图中，单独列出，不推断其删除前的下游影响；重命名按删除和新增分别处理。",
+]
 
 
 def _normalize(value: str) -> str:
@@ -96,11 +106,79 @@ def analyze(index: dict[str, Any], changed_files: list[str]) -> dict[str, Any]:
     }
 
 
+def analyze_git(repo: str | Path, *, base: str, head: str = "HEAD") -> dict[str, Any]:
+    """Compare local Git commit trees and analyze the target tree's dependencies."""
+    project = Path(repo).expanduser().resolve()
+    if not project.is_dir():
+        raise ValueError(f"仓库目录不存在：{project}")
+    try:
+        project = Path(
+            os.fsdecode(
+                _git(project, "rev-parse", "--show-toplevel").stdout
+            ).removesuffix("\n")
+        ).resolve()
+    except ValueError as error:
+        raise ValueError(f"无法确定 Git 仓库根目录：{error}") from error
+    try:
+        base_revision = _resolve_revision(project, base)
+    except ValueError as error:
+        raise ValueError(f"无法解析 base 修订 {base!r}：{error}") from error
+    try:
+        head_revision = _resolve_revision(project, head)
+    except ValueError as error:
+        raise ValueError(f"无法解析 head 修订 {head!r}：{error}") from error
+    files = sorted(
+        _changed_paths(project, base_revision, head_revision),
+        key=lambda item: item["path"],
+    )
+    deleted_files = [item["path"] for item in files if item["status"] == "D"]
+    changed_files = [item["path"] for item in files if item["status"] != "D"]
+    with tempfile.TemporaryDirectory(
+        prefix="atlas-module-impact-", dir=os.environ.get("TMPDIR")
+    ) as temporary:
+        index = _index_revision(project, head_revision, Path(temporary))
+        report = analyze(
+            {
+                **index,
+                "modules": [
+                    module for module in index["modules"] if not module.get("error")
+                ],
+            },
+            changed_files,
+        )
+    report.update(
+        {
+            "repo": str(project),
+            "base": base,
+            "head": head,
+            "base_revision": base_revision,
+            "head_revision": head_revision,
+            "files": files,
+            "changed_files": [item["path"] for item in files],
+            "deleted_files": deleted_files,
+            "direct_impacts": [
+                impact for impact in report["impacts"] if len(impact["path"]) == 2
+            ],
+            "indirect_impacts": [
+                impact for impact in report["impacts"] if len(impact["path"]) > 2
+            ],
+            "limitations": list(_LIMITATIONS),
+        }
+    )
+    return report
+
+
 def render_text(report: dict[str, Any]) -> str:
     changed_files = report.get("changed_files", [])
     changed_modules = report.get("changed_modules", [])
     impacts = report.get("impacts", [])
-    lines = [f"变更文件（{len(changed_files)}）"]
+    lines = []
+    if "base_revision" in report:
+        lines.append(
+            f"提交范围：{report['base']}（{report['base_revision']}） → "
+            f"{report['head']}（{report['head_revision']}）"
+        )
+    lines.append(f"变更文件（{len(changed_files)}）")
     lines.extend(f"  {path}" for path in changed_files)
     if not changed_files:
         lines.append("  未检测到变更文件。")
@@ -119,6 +197,20 @@ def render_text(report: dict[str, Any]) -> str:
         lines.append(f"未匹配文件（{len(unmatched_files)}）")
         lines.extend(f"  {path}" for path in unmatched_files)
 
+    deleted_files = report.get("deleted_files", [])
+    if deleted_files:
+        lines.append(f"已删除文件（{len(deleted_files)}，未在目标提交图中映射）")
+        lines.extend(f"  {path}" for path in deleted_files)
+
+    for key, label in (
+        ("direct_impacts", "直接受影响模块"),
+        ("indirect_impacts", "间接受影响模块"),
+    ):
+        if key in report:
+            module_ids = sorted({impact["module"]["id"] for impact in report[key]})
+            lines.append(f"{label}（{len(module_ids)}）")
+            lines.extend(f"  {module_id}" for module_id in module_ids)
+
     impacted_modules = {impact["module"]["id"] for impact in impacts}
     lines.append(f"受影响下游模块（{len(impacted_modules)}）")
     if impacts:
@@ -131,6 +223,9 @@ def render_text(report: dict[str, Any]) -> str:
             )
     else:
         lines.append("  未发现依赖变更模块的下游模块。")
+    if report.get("limitations"):
+        lines.append("静态分析边界")
+        lines.extend(f"  {limitation}" for limitation in report["limitations"])
     return "\n".join(lines) + "\n"
 
 
@@ -138,7 +233,18 @@ def render_markdown(report: dict[str, Any]) -> str:
     changed_files = report.get("changed_files", [])
     changed_modules = report.get("changed_modules", [])
     impacts = report.get("impacts", [])
-    lines = ["# 模块变更影响", "", f"## 变更文件（{len(changed_files)}）"]
+    lines = ["# 模块变更影响", ""]
+    if "base_revision" in report:
+        lines.extend(
+            [
+                (
+                    f"提交范围：`{report['base']}`（`{report['base_revision']}`） → "
+                    f"`{report['head']}`（`{report['head_revision']}`）"
+                ),
+                "",
+            ]
+        )
+    lines.append(f"## 变更文件（{len(changed_files)}）")
     if changed_files:
         lines.extend(f"- `{path}`" for path in changed_files)
     else:
@@ -158,6 +264,22 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.extend(["", f"## 未匹配文件（{len(unmatched_files)}）"])
         lines.extend(f"- `{path}`" for path in unmatched_files)
 
+    deleted_files = report.get("deleted_files", [])
+    if deleted_files:
+        lines.extend(
+            ["", f"## 已删除文件（{len(deleted_files)}，未在目标提交图中映射）"]
+        )
+        lines.extend(f"- `{path}`" for path in deleted_files)
+
+    for key, label in (
+        ("direct_impacts", "直接受影响模块"),
+        ("indirect_impacts", "间接受影响模块"),
+    ):
+        if key in report:
+            module_ids = sorted({impact["module"]["id"] for impact in report[key]})
+            lines.extend(["", f"## {label}（{len(module_ids)}）"])
+            lines.extend(f"- `{module_id}`" for module_id in module_ids)
+
     impacted_modules = {impact["module"]["id"] for impact in impacts}
     lines.extend(["", f"## 受影响下游模块（{len(impacted_modules)}）"])
     if impacts:
@@ -170,6 +292,9 @@ def render_markdown(report: dict[str, Any]) -> str:
             )
     else:
         lines.append("- 未发现依赖变更模块的下游模块。")
+    if report.get("limitations"):
+        lines.extend(["", "## 静态分析边界"])
+        lines.extend(f"- {limitation}" for limitation in report["limitations"])
     return "\n".join(lines) + "\n"
 
 
@@ -178,4 +303,4 @@ def render_json(report: dict[str, Any]) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2) + "\n"
 
 
-__all__ = ["analyze", "render_json", "render_markdown", "render_text"]
+__all__ = ["analyze", "analyze_git", "render_json", "render_markdown", "render_text"]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import posixpath
 import re
 import subprocess
@@ -13,30 +14,66 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from codebase_atlas import indexer
+from codebase_atlas.review_risk import _index_snapshot as _index_snapshot
 from codebase_atlas.review_risk import (
-    _changed_paths,
     _line_changes,
-    _resolve_revision,
     _specific_symbols,
     _symbol_key,
 )
-from codebase_atlas.review_risk import (
-    _index_snapshot as _index_snapshot,
-)
 
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def _git_environment() -> dict[str, str]:
+    return {
+        **os.environ,
+        "GIT_ALLOW_PROTOCOL": "",
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_OPTIONAL_LOCKS": "0",
+    }
 
 
 def _git(
     repo: Path, *arguments: str, check: bool = True
 ) -> subprocess.CompletedProcess[bytes]:
     result = subprocess.run(
-        ["git", "-C", str(repo), *arguments], capture_output=True, check=False
+        ["git", "-C", str(repo), *arguments],
+        capture_output=True,
+        check=False,
+        env=_git_environment(),
     )
     if check and result.returncode:
         message = result.stderr.decode("utf-8", errors="replace").strip()
         raise ValueError(message or f"git {' '.join(arguments)} 执行失败")
     return result
+
+
+def _resolve_revision(repo: Path, revision: str) -> str:
+    result = _git(
+        repo, "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"
+    )
+    return result.stdout.decode("ascii").strip()
+
+
+def _changed_paths(repo: Path, base: str, head: str) -> list[dict[str, str]]:
+    result = _git(
+        repo,
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--no-relative",
+        "--name-status",
+        "-z",
+        base,
+        head,
+        "--",
+    )
+    fields = result.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+    return [
+        {"status": fields[cursor][0], "path": fields[cursor + 1]}
+        for cursor in range(0, len(fields) - 1, 2)
+    ]
 
 
 def _working_changes(repo: Path) -> list[dict[str, str]]:
@@ -206,15 +243,19 @@ def _snapshot(repo: Path, revision: str, destination: Path) -> None:
         input="".join(f"{object_id}\n" for _, object_id in files).encode("ascii"),
         capture_output=True,
         check=False,
+        env=_git_environment(),
     )
     if batch.returncode:
         message = batch.stderr.decode("utf-8", errors="replace").strip()
         raise ValueError(message or "读取 Git 源码快照失败")
 
     cursor = 0
-    for relative_name, _ in files:
+    for relative_name, object_id in files:
         header_end = batch.stdout.index(b"\n", cursor)
-        size = int(batch.stdout[cursor:header_end].split()[2])
+        header = batch.stdout[cursor:header_end].split()
+        if len(header) != 3 or header[1] != b"blob":
+            raise ValueError(f"本地 Git 对象不可用：{object_id}（不会联网获取）")
+        size = int(header[2])
         cursor = header_end + 1
         source = batch.stdout[cursor : cursor + size]
         cursor += size + 1
@@ -229,6 +270,7 @@ def _index_revision(repo: Path, revision: str, parent: Path) -> dict[str, Any]:
     source = parent / repo.name
     source.mkdir(parents=True)
     _snapshot(repo, revision, source)
+    (source / ".git").mkdir()
     return indexer.index_project(source)
 
 

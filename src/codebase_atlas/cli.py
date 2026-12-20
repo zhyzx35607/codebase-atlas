@@ -2659,9 +2659,17 @@ def main(argv: list[str] | None = None) -> int:
                 if report["edges"]:
                     lines.append("依赖边：")
                     for edge in report["edges"]:
+                        if isinstance(edge["line"], int):
+                            location = edge["path"] or "源码位置未知"
+                            location += f":{edge['line']}"
+                            if edge["statement"]:
+                                location += f"，{edge['statement']}"
+                        elif edge["path"]:
+                            location = f"{edge['path']}，行号不可用"
+                        else:
+                            location = "源码位置信息不可用"
                         lines.append(
-                            f"  {edge['source']} → {edge['target']}（"
-                            f"{edge['path']}:{edge['line']}，{edge['statement']}）"
+                            f"  {edge['source']} → {edge['target']}（{location}）"
                         )
                 lines.extend(report["diagnostics"])
                 contents = "\n".join(lines) + "\n"

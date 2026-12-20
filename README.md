@@ -743,18 +743,15 @@ uv run atlas module-impact examples/dependency_map/project sample_store/catalog.
 
 ## 查询模块之间的依赖路径
 
-`atlas module-route <project> <source> <target> [--format text|json]` 查找两个模块间最短的静态导入路径。`<source>` 和 `<target>` 可使用模块 ID 或项目相对源码路径。在 Atlas 仓库根目录运行以下命令，即可在临时目录创建最小项目并查询入口到目录模块的路径。
+`module-route` 从源码中的**导入方**沿着依赖方向查找目标模块，返回最短的静态导入路径。边的方向是“导入模块 → 被导入模块”，不是反向的“谁依赖了我”。命令会直接扫描项目源码，不需要预先运行 `scan` 或创建索引。
+
+先按[安装与快速开始](#安装与快速开始)安装 Atlas。使用仓库中的开发环境时，在仓库根目录执行 `uv sync --dev`；若已在 pip 安装的虚拟环境中，则可把下方的 `uv run atlas` 换成 `atlas`。
+
+以下示例会在 `TMPDIR` 中创建一个包含三个业务模块的临时 Python 项目。`shop.app` 导入 `shop.service`，而 `shop.service` 再导入 `shop.catalog`，所以从 `shop.app` 到 `shop.catalog` 的路径为 `shop.app → shop.service → shop.catalog`：
 
 ```sh
-ATLAS_DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/atlas-module-route.XXXXXX")
-curl -fsSL https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$ATLAS_DEMO_DIR/bin" sh
-export PATH="$ATLAS_DEMO_DIR/bin:$PATH"
-export UV_CACHE_DIR="$ATLAS_DEMO_DIR/uv-cache"
-export UV_PYTHON_INSTALL_DIR="$ATLAS_DEMO_DIR/python"
-export UV_PROJECT_ENVIRONMENT="$ATLAS_DEMO_DIR/venv"
-uv python install --no-bin 3.12
-uv sync --frozen --dev --python 3.12
-
+: "${TMPDIR:?请先设置 TMPDIR 环境变量}"
+ATLAS_DEMO_DIR=$(mktemp -d "$TMPDIR/atlas-module-route.XXXXXX")
 PROJECT="$ATLAS_DEMO_DIR/project"
 mkdir -p "$PROJECT/shop"
 cat > "$PROJECT/shop/__init__.py" <<'PY'
@@ -776,7 +773,15 @@ uv run atlas module-route "$PROJECT" shop.app shop.catalog
 uv run atlas module-route "$PROJECT" shop.app shop.catalog --format json
 ```
 
-文本结果会列出 `shop.app → shop.service → shop.catalog`，并显示对应导入语句的位置。分析仅覆盖可静态解析的项目内 Python 导入，动态导入和运行时关系不在结果中。模块无法匹配时会报告候选项。没有可达路径时，命令会返回空路径和诊断信息。
+常用命令形式如下：
+
+```text
+atlas module-route <项目目录> <起始模块> <目标模块> [--format text|json] [--out PATH]
+```
+
+起始模块和目标模块可使用模块 ID（例如 `shop.app`），或项目根目录下精确的相对 `.py` 路径（例如 `shop/app.py`）。默认以文本输出到终端；`--format json` 输出 JSON，`--out PATH` 可将所选格式写入文件。文本结果会列出路径上的导入语句及其文件行号。
+
+查询范围仅包括项目内可静态解析的 Python 导入；不会覆盖 Rust、外部依赖、动态导入、反射或其他运行时关系，也不会把函数调用关系当作模块依赖。若起始模块无法到达目标模块，会返回空路径和诊断信息；模块选择器无效时会报错并提供候选模块。
 
 ## 生成模块变更风险热力图
 

@@ -78,14 +78,16 @@ def analyze(root: str | Path, source: str, target: str) -> dict[str, Any]:
             return
         module = modules[module_id]
         line = imported.get("line")
-        if not isinstance(line, int):
-            return
         edge = {
             "source": module_id,
             "target": target_id,
-            "path": module["path"],
-            "line": line,
-            "statement": _source_line(project, module, line, source_lines),
+            "path": module.get("path"),
+            "line": line if isinstance(line, int) else None,
+            "statement": (
+                _source_line(project, module, line, source_lines)
+                if isinstance(line, int)
+                else ""
+            ),
         }
         _keep_first_edge(edge, edges_by_pair)
 
@@ -144,7 +146,8 @@ def analyze(root: str | Path, source: str, target: str) -> dict[str, Any]:
 
 
 def _edge_order(edge: dict[str, Any]) -> tuple[str, str, int, str]:
-    return edge["target"], edge["path"], edge["line"], edge["statement"]
+    line = edge["line"] if isinstance(edge["line"], int) else 0
+    return edge["target"], edge["path"] or "", line, edge["statement"]
 
 
 def _keep_first_edge(

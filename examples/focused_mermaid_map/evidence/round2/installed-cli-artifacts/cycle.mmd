@@ -1,0 +1,7 @@
+flowchart LR
+  subgraph c0["app"]
+    n3["app.cycle_a"]
+    n4["app.cycle_b"]
+  end
+  n3 --> n4
+  n4 --> n3

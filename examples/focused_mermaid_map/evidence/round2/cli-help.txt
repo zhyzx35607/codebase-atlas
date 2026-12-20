@@ -1,0 +1,16 @@
+$ uv run atlas focused-map --help
+用法：codebase-atlas focused-map [-h] [--atlas 索引路径] --module 模块
+                                  [--direction {dependencies,dependents}]
+                                  [--depth 层数] [--out Markdown路径]
+
+从已有 Atlas 索引导出聚焦 Mermaid 图及模块清单，不重新扫描源码。连线表示已解析的项目内静态依赖，不代表运行时调用事实。
+
+选项：
+  -h, --help            显示此帮助信息并退出
+  --atlas 索引路径          已有 Atlas 索引目录或 index.json 文件（默认：.atlas）
+  --module 模块           中心模块的精确模块 ID 或项目相对路径
+  --direction {dependencies,dependents}
+                        展开方向：dependencies（依赖项）或
+                        dependents（依赖方）；默认：dependencies
+  --depth 层数            展开的静态依赖层数，必须为非负整数；0 仅显示中心模块（默认：1）
+  --out Markdown路径      Markdown 输出路径，自动创建父目录（默认输出到终端）

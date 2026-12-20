@@ -1,0 +1,17 @@
+flowchart LR
+  subgraph c0["app"]
+    n1["app.branch"]
+    n2["app.center"]
+    n3["app.cycle_a"]
+    n4["app.cycle_b"]
+    n7["app.middle"]
+  end
+  subgraph c1["app.one"]
+    n9["app.one.common"]
+  end
+  n1 --> n7
+  n2 --> n1
+  n2 --> n3
+  n2 --> n9
+  n3 --> n4
+  n4 --> n3

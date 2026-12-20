@@ -1,0 +1,1383 @@
+commit 326af1d078415591e0abff99d791d182d1deba08
+Author:     zhyzx35607 <zhyzx35607@users.noreply.github.com>
+AuthorDate: Sun Dec 20 15:11:07 2026 +0000
+Commit:     zhyzx35607 <zhyzx35607@users.noreply.github.com>
+CommitDate: Sun Dec 20 15:11:07 2026 +0000
+
+    feat: 新增按模块导出的局部 Mermaid 依赖图
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index f35b4b1..0209bc9 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -27,6 +27,7 @@ jobs:
+       - run: uv run python scripts/smoke_module_risk_heatmap.py
+       - run: uv run python scripts/smoke_dependency_graph.py
+       - run: uv run python scripts/smoke_module_dependency_map.py
++      - run: uv run python scripts/smoke_focused_mermaid_map.py
+       - run: uv run python scripts/smoke_module_dependency_route.py
+       - run: uv run python scripts/smoke_dependency_path.py
+       - run: uv run python scripts/smoke_api_change_report.py
+diff --git a/README.md b/README.md
+index d5006a3..96b1f8e 100644
+--- a/README.md
++++ b/README.md
+@@ -716,6 +716,141 @@ python scripts/smoke_module_dependency_map.py
+ python scripts/smoke_dependency_graph.py
+ ```
+ 
++## 导出聚焦模块的局部 Mermaid 图
++
++当完整的模块依赖图过大，只想围绕一个模块查看附近关系时，可以先用 `scan` 建立索引，再用 `focused-map` 从该索引导出局部 Mermaid 图和路径清单。该命令不重新扫描源码，也不会重建 Git 影响或依赖路径报告。
++
++```text
++atlas focused-map --atlas INDEX --module 模块 [--direction dependencies|dependents] [--depth 层数] [--out MARKDOWN]
++```
++
++### 可复现的小项目
++
++下面的示例只在 `TMPDIR` 中创建项目和输出文件。先按[安装与快速开始](#安装与快速开始)完成安装，并在仓库根目录、已激活的虚拟环境中运行：
++
++```sh
++FOCUSED_DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/atlas-focused-mermaid.XXXXXX")
++PROJECT="$FOCUSED_DEMO_DIR/project"
++INDEX="$FOCUSED_DEMO_DIR/index"
++mkdir -p "$PROJECT/mini_store"
++cat > "$PROJECT/mini_store/__init__.py" <<'PY'
++PY
++cat > "$PROJECT/mini_store/entry.py" <<'PY'
++from .service import checkout
++PY
++cat > "$PROJECT/mini_store/service.py" <<'PY'
++from .catalog import get_product
++
++def checkout(product_id: str) -> bool:
++    return get_product(product_id)
++PY
++cat > "$PROJECT/mini_store/catalog.py" <<'PY'
++from .inventory import is_available
++
++def get_product(product_id: str) -> bool:
++    return is_available(product_id)
++PY
++cat > "$PROJECT/mini_store/inventory.py" <<'PY'
++def is_available(product_id: str) -> bool:
++    return bool(product_id)
++PY
++cat > "$PROJECT/mini_store/audit.py" <<'PY'
++from .service import checkout
++PY
++
++# 正式扫描命令：先把项目源码建立为 Atlas 索引。
++atlas scan "$PROJECT" --out "$INDEX"
++```
++
++中心模块建议使用精确的项目相对路径 `mini_store/service.py`，而不是只写 `service` 或含糊的短名称；当仓库中存在同名模块时，路径可以明确选中目标文件。也可以使用索引中的完整 module id（本例为 `mini_store.service`）。扫描完成后，分别导出中心模块的直接依赖和直接依赖方：
++
++```sh
++atlas focused-map --atlas "$INDEX" \
++  --module "mini_store/service.py" \
++  --direction dependencies --depth 1 \
++  --out "$FOCUSED_DEMO_DIR/service-dependencies.md"
++
++atlas focused-map --atlas "$INDEX" \
++  --module "mini_store/service.py" \
++  --direction dependents --depth 1 \
++  --out "$FOCUSED_DEMO_DIR/service-dependents.md"
++```
++
++`dependencies` 沿“中心模块依赖的模块”展开，箭头仍表示“依赖方 → 被依赖方”；本例会看到 `mini_store.service → mini_store.catalog`。`dependents` 沿反方向查找“依赖中心模块的模块”，但输出中的箭头仍保持源码依赖方向；本例会看到 `mini_store.entry → mini_store.service` 和 `mini_store.audit → mini_store.service`。`--depth 0` 只保留中心模块，`--depth 1` 包含直接关系，`--depth 2` 继续包含两跳范围；它表示静态模块依赖的层数，不是函数调用深度或运行时执行次数。
++
++### 内嵌 Mermaid 和路径清单
++
++例如，以 `mini_store/service.py` 为中心继续展开两层：
++
++```sh
++atlas focused-map --atlas "$INDEX" \
++  --module "mini_store/service.py" \
++  --direction dependencies --depth 2 \
++  --out "$FOCUSED_DEMO_DIR/service-dependencies-depth2.md"
++```
++
++导出的 Markdown 中，Mermaid 图如下（节点编号在同一索引的不同聚焦范围间保持稳定）：
++
++```mermaid
++flowchart LR
++  subgraph c0["mini_store"]
++    n2["mini_store.catalog"]
++    n4["mini_store.inventory"]
++    n5["mini_store.service"]
++  end
++  n2 --> n4
++  n5 --> n2
++```
++
++模块表和路径清单同时给出相对于 `$PROJECT` 的源码位置，以及按所选方向计算的最短模块距离：
++
++```markdown
++## 模块与源码路径
++
++| 模块 | 源码位置 | 距中心层数 |
++| --- | --- | --- |
++| `mini_store.catalog` | `mini_store/catalog.py:1` | 1 |
++| `mini_store.inventory` | `mini_store/inventory.py:1` | 2 |
++| `mini_store.service` | `mini_store/service.py:1` | 0 |
++
++## 路径清单
++
++每个可达模块展示一条最短静态路径；箭头仍表示原始依赖方向。
++
++- `mini_store/service.py:1` → `mini_store/catalog.py:1`
++- `mini_store/service.py:1` → `mini_store/catalog.py:1` → `mini_store/inventory.py:1`
++```
++
++切换为 `dependents --depth 1` 时，局部图会保留源码方向：
++
++```mermaid
++flowchart LR
++  subgraph c0["mini_store"]
++    n1["mini_store.audit"]
++    n3["mini_store.entry"]
++    n5["mini_store.service"]
++  end
++  n1 --> n5
++  n3 --> n5
++```
++
++```markdown
++## 路径清单
++
++每个可达模块展示一条最短静态路径；箭头仍表示原始依赖方向。
++
++- `mini_store/audit.py:1` → `mini_store/service.py:1`
++- `mini_store/entry.py:1` → `mini_store/service.py:1`
++```
++
++图中包含所选模块之间的全部静态关系，包括环和跨分支关系；路径清单则为每个可达模块展示一条最短路径，并不枚举所有可能路径。这些边是扫描器能够解析出的**静态模块依赖**，不是运行时调用追踪：函数是否真正执行、动态导入、反射、插件注册或方法派发，都不会因为出现在图中而得到确认。外部依赖和无法静态解析的关系也不会自动加入图中。源码变更后，需先重新扫描以更新索引。
++
++命令成功后，Markdown 文件同时包含 Mermaid 代码块和模块路径清单；省略 `--out` 可直接输出到终端。完成安装后还可以运行仓库自带冒烟脚本，在临时项目中通过正式 CLI 复验路径、方向、深度、同名模块路径选择和 Mermaid 输出：
++
++```sh
++python3 scripts/smoke_focused_mermaid_map.py
++```
++
+ ## 查询单个模块的依赖
+ 
+ `atlas module-deps <project> <module> [--format text|mermaid] [--out PATH]` 查询指定模块的直接依赖。`<project>` 是项目源码根目录；`<module>` 可使用索引 module id（例如 `sample_store.checkout`）或精确的项目相对源码路径。命令优先匹配 module id；路径会统一斜杠并忽略开头的 `./`。`--format` 默认是 `text`；省略 `--out` 时结果输出到终端，指定 `--out` 可将结果写入文件。Mermaid 格式既可直接输出到终端，也可保存为 `.mmd` 文件。
+diff --git a/scripts/smoke_focused_mermaid_map.py b/scripts/smoke_focused_mermaid_map.py
+new file mode 100644
+index 0000000..f7868bc
+--- /dev/null
++++ b/scripts/smoke_focused_mermaid_map.py
+@@ -0,0 +1,510 @@
++"""通过已安装的 Atlas CLI 验证聚焦 Mermaid 图与 Markdown 导出。"""
++
++from __future__ import annotations
++
++import argparse
++import html
++import json
++import os
++import re
++import shlex
++import shutil
++import subprocess
++import tempfile
++from pathlib import Path
++
++REPOSITORY = Path(__file__).resolve().parents[1]
++MODULE_PATHS = {
++    "app": "app/__init__.py",
++    "app.center": "app/center.py",
++    "app.branch": "app/branch.py",
++    "app.middle": "app/middle.py",
++    "app.leaf": "app/leaf.py",
++    "app.cycle_a": "app/cycle_a.py",
++    "app.cycle_b": "app/cycle_b.py",
++    "app.isolated": "app/isolated.py",
++    "app.one": "app/one/__init__.py",
++    "app.one.common": "app/one/common.py",
++    "app.two": "app/two/__init__.py",
++    "app.two.common": "app/two/common.py",
++}
++NODE = re.compile(r'([A-Za-z_][A-Za-z_0-9]*)\["([^"\n]*)"\](?:::\w+)?;?')
++SUBGRAPH = re.compile(r'subgraph\s+([A-Za-z_][A-Za-z_0-9]*)\["[^"\n]*"\];?')
++EDGE = re.compile(
++    r"([A-Za-z_][A-Za-z_0-9]*)\s+-->(?:\|[^|]*\|)?\s*"
++    r"([A-Za-z_][A-Za-z_0-9]*);?"
++)
++
++
++def _arguments() -> argparse.Namespace:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument(
++        "--atlas-executable",
++        default=os.environ.get("ATLAS_EXECUTABLE"),
++        help="已安装的 atlas 或 codebase-atlas 可执行文件（也可用 ATLAS_EXECUTABLE）",
++    )
++    parser.add_argument(
++        "--artifacts",
++        type=Path,
++        default=os.environ.get("ATLAS_FOCUSED_ARTIFACTS"),
++        help="保留 Markdown、Mermaid 和命令记录（也可用 ATLAS_FOCUSED_ARTIFACTS）",
++    )
++    return parser.parse_args()
++
++
++def _executable(requested: str | None) -> str:
++    candidates = [requested] if requested else ["atlas", "codebase-atlas"]
++    for candidate in candidates:
++        if candidate and (executable := shutil.which(os.path.expanduser(candidate))):
++            return str(Path(executable).absolute())
++    raise RuntimeError(
++        "未找到已安装的 Atlas CLI。请先安装项目并把 atlas 加入 PATH，"
++        "或通过 --atlas-executable / ATLAS_EXECUTABLE 指定可执行文件。"
++        "本脚本不会使用 PYTHONPATH 或 python -m 临时入口。"
++    )
++
++
++def _environment(root: Path) -> dict[str, str]:
++    environment = {
++        name: value
++        for name, value in os.environ.items()
++        if not name.startswith("GIT_") and name not in {"PYTHONPATH", "PYTHONHOME"}
++    }
++    environment.update(
++        {
++            "GIT_CONFIG_GLOBAL": os.devnull,
++            "GIT_CONFIG_NOSYSTEM": "1",
++            "GIT_CEILING_DIRECTORIES": str(root),
++            "PYTHONDONTWRITEBYTECODE": "1",
++            "PYTHONIOENCODING": "utf-8",
++            "TMPDIR": str(root),
++        }
++    )
++    return environment
++
++
++def _run(
++    command: list[str],
++    root: Path,
++    environment: dict[str, str],
++    transcript: list[str],
++    *,
++    expect_success: bool = True,
++) -> subprocess.CompletedProcess[str]:
++    rendered = shlex.join(command)
++    print(f"$ {rendered}", flush=True)
++    result = subprocess.run(
++        command,
++        cwd=root,
++        env=environment,
++        capture_output=True,
++        text=True,
++        encoding="utf-8",
++        check=False,
++        timeout=60,
++    )
++    transcript.append(
++        f"$ {rendered}\n退出码：{result.returncode}\n"
++        f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}\n"
++    )
++    if (result.returncode == 0) != expect_success:
++        raise AssertionError(f"命令退出状态不符合预期：\n{transcript[-1]}")
++    return result
++
++
++def _write_project(project: Path) -> None:
++    sources = {
++        "app/__init__.py": "",
++        "app/center.py": (
++            "import json\n"
++            "from app.branch import run as branch_run\n"
++            "from app.cycle_a import value as cycle_value\n"
++            "from app.one.common import value as common_value\n\n"
++            "def run():\n"
++            "    return json.dumps([branch_run(), cycle_value(), common_value()])\n"
++        ),
++        "app/branch.py": (
++            "from app.middle import run as middle_run\n\n"
++            "def run():\n    return middle_run()\n"
++        ),
++        "app/middle.py": (
++            "from app.leaf import value\n\ndef run():\n    return value()\n"
++        ),
++        "app/leaf.py": "def value():\n    return 'leaf'\n",
++        "app/cycle_a.py": (
++            "from app.cycle_b import value as other_value\n\n"
++            "def value():\n    return other_value()\n"
++        ),
++        "app/cycle_b.py": (
++            "from app.cycle_a import value as other_value\n\n"
++            "def value():\n    return other_value()\n"
++        ),
++        "app/isolated.py": "def value():\n    return 'isolated'\n",
++        "app/one/__init__.py": "",
++        "app/one/common.py": "def value():\n    return 'one'\n",
++        "app/two/__init__.py": "",
++        "app/two/common.py": "def value():\n    return 'two'\n",
++    }
++    for relative, contents in sources.items():
++        path = project / relative
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_text(contents, encoding="utf-8")
++
++
++def _sources(project: Path) -> dict[str, bytes]:
++    return {
++        path.relative_to(project).as_posix(): path.read_bytes()
++        for path in project.rglob("*.py")
++    }
++
++
++def _parse_report(
++    markdown: str, expected_modules: set[str], expected_edges: set[tuple[str, str]]
++) -> tuple[dict[str, str], str]:
++    blocks = re.findall(
++        r"^```mermaid\s*\n(.*?)^```\s*$", markdown, re.MULTILINE | re.DOTALL
++    )
++    if len(blocks) != 1:
++        raise AssertionError(f"Markdown 应包含一个 Mermaid 代码块：\n{markdown}")
++    diagram = blocks[0].strip() + "\n"
++    lines = diagram.splitlines()
++    if not re.fullmatch(r"flowchart (?:LR|RL|TB|TD|BT)", lines[0]):
++        raise AssertionError(f"Mermaid 缺少可渲染的 flowchart 图头：\n{diagram}")
++
++    labels: dict[str, str] = {}
++    arrows: list[tuple[str, str]] = []
++    group_ids: set[str] = set()
++    open_groups: list[str] = []
++    for raw_line in lines[1:]:
++        line = raw_line.strip()
++        if group := SUBGRAPH.fullmatch(line):
++            group_id = group[1]
++            if group_id in group_ids or group_id in labels:
++                raise AssertionError(
++                    f"Mermaid 分组 ID 重复或与节点冲突：{group_id}\n{diagram}"
++                )
++            group_ids.add(group_id)
++            open_groups.append(group_id)
++        elif line in {"end", "end;"}:
++            if not open_groups:
++                raise AssertionError(f"Mermaid 分组出现多余的 end：\n{diagram}")
++            open_groups.pop()
++        elif node := NODE.fullmatch(line):
++            node_id, label = node.groups()
++            if node_id in labels:
++                raise AssertionError(f"Mermaid 节点重复定义：{node_id}\n{diagram}")
++            if node_id in group_ids:
++                raise AssertionError(
++                    f"Mermaid 节点 ID 与分组冲突：{node_id}\n{diagram}"
++                )
++            labels[node_id] = html.unescape(label)
++        elif arrow := EDGE.fullmatch(line):
++            arrows.append(arrow.groups())
++        elif line and not line.startswith(("classDef ", "class ", "style ", "%%")):
++            raise AssertionError(f"Mermaid 出现无法核对的语法：{line!r}\n{diagram}")
++    if open_groups:
++        raise AssertionError(f"Mermaid 分组未闭合：{open_groups!r}\n{diagram}")
++
++    modules: dict[str, str] = {}
++    for node_id, label in labels.items():
++        matches = [
++            module
++            for module in MODULE_PATHS
++            if re.search(
++                rf"(?<![A-Za-z_0-9./\\]){re.escape(module)}(?![A-Za-z_0-9./\\])", label
++            )
++        ]
++        if len(matches) != 1 or matches[0] in modules:
++            raise AssertionError(f"Mermaid 标签没有唯一对应样例模块：{label!r}")
++        modules[matches[0]] = node_id
++    if set(modules) != expected_modules:
++        raise AssertionError(
++            f"局部图模块不符：预期 {sorted(expected_modules)!r}，实际 {sorted(modules)!r}"
++        )
++
++    reverse = {node_id: module for module, node_id in modules.items()}
++    if any(source not in reverse or target not in reverse for source, target in arrows):
++        raise AssertionError(f"Mermaid 边引用了未定义节点：{arrows!r}")
++    edges = [(reverse[source], reverse[target]) for source, target in arrows]
++    if len(edges) != len(set(edges)) or set(edges) != expected_edges:
++        raise AssertionError(
++            f"静态依赖边、方向或去重不符：预期 {sorted(expected_edges)!r}，实际 {edges!r}"
++        )
++
++    details = markdown.replace(blocks[0], "")
++    for module in expected_modules:
++        if module not in details or MODULE_PATHS[module] not in details:
++            raise AssertionError(f"Markdown 模块清单缺少 {module} 的项目相对路径")
++    if not re.search(r"静态", details) or not re.search(r"运行时", details):
++        raise AssertionError("Markdown 应说明静态依赖不代表运行时调用")
++    return modules, diagram
++
++
++def _exercise(
++    executable: str, root: Path, environment: dict[str, str], transcript: list[str]
++) -> None:
++    project = root / "project"
++    index = root / "atlas-index"
++    reports = root / "reports"
++    _write_project(project)
++    sources_before = _sources(project)
++    _run(
++        ["git", "init", "--quiet", "--template=", str(project)],
++        root,
++        environment,
++        transcript,
++    )
++    _run(
++        [executable, "scan", str(project), "--out", str(index)],
++        root,
++        environment,
++        transcript,
++    )
++    index_path = index / "index.json"
++    index_before = index_path.read_bytes()
++    indexed = json.loads(index_before)
++    indexed_ids = {module.get("id") for module in indexed.get("modules", [])}
++    if not set(MODULE_PATHS) <= indexed_ids:
++        raise AssertionError(
++            f"真实 scan 未收录完整样例模块：{set(MODULE_PATHS) - indexed_ids}"
++        )
++    if _sources(project) != sources_before:
++        raise AssertionError("scan 修改了样例源码")
++    archived = root / "archived-source"
++    project.rename(archived)
++    print("[通过] 正式 CLI 已扫描临时 Git 项目；源码已移走，后续查询只能复用索引。")
++    seen_ids: dict[str, str] = {}
++    seen_modules: dict[str, str] = {}
++
++    def query(
++        name: str,
++        module: str,
++        direction: str,
++        depth: int,
++        expected_modules: set[str],
++        expected_edges: set[tuple[str, str]],
++        *,
++        index_file: bool = False,
++    ) -> tuple[dict[str, str], str]:
++        output = reports / f"{name}.md"
++        result = _run(
++            [
++                executable,
++                "focused-map",
++                "--atlas",
++                str(index_path if index_file else index),
++                "--module",
++                module,
++                "--direction",
++                direction,
++                "--depth",
++                str(depth),
++                "--out",
++                str(output),
++            ],
++            root,
++            environment,
++            transcript,
++        )
++        if "已生成" not in result.stdout or str(output) not in result.stdout:
++            raise AssertionError(
++                f"导出成功提示缺少中文说明或输出路径：{result.stdout!r}"
++            )
++        markdown = output.read_text(encoding="utf-8")
++        module_ids, diagram = _parse_report(markdown, expected_modules, expected_edges)
++        for module_id, node_id in module_ids.items():
++            if module_id in seen_ids and seen_ids[module_id] != node_id:
++                raise AssertionError(
++                    f"模块 {module_id} 的 Mermaid ID 随查询范围或方向变化"
++                )
++            if node_id in seen_modules and seen_modules[node_id] != module_id:
++                raise AssertionError(f"Mermaid ID {node_id} 被不同模块复用")
++            seen_ids[module_id] = node_id
++            seen_modules[node_id] = module_id
++        output.with_suffix(".mmd").write_text(diagram, encoding="utf-8")
++        return module_ids, markdown
++
++    center = {"app.center"}
++    first_level = center | {"app.branch", "app.cycle_a", "app.one.common"}
++    second_level = first_level | {"app.middle", "app.cycle_b"}
++    first_edges = {
++        ("app.center", "app.branch"),
++        ("app.center", "app.cycle_a"),
++        ("app.center", "app.one.common"),
++    }
++    cycle_edges = {("app.cycle_a", "app.cycle_b"), ("app.cycle_b", "app.cycle_a")}
++    second_edges = first_edges | cycle_edges | {("app.branch", "app.middle")}
++    query("dependencies-depth-0", "app.center", "dependencies", 0, center, set())
++    query(
++        "dependencies-depth-1",
++        "app.center",
++        "dependencies",
++        1,
++        first_level,
++        first_edges,
++    )
++    stable_ids, first = query(
++        "dependencies-depth-2",
++        "app.center",
++        "dependencies",
++        2,
++        second_level,
++        second_edges,
++    )
++    repeated_ids, repeated = query(
++        "dependencies-repeat",
++        "app.center",
++        "dependencies",
++        2,
++        second_level,
++        second_edges,
++    )
++    if repeated_ids != stable_ids or repeated != first:
++        raise AssertionError("相同查询的 Mermaid 节点 ID 或 Markdown 输出不稳定")
++    path_ids, _ = query(
++        "center-by-path",
++        "app/center.py",
++        "dependencies",
++        2,
++        second_level,
++        second_edges,
++        index_file=True,
++    )
++    if path_ids != stable_ids:
++        raise AssertionError("精确模块 ID 和项目相对路径未解析到同一中心模块")
++    print("[通过] 依赖方向的 0/1/2 层范围、循环去重、稳定 ID 和模块路径选择均正确。")
++
++    query("dependents-depth-0", "app.leaf", "dependents", 0, {"app.leaf"}, set())
++    query(
++        "dependents-depth-1",
++        "app.leaf",
++        "dependents",
++        1,
++        {"app.leaf", "app.middle"},
++        {("app.middle", "app.leaf")},
++    )
++    query(
++        "dependents-depth-2",
++        "app.leaf",
++        "dependents",
++        2,
++        {"app.leaf", "app.middle", "app.branch"},
++        {("app.branch", "app.middle"), ("app.middle", "app.leaf")},
++    )
++    query(
++        "dependents-depth-3",
++        "app.leaf",
++        "dependents",
++        3,
++        {"app.leaf", "app.middle", "app.branch", "app.center"},
++        {
++            ("app.center", "app.branch"),
++            ("app.branch", "app.middle"),
++            ("app.middle", "app.leaf"),
++        },
++    )
++    query(
++        "cycle",
++        "app.cycle_a",
++        "dependencies",
++        12,
++        {"app.cycle_a", "app.cycle_b"},
++        cycle_edges,
++    )
++    for direction in ("dependencies", "dependents"):
++        _, isolated = query(
++            f"isolated-{direction}",
++            "app.isolated",
++            direction,
++            2,
++            {"app.isolated"},
++            set(),
++        )
++        if not re.search(r"无|没有|未发现|未找到|暂无", isolated):
++            raise AssertionError(f"孤立模块缺少合理的空邻居提示：\n{isolated}")
++    for package in ("one", "two"):
++        module = f"app.{package}.common"
++        query(
++            f"common-{package}",
++            MODULE_PATHS[module],
++            "dependencies",
++            0,
++            {module},
++            set(),
++        )
++    print(
++        "[通过] 反向 0/1/2/3 层保持源码边方向；跨范围 ID、循环、孤立及同名路径均正确。"
++    )
++
++    for module, depth, expected in (
++        ("common.py", "1", ("app.one.common", "app.two.common")),
++        ("app.missing", "1", ("app.missing",)),
++        ("app.center", "-1", ("层数",)),
++    ):
++        result = _run(
++            [
++                executable,
++                "focused-map",
++                "--atlas",
++                str(index),
++                "--module",
++                module,
++                "--depth",
++                depth,
++            ],
++            root,
++            environment,
++            transcript,
++            expect_success=False,
++        )
++        message = result.stdout + result.stderr
++        if not all(value in message for value in expected):
++            raise AssertionError(f"无效查询缺少中文诊断或候选模块：{message!r}")
++        if not re.search(r"[\u4e00-\u9fff]", message):
++            raise AssertionError(f"无效查询未提供中文说明：{message!r}")
++    if index_path.read_bytes() != index_before:
++        raise AssertionError("focused-map 查询修改了原始索引")
++    if project.exists() or _sources(archived) != sources_before:
++        raise AssertionError("focused-map 查询重新创建或修改了源码")
++    print("[通过] 同名歧义、缺失模块和负层数均失败并给出诊断；索引及源码保持只读。")
++
++
++def main() -> int:
++    arguments = _arguments()
++    executable = _executable(arguments.atlas_executable)
++    artifacts = (
++        arguments.artifacts.expanduser().resolve() if arguments.artifacts else None
++    )
++    temporary_parent = Path(os.environ.get("TMPDIR") or tempfile.gettempdir()).resolve()
++    if temporary_parent.is_relative_to(REPOSITORY):
++        raise RuntimeError("TMPDIR 必须位于源码仓库之外，避免临时样例污染或复用本仓库")
++    temporary_parent.mkdir(parents=True, exist_ok=True)
++    with tempfile.TemporaryDirectory(
++        prefix="atlas-focused-map-", dir=temporary_parent
++    ) as temporary:
++        root = Path(temporary)
++        transcript: list[str] = []
++        try:
++            _exercise(executable, root, _environment(root), transcript)
++        finally:
++            if artifacts is not None:
++                artifacts.mkdir(parents=True, exist_ok=True)
++                reports = root / "reports"
++                if reports.is_dir():
++                    shutil.copytree(reports, artifacts, dirs_exist_ok=True)
++                (artifacts / "commands.log").write_text(
++                    "\n".join(transcript), encoding="utf-8"
++                )
++                print(f"证据已保留：{artifacts}")
++    print(
++        "聚焦 Mermaid 图冒烟通过：真实已安装 CLI 的扫描、局部图内容和 Markdown 导出均已核对。"
++    )
++    if artifacts is None:
++        print(
++            "需要保留 Markdown 和可渲染 .mmd 时，请使用 --artifacts 或 ATLAS_FOCUSED_ARTIFACTS。"
++        )
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/src/codebase_atlas/cli.py b/src/codebase_atlas/cli.py
+index c1e16dc..1c35e9d 100644
+--- a/src/codebase_atlas/cli.py
++++ b/src/codebase_atlas/cli.py
+@@ -197,6 +197,7 @@ from .review_risk.render import (
+ 
+ class _ChineseArgumentParser(argparse.ArgumentParser):
+     def __init__(self, *args: object, **kwargs: object) -> None:
++        self.chinese_errors = kwargs.pop("chinese_errors", False)
+         kwargs["add_help"] = False
+         super().__init__(*args, **kwargs)
+         self._positionals.title = "位置参数"
+@@ -215,6 +216,27 @@ class _ChineseArgumentParser(argparse.ArgumentParser):
+     def format_usage(self) -> str:
+         return super().format_usage().replace("usage: ", "用法：", 1)
+ 
++    def error(self, message: str) -> None:
++        if not self.chinese_errors:
++            super().error(message)
++            return
++        if message.startswith("argument "):
++            argument, _, detail = message.removeprefix("argument ").partition(": ")
++            message = f"参数 {argument}：{detail}"
++        message = (
++            message.replace("the following arguments are required: ", "缺少必需参数：")
++            .replace("unrecognized arguments: ", "无法识别的参数：")
++            .replace("expected one argument", "需要一个参数值")
++            .replace("invalid choice: ", "无效选项：")
++            .replace("ignored explicit argument ", "不接受显式参数值：")
++        )
++        if " (choose from " in message:
++            message = (
++                message.replace(" (choose from ", "（可选值：").removesuffix(")") + "）"
++            )
++        self.print_usage(sys.stderr)
++        self.exit(2, f"{self.prog}：错误：{message}\n")
++
+ 
+ def _nonnegative_int(value: str) -> int:
+     try:
+@@ -797,6 +819,48 @@ def _parser() -> argparse.ArgumentParser:
+         help="Mermaid 输出路径（默认：索引目录/architecture-diagram.mmd）",
+     )
+ 
++    focused_map_command = commands.add_parser(
++        "focused-map",
++        help="从已有索引导出以单个模块为中心的静态依赖 Markdown 图",
++        description=(
++            "从已有 Atlas 索引导出聚焦 Mermaid 图及模块清单，不重新扫描源码。"
++            "连线表示已解析的项目内静态依赖，不代表运行时调用事实。"
++        ),
++        chinese_errors=True,
++    )
++    focused_map_command.add_argument(
++        "--atlas",
++        type=Path,
++        default=Path(".atlas"),
++        metavar="索引路径",
++        help="已有 Atlas 索引目录或 index.json 文件（默认：.atlas）",
++    )
++    focused_map_command.add_argument(
++        "--module",
++        required=True,
++        metavar="模块",
++        help="中心模块的精确模块 ID 或项目相对路径",
++    )
++    focused_map_command.add_argument(
++        "--direction",
++        choices=("dependencies", "dependents"),
++        default="dependencies",
++        help="展开方向：dependencies（依赖项）或 dependents（依赖方）；默认：dependencies",
++    )
++    focused_map_command.add_argument(
++        "--depth",
++        type=_nonnegative_int,
++        default=1,
++        metavar="层数",
++        help="展开的静态依赖层数，必须为非负整数；0 仅显示中心模块（默认：1）",
++    )
++    focused_map_command.add_argument(
++        "--out",
++        type=Path,
++        metavar="Markdown路径",
++        help="Markdown 输出路径，自动创建父目录（默认输出到终端）",
++    )
++
+     graph_command = commands.add_parser(
+         "graph", help="扫描 Python 和 Rust 仓库并生成可点击的模块依赖图"
+     )
+@@ -1963,7 +2027,10 @@ def _write_symbol_context_pack(index_path: Path, output: Path, content: str) ->
+ 
+ def main(argv: list[str] | None = None) -> int:
+     parser = _parser()
+-    args = parser.parse_args(argv)
++    arguments = sys.argv[1:] if argv is None else argv
++    if arguments and arguments[0] == "focused-map":
++        parser.chinese_errors = True
++    args = parser.parse_args(arguments)
+     try:
+         if args.command == "scan":
+             data = scan(args.project, args.out)
+@@ -2561,6 +2628,25 @@ def main(argv: list[str] | None = None) -> int:
+             output.write_text(contents, encoding="utf-8")
+             print(f"已生成目录模块关系 Mermaid 图：{output.resolve()}")
+             return 0
++        if args.command == "focused-map":
++            from .focused_map import analyze as analyze_focused_map
++            from .focused_map import render_markdown as render_focused_map_markdown
++
++            report = analyze_focused_map(
++                args.atlas,
++                args.module,
++                direction=args.direction,
++                depth=args.depth,
++            )
++            contents = render_focused_map_markdown(report)
++            if args.out is not None:
++                output = args.out.expanduser()
++                output.parent.mkdir(parents=True, exist_ok=True)
++                output.write_text(contents, encoding="utf-8")
++                print(f"已生成聚焦模块静态依赖图：{output.resolve()}")
++            else:
++                print(contents, end="")
++            return 0
+         if args.command == "graph":
+             from atlas.module_graph import analyze as analyze_module_graph
+             from atlas.module_graph.render import (
+@@ -3642,6 +3728,10 @@ def main(argv: list[str] | None = None) -> int:
+             serve(args.atlas, args.host, args.port)
+             return 0
+     except (OSError, TypeError, ValueError) as error:
++        if args.command == "focused-map" and isinstance(error, OSError):
++            parser.error(
++                f"无法读取索引或写入 Markdown 文件：{error.filename or args.atlas}"
++            )
+         parser.error(str(error))
+     return 2
+ 
+diff --git a/src/codebase_atlas/focused_map.py b/src/codebase_atlas/focused_map.py
+new file mode 100644
+index 0000000..4b01a45
+--- /dev/null
++++ b/src/codebase_atlas/focused_map.py
+@@ -0,0 +1,187 @@
++"""Focused static module dependency reports from an existing Atlas index."""
++
++from __future__ import annotations
++
++from collections import defaultdict, deque
++from pathlib import Path
++from typing import Any
++
++from atlas.module_graph import direct_dependencies
++from codebase_atlas.architecture.graph import build_graph, filter_graph
++from codebase_atlas.architecture.render import render_mermaid
++from codebase_atlas.indexer import _read_atlas_index
++
++
++def build_focused_map(
++    index: dict[str, Any],
++    module: str,
++    *,
++    direction: str = "dependencies",
++    depth: int = 1,
++) -> dict[str, Any]:
++    """Select a directed, depth-limited induced subgraph without reading sources."""
++    if direction not in {"dependencies", "dependents"}:
++        raise ValueError(
++            "展开方向必须为 dependencies（依赖项）或 dependents（依赖方）。"
++        )
++    if isinstance(depth, bool) or not isinstance(depth, int) or depth < 0:
++        raise ValueError("展开层数必须是大于或等于 0 的整数。")
++
++    graph = build_graph(index)
++    center = direct_dependencies(graph, module)["module"]
++    center_id = center["id"]
++    neighbors: dict[str, list[str]] = defaultdict(list)
++    for edge in graph["edges"]:
++        source, target = edge["source"], edge["target"]
++        if direction == "dependents":
++            source, target = target, source
++        neighbors[source].append(target)
++    for adjacent in neighbors.values():
++        adjacent.sort()
++
++    distances = {center_id: 0}
++    parents: dict[str, str] = {}
++    pending = deque([center_id])
++    while pending:
++        current = pending.popleft()
++        if distances[current] >= depth:
++            continue
++        for neighbor in neighbors.get(current, []):
++            if neighbor in distances:
++                continue
++            distances[neighbor] = distances[current] + 1
++            parents[neighbor] = current
++            pending.append(neighbor)
++
++    focused = filter_graph(
++        {
++            **graph,
++            "nodes": [node for node in graph["nodes"] if node["id"] in distances],
++        }
++    )
++    paths = []
++    for module_id in sorted(parents, key=lambda item: (distances[item], item)):
++        path = [module_id]
++        while path[-1] != center_id:
++            path.append(parents[path[-1]])
++        if direction == "dependencies":
++            path.reverse()
++        paths.append(path)
++
++    mermaid = render_mermaid(
++        {
++            **focused,
++            "nodes": [{**node, "name": node["id"]} for node in graph["nodes"]],
++        }
++    )
++    return {
++        **focused,
++        "module": next(node for node in focused["nodes"] if node["id"] == center_id),
++        "direction": direction,
++        "depth": depth,
++        "distances": dict(sorted(distances.items())),
++        "paths": paths,
++        "mermaid": mermaid,
++    }
++
++
++def analyze(
++    atlas: str | Path,
++    module: str,
++    *,
++    direction: str = "dependencies",
++    depth: int = 1,
++) -> dict[str, Any]:
++    """Read an existing index directory or JSON file and build a focused report."""
++    try:
++        _, _, index = _read_atlas_index(atlas)
++    except ValueError as error:
++        raise ValueError(
++            f"无法读取 Atlas 索引：{atlas}。请提供索引目录或有效的索引 JSON 文件。"
++        ) from error
++    except TypeError as error:
++        raise TypeError(
++            "Atlas 索引格式无效：需要包含 modules 列表的 JSON 对象。"
++        ) from error
++    return build_focused_map(index, module, direction=direction, depth=depth)
++
++
++def _code(value: Any) -> str:
++    text = str(value).replace("\r", " ").replace("\n", " ").replace("|", "\\|")
++    delimiter = "`"
++    while delimiter in text:
++        delimiter += "`"
++    return f"{delimiter} {text} {delimiter}" if "`" in text else f"`{text}`"
++
++
++def _location(node: dict[str, Any]) -> str:
++    return f"{node['path']}:{node.get('lineno', 1)}"
++
++
++def render_markdown(report: dict[str, Any]) -> str:
++    """Render a Chinese report with an embedded Mermaid graph and source paths."""
++    center = report["module"]
++    direction_name = "依赖项" if report["direction"] == "dependencies" else "依赖方"
++    nodes = {node["id"]: node for node in report["nodes"]}
++    lines = [
++        "# 聚焦模块静态依赖图",
++        "",
++        f"- 中心模块：{_code(center['id'])}",
++        f"- 源码位置：{_code(_location(center))}",
++        f"- 展开方向：{_code(report['direction'])}（{direction_name}）",
++        f"- 最大层数：{report['depth']}",
++        f"- 范围：{len(nodes)} 个模块，{len(report['edges'])} 条静态模块依赖关系",
++        "",
++        "箭头始终表示“依赖方 → 被依赖方”；查找依赖方时也保持原始依赖方向。",
++        "",
++        "## Mermaid 图",
++        "",
++        "```mermaid",
++        report["mermaid"].rstrip("\n"),
++        "```",
++        "",
++    ]
++    if not report["edges"]:
++        lines.extend(
++            ["所选方向与层数范围内没有已解析的项目内模块关系，仍保留中心模块。", ""]
++        )
++    lines.extend(
++        [
++            "## 模块与源码路径",
++            "",
++            "| 模块 | 源码位置 | 距中心层数 |",
++            "| --- | --- | --- |",
++        ]
++    )
++    for node in report["nodes"]:
++        lines.append(
++            f"| {_code(node['id'])} | {_code(_location(node))} "
++            f"| {report['distances'][node['id']]} |"
++        )
++    lines.extend(["", "## 路径清单", ""])
++    if report["paths"]:
++        lines.append("每个可达模块展示一条最短静态路径；箭头仍表示原始依赖方向。")
++        lines.append("")
++        for path in report["paths"]:
++            lines.append(
++                "- " + " → ".join(_code(_location(nodes[item])) for item in path)
++            )
++    else:
++        lines.append(f"- {_code(_location(center))}（仅中心模块）")
++    lines.extend(
++        [
++            "",
++            "## 静态分析边界",
++            "",
++            "- 仅使用已有索引内已解析的 Python/Rust 项目内导入、调用或引用关系；不重新扫描源码。",
++            "- 范围包含所选节点之间的全部静态关系，包括环和跨分支关系；层数按所选方向的最短模块距离计算。",
++            "- 这不是完整运行时调用图，也不表示实际执行顺序或运行时行为保证。",
++            "- 动态导入、反射、插件发现、配置驱动加载、生成代码，以及未解析、启发式或外部依赖可能缺失。",
++            "- 索引可能陈旧；需要反映源码变更时，请先重新扫描。",
++            "",
++        ]
++    )
++    return "\n".join(lines)
++
++
++__all__ = ["analyze", "build_focused_map", "render_markdown"]
+diff --git a/tests/test_focused_map.py b/tests/test_focused_map.py
+new file mode 100644
+index 0000000..49b6f8d
+--- /dev/null
++++ b/tests/test_focused_map.py
+@@ -0,0 +1,364 @@
++from __future__ import annotations
++
++import re
++import shutil
++from pathlib import Path
++
++import pytest
++
++from codebase_atlas.cli import main
++from codebase_atlas.focused_map import analyze, render_markdown
++from codebase_atlas.indexer import scan
++
++MODULES = {
++    "app.entry",
++    "app.left.common",
++    "app.right.common",
++    "app.cycle_a",
++    "app.cycle_b",
++    "app.shared",
++    "app.consumer",
++    "app.isolated",
++}
++
++
++def _write(project: Path, relative_path: str, contents: str) -> None:
++    path = project / relative_path
++    path.parent.mkdir(parents=True, exist_ok=True)
++    path.write_text(contents, encoding="utf-8")
++
++
++@pytest.fixture
++def indexed_project(tmp_path: Path) -> tuple[Path, Path]:
++    project = tmp_path / "focused-project"
++    _write(project, "app/__init__.py", "")
++    _write(
++        project,
++        "app/entry.py",
++        "from app.left.common import value as left_value\n"
++        "from app.right.common import value as right_value\n"
++        "from app.cycle_a import value as cycle_value\n\n"
++        "def run():\n"
++        "    return left_value() + right_value() + cycle_value()\n",
++    )
++    _write(project, "app/left/__init__.py", "")
++    _write(
++        project,
++        "app/left/common.py",
++        "from app.shared import value\n\ndef value():\n    return 'left'\n",
++    )
++    _write(project, "app/right/__init__.py", "")
++    _write(
++        project,
++        "app/right/common.py",
++        "from app.shared import value\n\ndef value():\n    return 'right'\n",
++    )
++    _write(
++        project,
++        "app/cycle_a.py",
++        "from app.cycle_b import value\n\ndef value():\n    return value()\n",
++    )
++    _write(
++        project,
++        "app/cycle_b.py",
++        "from app.cycle_a import value\n"
++        "from app.shared import value as shared_value\n\n"
++        "def value():\n"
++        "    return shared_value()\n",
++    )
++    _write(
++        project,
++        "app/shared.py",
++        "def value():\n    return 'shared'\n",
++    )
++    _write(
++        project,
++        "app/consumer.py",
++        "from app.shared import value\n\ndef consume():\n    return value()\n",
++    )
++    _write(
++        project,
++        "app/isolated.py",
++        "def standalone():\n    return None\n",
++    )
++    atlas = tmp_path / "atlas-index"
++    scan(project, atlas)
++    return project, atlas
++
++
++def _diagram(report: dict[str, object]) -> str:
++    return render_markdown(report)
++
++
++def _node_labels(markdown: str) -> dict[str, str]:
++    return dict(
++        re.findall(
++            r'^\s*([A-Za-z_][A-Za-z_0-9]*)\["([^"]*)"\]$',
++            markdown,
++            re.MULTILINE,
++        )
++    )
++
++
++def _module_nodes(markdown: str) -> dict[str, str]:
++    labels = _node_labels(markdown)
++    return {
++        module: node_id
++        for module in MODULES
++        for node_id, label in labels.items()
++        if module in label
++    }
++
++
++def _module_edges(markdown: str) -> set[tuple[str, str]]:
++    nodes = _node_labels(markdown)
++    modules = {
++        node_id: next(module for module in MODULES if module in label)
++        for node_id, label in nodes.items()
++        if any(module in label for module in MODULES)
++    }
++    edges = re.findall(
++        r"^\s*([A-Za-z_][A-Za-z_0-9]*)\s+-->(?:\|[^|]*\|)?\s*"
++        r"([A-Za-z_][A-Za-z_0-9]*)$",
++        markdown,
++        re.MULTILINE,
++    )
++    return {(modules[source], modules[target]) for source, target in edges}
++
++
++def test_focused_map_reuses_index_and_keeps_static_edges_and_stable_ids(
++    indexed_project: tuple[Path, Path],
++) -> None:
++    project, atlas = indexed_project
++    shutil.rmtree(project)
++
++    first = _diagram(analyze(atlas, "app.entry", direction="dependencies", depth=2))
++    second = _diagram(analyze(atlas, "app.entry", direction="dependencies", depth=2))
++
++    assert first == second
++    assert "```mermaid\nflowchart LR\n" in first
++    assert "app/entry.py" in first
++    assert "app/shared.py" in first
++    assert _module_nodes(first).keys() == {
++        "app.entry",
++        "app.left.common",
++        "app.right.common",
++        "app.cycle_a",
++        "app.cycle_b",
++        "app.shared",
++    }
++    assert _module_edges(first) == {
++        ("app.entry", "app.left.common"),
++        ("app.entry", "app.right.common"),
++        ("app.entry", "app.cycle_a"),
++        ("app.left.common", "app.shared"),
++        ("app.right.common", "app.shared"),
++        ("app.cycle_a", "app.cycle_b"),
++        ("app.cycle_b", "app.cycle_a"),
++        ("app.cycle_b", "app.shared"),
++    }
++
++
++def test_focused_map_resolves_exact_paths_for_same_basename_modules(
++    indexed_project: tuple[Path, Path],
++) -> None:
++    _, atlas = indexed_project
++
++    left = _diagram(analyze(atlas, "app/left/common.py", depth=1))
++    right = _diagram(analyze(atlas, "app/right/common.py", depth=1))
++
++    assert set(_module_nodes(left)) == {"app.left.common", "app.shared"}
++    assert set(_module_nodes(right)) == {"app.right.common", "app.shared"}
++    assert _module_edges(left) == {("app.left.common", "app.shared")}
++    assert _module_edges(right) == {("app.right.common", "app.shared")}
++    with pytest.raises(ValueError):
++        analyze(atlas, "common")
++
++
++def test_focused_map_node_ids_are_stable_across_depths_and_directions(
++    indexed_project: tuple[Path, Path],
++) -> None:
++    _, atlas = indexed_project
++    selections = [
++        ("app.entry", "dependencies", 0),
++        ("app.entry", "dependencies", 1),
++        ("app.entry", "dependencies", 2),
++        ("app.shared", "dependents", 1),
++        ("app.shared", "dependents", 2),
++        ("app.left.common", "dependencies", 1),
++    ]
++    stable_ids: dict[str, str] = {}
++
++    for module, direction, depth in selections:
++        markdown = _diagram(analyze(atlas, module, direction=direction, depth=depth))
++        nodes = _module_nodes(markdown)
++        assert len(set(nodes.values())) == len(nodes)
++        for module_id, node_id in nodes.items():
++            if module_id in stable_ids:
++                assert node_id == stable_ids[module_id]
++            stable_ids[module_id] = node_id
++
++
++@pytest.mark.parametrize(
++    ("depth", "expected", "absent"),
++    [
++        (0, {"app.entry"}, MODULES - {"app.entry"}),
++        (
++            1,
++            {"app.entry", "app.left.common", "app.right.common", "app.cycle_a"},
++            {"app.cycle_b", "app.shared"},
++        ),
++        (
++            2,
++            {
++                "app.entry",
++                "app.left.common",
++                "app.right.common",
++                "app.cycle_a",
++                "app.cycle_b",
++                "app.shared",
++            },
++            {"app.consumer", "app.isolated"},
++        ),
++    ],
++)
++def test_focused_map_depth_limits_dependency_expansion(
++    indexed_project: tuple[Path, Path],
++    depth: int,
++    expected: set[str],
++    absent: set[str],
++) -> None:
++    _, atlas = indexed_project
++    markdown = _diagram(analyze(atlas, "app.entry", depth=depth))
++    modules = set(_module_nodes(markdown))
++
++    assert modules == expected
++    assert not (modules & absent)
++
++
++def test_focused_map_dependents_preserve_original_edge_direction(
++    indexed_project: tuple[Path, Path],
++) -> None:
++    _, atlas = indexed_project
++    markdown = _diagram(analyze(atlas, "app.shared", direction="dependents", depth=2))
++
++    assert set(_module_nodes(markdown)) == {
++        "app.shared",
++        "app.left.common",
++        "app.right.common",
++        "app.cycle_b",
++        "app.consumer",
++        "app.entry",
++        "app.cycle_a",
++    }
++    assert ("app.left.common", "app.shared") in _module_edges(markdown)
++    assert ("app.shared", "app.left.common") not in _module_edges(markdown)
++    assert ("app.entry", "app.left.common") in _module_edges(markdown)
++
++
++def test_focused_map_handles_cycles_isolated_modules_and_invalid_inputs(
++    indexed_project: tuple[Path, Path],
++) -> None:
++    _, atlas = indexed_project
++    cycle = _diagram(analyze(atlas, "app.cycle_a", depth=2))
++    isolated = _diagram(analyze(atlas, "app.isolated", depth=2))
++
++    assert {"app.cycle_a", "app.cycle_b", "app.shared"} <= set(_module_nodes(cycle))
++    assert ("app.cycle_a", "app.cycle_b") in _module_edges(cycle)
++    assert ("app.cycle_b", "app.cycle_a") in _module_edges(cycle)
++    assert set(_module_nodes(isolated)) == {"app.isolated"}
++    assert "-->" not in isolated
++
++    with pytest.raises(ValueError):
++        analyze(atlas, "app.missing")
++    with pytest.raises(ValueError):
++        analyze(atlas, "app.entry", depth=-1)
++
++
++def test_focused_map_cli_is_registered_and_exports_markdown(
++    indexed_project: tuple[Path, Path],
++    tmp_path: Path,
++    capsys: pytest.CaptureFixture[str],
++) -> None:
++    project, atlas = indexed_project
++    shutil.rmtree(project)
++    output = tmp_path / "reports" / "focused.md"
++
++    assert (
++        main(
++            [
++                "focused-map",
++                "--atlas",
++                str(atlas),
++                "--module",
++                "app.entry",
++                "--depth",
++                "1",
++                "--out",
++                str(output),
++            ]
++        )
++        == 0
++    )
++
++    assert output.is_file()
++    assert "app.entry" in output.read_text(encoding="utf-8")
++    assert "已生成聚焦模块静态依赖图" in capsys.readouterr().out
++
++
++def test_focused_map_cli_prints_dependents_from_existing_index(
++    indexed_project: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
++) -> None:
++    project, atlas = indexed_project
++    shutil.rmtree(project)
++
++    assert (
++        main(
++            [
++                "focused-map",
++                "--atlas",
++                str(atlas / "index.json"),
++                "--module",
++                "app/shared.py",
++                "--direction",
++                "dependents",
++                "--depth",
++                "1",
++            ]
++        )
++        == 0
++    )
++
++    captured = capsys.readouterr()
++    assert not captured.err
++    assert "```mermaid" in captured.out
++    assert set(_module_nodes(captured.out)) == {
++        "app.shared",
++        "app.left.common",
++        "app.right.common",
++        "app.cycle_b",
++        "app.consumer",
++    }
++    assert ("app.left.common", "app.shared") in _module_edges(captured.out)
++
++
++def test_focused_map_cli_rejects_invalid_depth(
++    indexed_project: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
++) -> None:
++    _, atlas = indexed_project
++
++    with pytest.raises(SystemExit) as exit_info:
++        main(
++            [
++                "focused-map",
++                "--atlas",
++                str(atlas),
++                "--module",
++                "app.entry",
++                "--depth",
++                "-1",
++            ]
++        )
++
++    assert exit_info.value.code == 2
++    assert "层数" in capsys.readouterr().err

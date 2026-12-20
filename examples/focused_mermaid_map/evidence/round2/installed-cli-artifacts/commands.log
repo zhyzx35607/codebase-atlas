@@ -1,0 +1,158 @@
+$ git init --quiet --template= /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/project
+退出码：0
+stdout:
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas scan /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/project --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index
+退出码：0
+stdout:
+已索引 12 个模块和 9 个符号，索引位置：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app.center --direction dependencies --depth 0 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependencies-depth-0.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependencies-depth-0.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app.center --direction dependencies --depth 1 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependencies-depth-1.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependencies-depth-1.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app.center --direction dependencies --depth 2 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependencies-depth-2.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependencies-depth-2.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app.center --direction dependencies --depth 2 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependencies-repeat.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependencies-repeat.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index/index.json --module app/center.py --direction dependencies --depth 2 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/center-by-path.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/center-by-path.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app.leaf --direction dependents --depth 0 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependents-depth-0.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependents-depth-0.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app.leaf --direction dependents --depth 1 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependents-depth-1.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependents-depth-1.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app.leaf --direction dependents --depth 2 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependents-depth-2.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependents-depth-2.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app.leaf --direction dependents --depth 3 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependents-depth-3.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/dependents-depth-3.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app.cycle_a --direction dependencies --depth 12 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/cycle.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/cycle.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app.isolated --direction dependencies --depth 2 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/isolated-dependencies.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/isolated-dependencies.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app.isolated --direction dependents --depth 2 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/isolated-dependents.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/isolated-dependents.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app/one/common.py --direction dependencies --depth 0 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/common-one.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/common-one.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app/two/common.py --direction dependencies --depth 0 --out /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/common-two.md
+退出码：0
+stdout:
+已生成聚焦模块静态依赖图：/data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/reports/common-two.md
+
+stderr:
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module common.py --depth 1
+退出码：2
+stdout:
+
+stderr:
+用法：codebase-atlas [-h] [--version]
+                      {scan,incremental-index,affected,module-overview,search,symbol-query,symbol-usage,symbol-context,tour,routes,api-route-map,env-guide,env-map,config-usage,todo-map,todo-browser,dead-code-candidates,api-catalog,database-map,diagram,architecture-diagram,focused-map,graph,module-deps,module-route,module-dependency-route,module-impact,module-risk-heatmap,dependency-map,architecture-report,repository-tour,module-guide,large-files,hotspots,churn,module-reference,history,git-ownership,review,api-diff,git-changed-symbols,change-impact,change-module-impact,compare-ref-impact,change-impact-query,change-review-map,changed-files-test-map,working-tree-impact,impact,duplicates,symbol-calls,symbol-impact,symbol-call-path,callers,serve}
+                      ...
+codebase-atlas：错误：未找到模块：common.py。请使用精确 module id 或项目相对路径。候选 module id：app.two.common（app/two/common.py）；app.one.common（app/one/common.py）；app.center（app/center.py）。
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app.missing --depth 1
+退出码：2
+stdout:
+
+stderr:
+用法：codebase-atlas [-h] [--version]
+                      {scan,incremental-index,affected,module-overview,search,symbol-query,symbol-usage,symbol-context,tour,routes,api-route-map,env-guide,env-map,config-usage,todo-map,todo-browser,dead-code-candidates,api-catalog,database-map,diagram,architecture-diagram,focused-map,graph,module-deps,module-route,module-dependency-route,module-impact,module-risk-heatmap,dependency-map,architecture-report,repository-tour,module-guide,large-files,hotspots,churn,module-reference,history,git-ownership,review,api-diff,git-changed-symbols,change-impact,change-module-impact,compare-ref-impact,change-impact-query,change-review-map,changed-files-test-map,working-tree-impact,impact,duplicates,symbol-calls,symbol-impact,symbol-call-path,callers,serve}
+                      ...
+codebase-atlas：错误：未找到模块：app.missing。请使用精确 module id 或项目相对路径。候选 module id：app.middle（app/middle.py）；app.one（app/one/__init__.py）；app.isolated（app/isolated.py）；app.two.common（app/two/common.py）；app.center（app/center.py）。
+
+
+$ /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/installed-round2/venv/bin/atlas focused-map --atlas /data/factory-tmp/auto-20261220-atlas-focused-mermaid-map/atlas-focused-map-rwkhoxus/atlas-index --module app.center --depth -1
+退出码：2
+stdout:
+
+stderr:
+用法：codebase-atlas focused-map [-h] [--atlas 索引路径] --module 模块
+                                  [--direction {dependencies,dependents}]
+                                  [--depth 层数] [--out Markdown路径]
+codebase-atlas focused-map：错误：参数 --depth：必须为非负整数

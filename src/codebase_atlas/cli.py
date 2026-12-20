@@ -127,6 +127,15 @@ from atlas.reading_tours import (
 from atlas.repository_tour import analyze as analyze_repository_tour
 from atlas.repository_tour import render_json as render_repository_tour_json
 from atlas.repository_tour import render_markdown as render_repository_tour_markdown
+from atlas.revision_dependency_diff import (
+    analyze_git as analyze_revision_dependency_diff_git,
+)
+from atlas.revision_dependency_diff import (
+    render_markdown as render_revision_dependency_diff_markdown,
+)
+from atlas.revision_dependency_diff import (
+    render_text as render_revision_dependency_diff_text,
+)
 from atlas.symbol_calls import (
     analyze as analyze_symbol_calls,
 )
@@ -1384,6 +1393,44 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         metavar="报告路径",
         help="将 Markdown 报告写入指定路径",
+    )
+
+    revision_dependency_diff_command = commands.add_parser(
+        "revision-dependency-diff",
+        help="比较两个 Git 版本之间的依赖边变化",
+        description=(
+            "比较两个本地 Git 版本中静态识别到的模块依赖边，列出新增和移除关系。"
+            "目前支持 Python、Rust；动态导入等运行时关系无法完整识别，未支持语言、"
+            "解析失败或索引范围外的文件会列为未分析。与 change-module-impact 不同，"
+            "本命令比较依赖边本身，不查询变更文件的影响范围。"
+        ),
+    )
+    revision_dependency_diff_command.add_argument(
+        "--repo", type=Path, required=True, metavar="仓库目录", help="本地 Git 仓库目录"
+    )
+    revision_dependency_diff_command.add_argument(
+        "--base",
+        required=True,
+        metavar="基准版本",
+        help="比较范围的起始提交、分支或标签",
+    )
+    revision_dependency_diff_command.add_argument(
+        "--head",
+        required=True,
+        metavar="目标版本",
+        help="比较范围的目标提交、分支或标签",
+    )
+    revision_dependency_diff_command.add_argument(
+        "--format",
+        choices=("text", "markdown"),
+        default="text",
+        help="输出格式（text 或 markdown；默认：text）",
+    )
+    revision_dependency_diff_command.add_argument(
+        "--out",
+        type=Path,
+        metavar="报告路径",
+        help="将报告写入指定路径（默认输出到终端）",
     )
 
     working_tree_impact_command = commands.add_parser(
@@ -3446,6 +3493,25 @@ def main(argv: list[str] | None = None) -> int:
                     render_changed_files_test_map_markdown(report), encoding="utf-8"
                 )
                 print(f"已生成变更文件测试地图：{output}")
+            return 0
+        if args.command == "revision-dependency-diff":
+            report = analyze_revision_dependency_diff_git(
+                args.repo,
+                base=args.base,
+                head=args.head,
+            )
+            content = (
+                render_revision_dependency_diff_markdown(report)
+                if args.format == "markdown"
+                else render_revision_dependency_diff_text(report)
+            )
+            if args.out is None:
+                print(content, end="" if content.endswith("\n") else "\n")
+            else:
+                output = args.out.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(content, encoding="utf-8")
+                print(f"已写入依赖边差异报告：{output}")
             return 0
         if args.command == "working-tree-impact":
             report = analyze_working_tree_impact(

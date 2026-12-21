@@ -1780,6 +1780,7 @@ uv run python scripts/smoke_atlas_format_ci_recovery.py
 uv run python scripts/smoke_incremental_index_refresh.py
 uv run python scripts/smoke_current_pytest_recovery.py
 uv run python scripts/smoke_symbol_call_path.py
+uv run python scripts/smoke_atlas_current_cli_recovery.py
 ```
 
 要验证新构建的 wheel 能否在源码仓库外干净安装并首次使用 CLI（不依赖仓库路径或 `PYTHONPATH`），运行：

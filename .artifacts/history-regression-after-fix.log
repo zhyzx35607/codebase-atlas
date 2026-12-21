@@ -1,0 +1,20 @@
+被测生产代码：当前工作树 src/codebase_atlas/history.py（包含 _normalize_commit_date）
+复现命令（与 history-regression-before-fix.log 同参数）：
+$ PYTHONPATH=/tmp/atlas-history-regression-after-fix-EZQiyN/src uv run pytest /tmp/atlas-history-regression-after-fix-EZQiyN/tests/test_file_history_cli.py -k test_records_normalize_git_timestamps
+
+标准输出：
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0
+rootdir: /tmp/atlas-history-regression-after-fix-EZQiyN/tests
+collected 3 items / 2 deselected / 1 selected
+
+../../../tmp/atlas-history-regression-after-fix-EZQiyN/tests/test_file_history_cli.py . [100%]
+
+======================= 1 passed, 2 deselected in 3.11s ========================
+
+标准错误：
+Using CPython 3.12.16
+Creating virtual environment at: .venv
+Installed 7 packages in 95ms
+
+退出码：0（预期为 0，证明当前生产代码满足稳定日期契约）

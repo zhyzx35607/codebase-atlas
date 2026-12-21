@@ -1725,7 +1725,7 @@ uv sync --frozen --dev
 uv run pytest
 uv run python scripts/smoke_ci_recovery.py
 uv run python scripts/smoke_removed_renamed_impact.py
-python scripts/smoke_git_change_impact.py
+uv run python scripts/smoke_git_change_impact.py
 uv run ruff check .
 uv run ruff format --check .
 uv build

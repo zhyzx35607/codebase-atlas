@@ -32,9 +32,10 @@ def _run(
     rendered = shlex.join(command)
     print(f"命令：{rendered}")
     print(f"退出码：{result.returncode}")
-    output = result.stdout.strip() or result.stderr.strip() or "（无输出）"
-    for line in output.splitlines()[:6]:
-        print(f"输出：{line}")
+    print("标准输出：")
+    print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
+    print("标准错误：")
+    print(result.stderr, end="" if result.stderr.endswith("\n") else "\n")
     if result.returncode:
         raise RuntimeError(
             f"命令失败：{rendered}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
@@ -140,6 +141,8 @@ def main() -> int:
         if not report_file.is_file():
             raise AssertionError(f"search 没有生成报告：{report_file}")
         report = json.loads(report_file.read_text(encoding="utf-8"))
+        print("正式 CLI 源码位置报告：")
+        print(json.dumps(report, ensure_ascii=False, indent=2))
         matches = [
             result
             for result in report["data"]["results"]
@@ -158,6 +161,8 @@ def main() -> int:
             or source_lines[line - 1] != f"def {SYMBOL_NAME}():"
         ):
             raise AssertionError(f"搜索位置未对应样例源码：{match!r}")
+        print(f"文件核对：{located_file}")
+        print(f"源码核对：第 {line} 行为 {source_lines[line - 1]}")
         print(f"CLI 冒烟检查通过：{match['path']}:{line} 对应样例源码。")
 
     return 0

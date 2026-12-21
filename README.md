@@ -4,13 +4,16 @@
 
 Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。它为 Python 项目建立可点击的代码索引，也能扫描 Python 和 Rust 项目的模块依赖。你可以在终端模糊搜索函数、类、方法和文件，直接阅读带行号的源码片段，也可以在浏览器中查看源码与导入关系；给定两个 Git 版本或当前工作区后，还能直接看到变更符号、所属模块和静态可解析的直接调用者。
 
+`traceback` 命令还可将标准 Python 异常堆栈中的调用帧对应到指定目录里的源码，并在终端显示或导出 Markdown 阅读清单。
+
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [项目模块导览](#生成项目模块导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [比较 Git 提交的模块影响](#比较-git-提交的模块影响) · [比较 Git 版本的模块依赖边](#比较-git-版本的模块依赖边) · [Git 改动影响](#查看-git-改动影响) · [分别分析暂存与未暂存改动](#分别分析暂存与未暂存改动) · [变更文件的模块影响](#查询变更文件的模块影响) · [模块依赖路径](#查询模块之间的依赖路径) · [模块循环](#查询模块的实际闭合循环) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [根据 Python traceback 定位源码](#根据-python-traceback-定位源码) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [项目模块导览](#生成项目模块导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [比较 Git 提交的模块影响](#比较-git-提交的模块影响) · [比较 Git 版本的模块依赖边](#比较-git-版本的模块依赖边) · [Git 改动影响](#查看-git-改动影响) · [分别分析暂存与未暂存改动](#分别分析暂存与未暂存改动) · [变更文件的模块影响](#查询变更文件的模块影响) · [模块依赖路径](#查询模块之间的依赖路径) · [模块循环](#查询模块的实际闭合循环) · [开发](#开发)
 
 ## 功能亮点
 
 - 使用 `scan` 为 Python 项目生成浏览器索引，查看符号、源码、路由和架构图。
+- 使用 `traceback` 将标准 Python traceback 的调用帧映射到指定目录内的源码，按原顺序保留重复帧，并标出异常对应的源码行；结果可显示在终端或导出为 Markdown。
 - 使用 `incremental-index` 在首次扫描后只更新新增或修改的文件，处理删除文件，并在解析失败后保留可用的旧索引以便重试。
 - 使用 `api-route-map` 生成可离线搜索的 FastAPI 和 Flask 路由地图，查看 HTTP 方法、处理函数及可点击的源码行号。
 - 使用 `search` 模糊查找 Python、Rust 符号定义，或以 `--mode text` 搜索源码内容；支持路径、语言、类型筛选及上下文片段，可导出 JSON 和带行号跳转的离线 HTML 报告。
@@ -212,6 +215,45 @@ python scripts/smoke_change_impact.py
 ```
 
 `change-impact` 在工作区没有差异时会提示“没有发现差异文件。”；有差异但未能从变更行定位到函数或模块时，会提示“未在差异行中发现可定位的函数或模块符号。”。可结合报告中的差异文件路径确认这类文件是否属于 Atlas 可解析的源码范围。
+
+## 根据 Python traceback 定位源码
+
+`codebase-atlas traceback <堆栈文件> --source-root <目录> [--format terminal|markdown] [--output <文件>]` 读取标准 Python traceback，将其中的文件路径和行号映射到指定目录内的源码。输出按堆栈中的调用顺序排列；递归等情况产生的重复帧会分别保留，不会合并。最后一帧会标注为最终报错帧；可读取源码的每一帧都会标记其对应的源码行，便于先查看故障点，再沿调用帧阅读上下文。
+
+仅支持带标准 `Traceback (most recent call last):` 头部的 Python traceback；只保留文本中显式出现的重复帧，不猜测展开 Python 自行折叠的帧。`ExceptionGroup` 树形堆栈和无标准头部的独立 `SyntaxError` 不在支持范围内。
+
+帧中的绝对路径按原路径定位，相对路径则相对于 `--source-root` 解析；只读取解析后位于该目录内的源码，不按文件名搜索，也不会把其他机器的绝对路径自动重映射到本机。文件缺失或超出目录范围的帧仍会保留，并给出中文原因说明。
+
+默认格式为 `terminal`，省略 `--output` 时直接输出到终端；指定 `--output` 后会自动创建父目录，并将报告写入新文件，不会覆盖任何已有文件（包括堆栈或源码文件）。命令参数中的堆栈文件、`--source-root` 和 `--output` 若使用相对路径，均相对于当前工作目录；只有堆栈内部的相对源码路径才基于 `--source-root` 解析。
+
+成功生成报告时退出码为 `0`。个别源码不可读取、源码行号越界或未识别到标准帧时，会在报告中给出中文提示，仍返回 `0`；参数错误、堆栈文件无法读取、源码根目录无效、报告文件已存在或无法创建时返回 `2`。
+
+命令仅在本地读取堆栈文件和允许范围内的源码，不执行堆栈内容或项目代码，也不会上传源码；不需要模型 API 密钥、外部服务或预先建立的 Atlas 索引。先按“安装与快速开始”完成安装并激活虚拟环境，确认 `python` 为 Python 3.10 或更新版本，且 `command -v codebase-atlas` 能找到命令，然后可在任意目录复制运行下面整段示例。它在临时目录创建源码文件，运行 Python 捕获真实异常，再分别查看终端结果和 Markdown 阅读清单。递归深度为 2，会保留重复帧而不触发 Python 的重复帧折叠：
+
+```sh
+TRACEBACK_DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/atlas-traceback.XXXXXX")
+mkdir -p "$TRACEBACK_DEMO_DIR/project"
+cat > "$TRACEBACK_DEMO_DIR/project/demo.py" <<'PY'
+def descend(depth):
+    if depth > 0:
+        return descend(depth - 1)
+    return 1 / 0
+
+descend(2)
+PY
+if python "$TRACEBACK_DEMO_DIR/project/demo.py" 2> "$TRACEBACK_DEMO_DIR/traceback.txt"; then
+  printf '%s\n' '示例应产生 ZeroDivisionError，请检查 demo.py。' >&2
+fi
+
+codebase-atlas traceback "$TRACEBACK_DEMO_DIR/traceback.txt" \
+  --source-root "$TRACEBACK_DEMO_DIR/project" --format terminal
+codebase-atlas traceback "$TRACEBACK_DEMO_DIR/traceback.txt" \
+  --source-root "$TRACEBACK_DEMO_DIR/project" --format markdown \
+  --output "$TRACEBACK_DEMO_DIR/traceback-reading-list.md"
+cat "$TRACEBACK_DEMO_DIR/traceback-reading-list.md"
+```
+
+终端会按原始顺序展示调用帧、标记每帧对应的源码行，并标注最终报错帧；Markdown 版本保存在 `$TRACEBACK_DEMO_DIR/traceback-reading-list.md`，可以继续附在问题记录或代码评审中。只有生成样例堆栈的 `python` 命令会执行示例源码；`codebase-atlas traceback` 本身从不执行源码或堆栈内容。
 
 ## 冷启动与增量索引
 

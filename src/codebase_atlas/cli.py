@@ -173,6 +173,9 @@ from atlas.todo_map.render import render_html as render_todo_map_html
 from atlas.todo_map.render import render_json as render_todo_map_json
 from atlas.todo_map.render import render_markdown as render_todo_map_markdown
 from atlas.todo_map.render import render_terminal as render_todo_map_terminal
+from atlas.traceback_source import analyze as analyze_traceback_source
+from atlas.traceback_source import render_markdown as render_traceback_markdown
+from atlas.traceback_source import render_terminal as render_traceback_terminal
 from atlas.working_tree_impact import analyze as analyze_working_tree_impact
 from atlas.working_tree_impact import (
     render_checklist as render_working_tree_impact_checklist,
@@ -1115,6 +1118,32 @@ def _parser() -> argparse.ArgumentParser:
         "--html",
         type=Path,
         help="HTML 输出路径（默认：项目目录/.atlas/module-reference/<模块名>.html）",
+    )
+
+    traceback_command = commands.add_parser(
+        "traceback", help="将 Python 堆栈帧映射到本地源码", chinese_errors=True
+    )
+    traceback_command.add_argument(
+        "stack_file", type=Path, metavar="堆栈文件", help="本地 traceback 文本文件"
+    )
+    traceback_command.add_argument(
+        "--source-root",
+        type=Path,
+        required=True,
+        metavar="目录",
+        help="允许读取源码的根目录",
+    )
+    traceback_command.add_argument(
+        "--format",
+        choices=("terminal", "markdown"),
+        default="terminal",
+        help="输出格式：terminal（终端）或 markdown（默认：terminal）",
+    )
+    traceback_command.add_argument(
+        "--output",
+        type=Path,
+        metavar="文件",
+        help="将报告保存到新文件（不会覆盖已有文件；默认输出到终端）",
     )
 
     history_command = commands.add_parser(
@@ -2110,6 +2139,7 @@ def main(argv: list[str] | None = None) -> int:
         "focused-map",
         "revision-dependency-diff",
         "module-cycles",
+        "traceback",
     }:
         parser.chinese_errors = True
     args = parser.parse_args(arguments)
@@ -2120,6 +2150,27 @@ def main(argv: list[str] | None = None) -> int:
                 f"已索引 {len(data['modules'])} 个模块和 {len(data['symbols'])} 个符号，"
                 f"索引位置：{args.out}"
             )
+            return 0
+        if args.command == "traceback":
+            report = analyze_traceback_source(args.stack_file, args.source_root)
+            content = (
+                render_traceback_markdown(report)
+                if args.format == "markdown"
+                else render_traceback_terminal(report)
+            )
+            if args.output is None:
+                print(content, end="")
+            else:
+                output = args.output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    with output.open("x", encoding="utf-8") as handle:
+                        handle.write(content)
+                except FileExistsError as error:
+                    raise ValueError(
+                        f"报告文件已存在，为避免覆盖堆栈或源码，未写入：{output}"
+                    ) from error
+                print(f"已生成 traceback 源码导航报告：{output}")
             return 0
         if args.command == "incremental-index":
             data = incremental_index(
@@ -3883,6 +3934,11 @@ def main(argv: list[str] | None = None) -> int:
             serve(args.atlas, args.host, args.port)
             return 0
     except (OSError, TypeError, ValueError) as error:
+        if args.command == "traceback" and isinstance(error, OSError):
+            parser.error(
+                f"无法读取 traceback 文件或创建报告文件："
+                f"{error.filename or args.stack_file}"
+            )
         if args.command == "focused-map" and isinstance(error, OSError):
             parser.error(
                 f"无法读取索引或写入 Markdown 文件：{error.filename or args.atlas}"

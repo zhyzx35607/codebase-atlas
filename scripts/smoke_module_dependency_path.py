@@ -1,4 +1,4 @@
-"""从当前环境的正式 atlas CLI 验证模块依赖路径。"""
+"""从隔离安装的正式 CLI 验证模块依赖路径。"""
 
 from __future__ import annotations
 
@@ -7,16 +7,21 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
+REPOSITORY = Path(__file__).resolve().parents[1]
 RECORDS: list[dict[str, Any]] = []
 
 
 def _sanitize(value: str, temporary_root: Path) -> str:
-    return value.replace(str(temporary_root), "<TMPDIR>")
+    sanitized = value.replace(str(REPOSITORY), "<REPOSITORY>").replace(
+        str(temporary_root), "<TMPDIR>"
+    )
+    return sanitized.replace(str(Path.home()), "<HOME>")
 
 
 def _run(
@@ -207,23 +212,79 @@ def _assert_no_absolute_paths(
 
 
 def main() -> int:
-    atlas_executable = shutil.which("atlas")
-    if atlas_executable is None:
-        raise RuntimeError("当前 PATH 中找不到 atlas；请先激活已安装正式 CLI 的环境。")
-
     temporary_base = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).resolve()
+    if temporary_base.is_relative_to(REPOSITORY):
+        temporary_base = Path(tempfile.gettempdir()).resolve()
+    if temporary_base.is_relative_to(REPOSITORY):
+        raise RuntimeError(f"TMPDIR 必须位于源码仓库外：{temporary_base}")
     temporary_base.mkdir(parents=True, exist_ok=True)
     evidence_path = temporary_base / "module_dependency_path_smoke.json"
     try:
         with tempfile.TemporaryDirectory(
             prefix="atlas-module-dependency-path-", dir=temporary_base
         ) as temporary:
-            temporary_root = Path(temporary)
+            temporary_root = Path(temporary).resolve()
+            wheelhouse = temporary_root / "wheelhouse"
+            wheelhouse.mkdir()
             environment = os.environ.copy()
             environment["TMPDIR"] = str(temporary_root)
+            environment["PIP_CACHE_DIR"] = str(temporary_root / "pip-cache")
             environment["PYTHONDONTWRITEBYTECODE"] = "1"
             environment.pop("PYTHONPATH", None)
             environment.pop("PYTHONHOME", None)
+
+            uv = shutil.which("uv")
+            if uv is None:
+                raise RuntimeError("构建隔离安装包需要 uv，请先安装 uv。")
+            _run(
+                [
+                    uv,
+                    "build",
+                    "--wheel",
+                    "--no-create-gitignore",
+                    "--out-dir",
+                    str(wheelhouse),
+                    str(REPOSITORY),
+                ],
+                cwd=REPOSITORY,
+                environment=environment,
+                temporary_root=temporary_root,
+            )
+            wheels = sorted(wheelhouse.glob("*.whl"))
+            if len(wheels) != 1:
+                raise AssertionError(f"预期生成一个 wheel，实际找到：{wheels!r}")
+
+            venv = temporary_root / "venv"
+            _run(
+                [sys.executable, "-m", "venv", str(venv)],
+                cwd=temporary_root,
+                environment=environment,
+                temporary_root=temporary_root,
+            )
+            scripts_directory = "Scripts" if os.name == "nt" else "bin"
+            executable_name = "atlas.exe" if os.name == "nt" else "atlas"
+            python_name = "python.exe" if os.name == "nt" else "python"
+            scripts = venv / scripts_directory
+            atlas = scripts / executable_name
+            python = scripts / python_name
+            _run(
+                [
+                    str(python),
+                    "-m",
+                    "pip",
+                    "install",
+                    "--disable-pip-version-check",
+                    "--no-input",
+                    "--no-cache-dir",
+                    str(wheels[0]),
+                ],
+                cwd=temporary_root,
+                environment=environment,
+                temporary_root=temporary_root,
+            )
+            if not atlas.is_file():
+                raise AssertionError(f"安装后没有生成 Atlas CLI：{atlas}")
+            atlas_executable = str(atlas)
 
             outside = temporary_root / "outside-repository"
             outside.mkdir()

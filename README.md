@@ -571,6 +571,39 @@ uv run atlas callers examples/callers/project --atlas "$CALLERS_ATLAS" --symbol 
 python examples/callers/smoke.py
 ```
 
+### 只查找直接调用者
+
+如果只关心目标函数的直接调用点，可使用 `atlas direct-callers`。它要求用 `--symbol` 以“模块名.顶层函数名”的格式指定唯一目标，只展开一层调用者；`--atlas` 可选，既可传索引目录，也可传其中的 `index.json`，不指定时会直接扫描项目。该命令不提供按文件/行号选目标、调整深度或生成 HTML 的选项。它复用 `callers` 的静态解析能力，能识别同模块调用、可解析的项目内导入及导入别名；动态属性调用、星号导入等形式可能无法识别，因此零结果不代表运行时一定无人调用。
+
+```sh
+uv run atlas direct-callers examples/direct_callers/project --symbol direct_caller_demo.pricing.target
+```
+
+上面的查询只列出 `imported_alias_caller`、`module_alias_caller` 和 `same_module_caller`，不会继续展开更上游的调用者。文本结果包含目标定义位置、固定的展开深度 `1`、调用者定义位置，以及调用语句所在行和代码片段：
+
+```text
+函数调用者：direct_caller_demo.pricing.target
+目标位置：direct_caller_demo/pricing.py:4
+展开深度：1（直接调用者为第 1 层）
+
+第 1 层：direct_caller_demo.alias_callers.imported_alias_caller（direct_caller_demo/alias_callers.py:7）
+  调用位置：direct_caller_demo/alias_callers.py:8
+  调用语句：renamed_target(value)
+
+第 1 层：direct_caller_demo.alias_callers.module_alias_caller（direct_caller_demo/alias_callers.py:11）
+  调用位置：direct_caller_demo/alias_callers.py:12
+  调用语句：pricing_module.target(value)
+
+第 1 层：direct_caller_demo.pricing.same_module_caller（direct_caller_demo/pricing.py:10）
+  调用位置：direct_caller_demo/pricing.py:11
+  调用语句：target(value)
+
+所选函数内部的动态或未解析调用（不作为调用者计入调用链）：
+direct_caller_demo.pricing.target → callback（direct_caller_demo/pricing.py:6）：动态调用或外部调用，无法静态解析
+  调用语句：callback(value)
+静态分析边界：仅确认可解析的直接调用；动态属性调用、星号导入等形式可能无法识别。零结果不代表无人调用。
+```
+
 ## 查看直接调用关系
 
 `symbol-calls PROJECT` 会直接扫描指定的 Python 项目，不依赖 `scan` 生成的已有索引。使用 `--symbol` 按函数名、限定名或符号 ID 查询，或使用 `--file` 与 `--line` 按定义所在位置查询；两种方式须选其一。该命令会列出目标函数的直接调用者和它直接调用的函数。查询范围包括同一文件中的函数，以及通过明确导入关系可确认的项目内函数；报告展示调用文件和行号，并提供可展开的两层调用关系。点击调用边可查看实际调用语句，点击函数节点可跳回源码。

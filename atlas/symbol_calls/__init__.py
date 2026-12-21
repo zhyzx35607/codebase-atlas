@@ -24,6 +24,19 @@ def _node(symbol: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _module_node(module: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": module["id"],
+        "name": "<module>",
+        "qualname": "<module>",
+        "module": module["id"],
+        "path": module["path"],
+        "line": 1,
+        "end_line": 1,
+        "source": module.get("source", ""),
+    }
+
+
 def _find_symbol(
     data: dict[str, Any], query: str | None, file: str | None, line: int | None
 ) -> dict[str, Any]:
@@ -136,6 +149,7 @@ def analyze(
     data["root_path"] = str(source_root)
     root = _find_symbol(data, symbol, file, line)
     symbols = {item["id"]: item for item in data["symbols"]}
+    modules_by_path = {item["path"]: item for item in data.get("modules", [])}
     functions = [
         item
         for item in data["symbols"]
@@ -157,6 +171,26 @@ def analyze(
         is_static = (
             reference.get("resolved") and reference.get("confidence") == "static"
         )
+        if is_static and caller_id is None:
+            module = modules_by_path.get(reference.get("path"))
+            if not module or not target or target_id not in function_ids:
+                continue
+            caller = by_node.setdefault(module["id"], _module_node(module))
+            callee = by_node.setdefault(target_id, _node(target))
+            source = reference.get(
+                "call_source", reference.get("source", reference["target"])
+            )
+            incoming[target_id].append(
+                {
+                    "caller": caller,
+                    "callee": callee,
+                    "path": reference["path"],
+                    "line": reference["line"],
+                    "source": source,
+                    "confidence": "static",
+                }
+            )
+            continue
         if is_static and (
             caller_id not in symbols
             or not target

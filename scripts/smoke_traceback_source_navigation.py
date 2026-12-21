@@ -469,7 +469,13 @@ def _main(arguments: argparse.Namespace) -> int:
             print(f"完整脱敏证据：{artifacts}")
             for path, line, function in EXPECTED_FRAMES:
                 print(f"  {path}:{line} in {function}")
-        except Exception as error:
+        except (
+            AssertionError,
+            OSError,
+            RuntimeError,
+            subprocess.SubprocessError,
+            ValueError,
+        ) as error:
             safe_error = _sanitize(str(error), replacements)
             for kind, paths in tracked.items():
                 _write_json(

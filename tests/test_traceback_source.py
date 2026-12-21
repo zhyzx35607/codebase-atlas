@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import runpy
 import traceback
 from pathlib import Path
 
@@ -327,7 +328,7 @@ def test_traceback_uses_python_physical_source_lines(
     source = newline.join(source_lines) + newline
     source_file.write_bytes(source.encode("utf-8"))
     with pytest.raises(ValueError) as captured:
-        exec(compile(source, str(source_file), "exec"), {})
+        runpy.run_path(str(source_file))
     stack_file = tmp_path / "traceback.txt"
     stack_file.write_text("".join(traceback.format_exception(captured.value)), "utf-8")
 
@@ -353,7 +354,7 @@ def test_traceback_ignores_frame_text_in_real_exception_body_and_notes(
     decoy_file = tmp_path / "decoy.py"
     decoy_file.write_text("DECOY_SOURCE_MUST_NOT_BE_READ = True\n", "utf-8")
     with pytest.raises(ValueError) as captured:
-        exec(compile(source, str(source_file), "exec"), {})
+        runpy.run_path(str(source_file))
     captured.value.__notes__ = ["diagnostic note after the real exception"]
     stack_file = tmp_path / "traceback.txt"
     stack_file.write_text("".join(traceback.format_exception(captured.value)), "utf-8")
@@ -386,7 +387,7 @@ def test_traceback_preserves_real_chained_exception_frame_order(
     )
     source_file.write_text(source, "utf-8")
     with pytest.raises(RuntimeError) as captured:
-        exec(compile(source, str(source_file), "exec"), {})
+        runpy.run_path(str(source_file))
     stack_file = tmp_path / "traceback.txt"
     stack_file.write_text("".join(traceback.format_exception(captured.value)), "utf-8")
 

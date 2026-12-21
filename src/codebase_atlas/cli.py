@@ -1781,6 +1781,28 @@ def _parser() -> argparse.ArgumentParser:
         "--html", type=Path, help="额外生成可点击调用点的离线 HTML 报告"
     )
 
+    direct_callers_command = commands.add_parser(
+        "direct-callers",
+        help="查找 Python 函数的直接调用者",
+        description=(
+            "查找 Python 函数的直接调用者，按模块名和顶层函数名查找可静态确认的调用位置。"
+            "动态属性调用、星号导入等形式可能无法识别，零结果不代表无人调用。"
+        ),
+    )
+    direct_callers_command.add_argument(
+        "project", type=Path, help="要检查的 Python 项目目录"
+    )
+    direct_callers_command.add_argument(
+        "--symbol",
+        required=True,
+        help="目标模块中的顶层函数名，格式为 模块名.函数名",
+    )
+    direct_callers_command.add_argument(
+        "--atlas",
+        type=Path,
+        help="已生成 Atlas 索引的目录或 index.json 文件",
+    )
+
     serve_command = commands.add_parser("serve", help="在浏览器中查看生成的 Atlas 索引")
     serve_command.add_argument("atlas", type=Path, help="由 scan 命令生成的目录")
     serve_command.add_argument(
@@ -4006,6 +4028,33 @@ def main(argv: list[str] | None = None) -> int:
                     render_callers_html(report, args.project), encoding="utf-8"
                 )
                 print(f"已写入离线 HTML 报告：{output}")
+            return 0
+        if args.command == "direct-callers":
+            if "." not in args.symbol:
+                raise ValueError(
+                    "--symbol 必须使用模块限定名，格式为 模块名.顶层函数名"
+                )
+            report = analyze_callers(
+                args.project,
+                symbol=args.symbol,
+                depth=1,
+                index_path=args.atlas,
+                root_path=args.project,
+            )
+            target = report["symbol"]
+            if (
+                "." in target["qualname"]
+                or args.symbol.casefold()
+                != f"{target['module']}.{target['qualname']}".casefold()
+            ):
+                raise ValueError(
+                    "--symbol 必须精确指定模块中的顶层函数，格式为 模块名.函数名"
+                )
+            print(render_callers_text(report), end="")
+            print(
+                "静态分析边界：仅确认可解析的直接调用；动态属性调用、星号导入等"
+                "形式可能无法识别。零结果不代表无人调用。"
+            )
             return 0
         if args.command == "serve":
             from .server import serve

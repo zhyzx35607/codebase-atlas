@@ -1338,11 +1338,14 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ) -> str | None:
         scope_name = scope
         while True:
-            for item in module["imports"]:
+            scoped_imports = [
+                item for item in module["imports"] if item["scope"] == scope_name
+            ]
+            for item in scoped_imports:
                 imported_as = (
                     item["alias"] or item["name"] or item["module"].split(".")[0]
                 )
-                if item["scope"] == scope_name and imported_as == name:
+                if imported_as == name and item["name"] != "*":
                     if item["statement"] == "import":
                         return f"module:{item['module']}:{'alias' if item['alias'] else 'root'}"
                     if item["module"] and item["name"]:
@@ -1351,6 +1354,11 @@ def _resolve_index(modules: list[dict[str, Any]]) -> list[dict[str, Any]]:
                             return f"module:{imported_module}:alias"
                         return f"symbol:{item['module']}:{item['name']}"
                     return f"module:{item['module']}:alias"
+            if any(
+                item["statement"] == "from" and item["name"] == "*"
+                for item in scoped_imports
+            ):
+                return "wildcard"
             if scope_name is None:
                 break
             scope_name = _parent_scope(scope_name)

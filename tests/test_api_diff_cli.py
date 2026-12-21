@@ -141,6 +141,46 @@ def test_api_diff_cli_reports_public_changes_with_source_locations(
     assert "https://github.com/example/sample-api/blob/" in report
     assert "#L" in report
 
+    terminal_report = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "atlas",
+            "api-diff",
+            "HEAD~1",
+            "HEAD",
+            "--repo",
+            str(repository),
+            "--format",
+            "terminal",
+        ],
+        cwd=workspace,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+
+    for expected in (
+        "公开接口差异报告",
+        f"仓库：{repository.resolve()}",
+        "比较：HEAD~1（",
+        "→ HEAD（",
+        "变化：6 项",
+        "[新增]",
+        "[删除]",
+        "[签名变化]",
+        "added_item",
+        "removed_item",
+        "revised_item",
+        "Client.fetch",
+        "LegacyClient",
+        "NewClient",
+        "def revised_item(value: str) -> str",
+        "def revised_item(value: str, *, strict: bool=False) -> str",
+    ):
+        assert expected in terminal_report
+    assert re.search(r"src/sample_api/api\.py:\d+", terminal_report)
+
 
 def test_api_diff_cli_respects_rust_visibility_and_type_signatures(
     tmp_path: Path,

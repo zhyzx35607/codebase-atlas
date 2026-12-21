@@ -7,6 +7,7 @@ import io
 import re
 import subprocess
 import tokenize
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -19,6 +20,8 @@ from codebase_atlas.indexer import (
     parse_module,
     parse_rust_module,
 )
+
+from .render import render_terminal
 
 
 def _git(repo: Path, *args: str, input: bytes | None = None) -> bytes:
@@ -52,7 +55,47 @@ def _commit(repo: Path, ref: str) -> str:
         raise ValueError(f"无法解析 Git 版本 {ref!r}：{error}") from error
 
 
-def _source_files(repo: Path, commit: str) -> dict[str, bytes]:
+def _normalise_paths(
+    paths: Iterable[str | Path] | str | Path | None,
+) -> tuple[str, ...] | None:
+    if paths is None:
+        return None
+    requested_paths = [paths] if isinstance(paths, (str, Path)) else list(paths)
+    if not requested_paths:
+        raise ValueError("至少需要指定一个源码路径。")
+
+    scopes: set[str] = set()
+    for requested in requested_paths:
+        raw_path = str(requested).replace("\\", "/")
+        if raw_path.startswith("/") or re.match(r"^[A-Za-z]:", raw_path):
+            raise ValueError(f"源码路径必须是仓库相对路径：{requested}")
+        parts = [part for part in raw_path.split("/") if part not in {"", "."}]
+        if ".." in parts:
+            raise ValueError(f"源码路径不能包含 '..'：{requested}")
+        scopes.add("/".join(parts) or ".")
+
+    ordered_scopes = sorted(scopes)
+    return tuple(
+        scope
+        for scope in ordered_scopes
+        if not any(
+            parent == "." or scope.startswith(parent + "/")
+            for parent in ordered_scopes
+            if parent != scope
+        )
+    )
+
+
+def _path_in_scopes(path: str, scopes: tuple[str, ...] | None) -> bool:
+    return scopes is None or any(
+        scope == "." or path == scope or path.startswith(scope + "/")
+        for scope in scopes
+    )
+
+
+def _source_files(
+    repo: Path, commit: str, paths: tuple[str, ...] | None = None
+) -> dict[str, bytes]:
     listing = _git(
         repo,
         "ls-tree",
@@ -71,7 +114,7 @@ def _source_files(repo: Path, commit: str) -> dict[str, bytes]:
             path = raw_path.decode("utf-8")
         except (ValueError, UnicodeDecodeError):
             continue
-        if Path(path).suffix not in {".py", ".rs"}:
+        if Path(path).suffix not in {".py", ".rs"} or not _path_in_scopes(path, paths):
             continue
         entries.append((object_id.decode("ascii"), path))
 
@@ -108,7 +151,14 @@ def _signature(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
     return value
 
 
-def _python_api(path: str, source: bytes, module_name: str) -> list[dict[str, Any]]:
+def _python_api(
+    path: str,
+    source: bytes,
+    module_name: str,
+    *,
+    functions_only: bool = False,
+    include_nested_classes: bool = False,
+) -> list[dict[str, Any]]:
     module = parse_module(Path(path), module_name, source)
     if module.get("error"):
         return []
@@ -120,22 +170,28 @@ def _python_api(path: str, source: bytes, module_name: str) -> list[dict[str, An
         return []
 
     signatures: dict[tuple[str, str], str] = {}
+
+    def collect_class(node: ast.ClassDef, parent: str = "") -> None:
+        qualname = f"{parent}.{node.name}" if parent else node.name
+        bases = [ast.unparse(base) for base in node.bases]
+        keywords = [
+            f"{keyword.arg}={ast.unparse(keyword.value)}" for keyword in node.keywords
+        ]
+        arguments = ", ".join([*bases, *keywords])
+        signatures[("class", qualname)] = (
+            f"class {qualname}({arguments})" if arguments else f"class {qualname}"
+        )
+        for member in node.body:
+            if isinstance(member, ast.ClassDef) and include_nested_classes:
+                collect_class(member, qualname)
+            elif isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                signatures[("function", f"{qualname}.{member.name}")] = _signature(
+                    member
+                )
+
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
-            bases = [ast.unparse(base) for base in node.bases]
-            keywords = [
-                f"{keyword.arg}={ast.unparse(keyword.value)}"
-                for keyword in node.keywords
-            ]
-            arguments = ", ".join([*bases, *keywords])
-            signatures[("class", node.name)] = (
-                f"class {node.name}({arguments})" if arguments else f"class {node.name}"
-            )
-            for member in node.body:
-                if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    signatures[("function", f"{node.name}.{member.name}")] = _signature(
-                        member
-                    )
+            collect_class(node)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             signatures[("function", node.name)] = _signature(node)
 
@@ -145,22 +201,20 @@ def _python_api(path: str, source: bytes, module_name: str) -> list[dict[str, An
     for symbol in module["symbols"]:
         kind = symbol["kind"]
         qualname = symbol["qualname"]
-        if kind in {"class", "function"} and "." not in qualname:
-            public = (
-                symbol["name"] in allowed
-                if explicit_exports
-                else not symbol["name"].startswith("_")
+        if kind not in {"class", "function"} or (functions_only and kind != "function"):
+            continue
+        pieces = qualname.split(".")
+        top_level_name = pieces[0]
+        public = (
+            top_level_name in allowed
+            if explicit_exports
+            else not top_level_name.startswith("_")
+        )
+        if len(pieces) > 1:
+            public = public and all(not name.startswith("_") for name in pieces[1:-1])
+            public = public and (
+                pieces[-1] == "__init__" or not pieces[-1].startswith("_")
             )
-        elif kind == "function" and qualname.count(".") == 1:
-            owner, member = qualname.split(".", 1)
-            public_owner = (
-                owner in allowed if explicit_exports else not owner.startswith("_")
-            )
-            public = public_owner and (
-                member == "__init__" or not member.startswith("_")
-            )
-        else:
-            public = False
         signature = signatures.get((kind, qualname))
         if public and signature:
             symbols.append(
@@ -272,7 +326,14 @@ def _rust_signature(symbol: dict[str, Any]) -> str:
     )
 
 
-def _api(files: dict[str, bytes], root_name: str) -> dict[str, dict[str, Any]]:
+def _api(
+    files: dict[str, bytes],
+    root_name: str,
+    *,
+    include_rust: bool = True,
+    python_functions_only: bool = False,
+    rust_visibility_files: dict[str, bytes] | None = None,
+) -> dict[str, dict[str, Any]]:
     python_files = [
         (path, source) for path, source in files.items() if path.endswith(".py")
     ]
@@ -303,12 +364,21 @@ def _api(files: dict[str, bytes], root_name: str) -> dict[str, dict[str, Any]]:
     api: dict[str, dict[str, Any]] = {}
     for path, source in python_files:
         module_name = _module_name(Path(path), root_name)
-        for symbol in _python_api(path, source, module_name):
+        for symbol in _python_api(
+            path,
+            source,
+            module_name,
+            functions_only=python_functions_only,
+            include_nested_classes=python_functions_only,
+        ):
             api[symbol["key"]] = symbol
+    if not include_rust:
+        return api
+    visibility_files = rust_visibility_files or files
     for module in modules:
         if module.get("language") != "rust":
             continue
-        if not _rust_module_is_public(module, files):
+        if not _rust_module_is_public(module, visibility_files):
             continue
         classes = {
             str(symbol["name"]): symbol
@@ -381,8 +451,14 @@ def _location(
     }
 
 
-def compare(repo: str | Path, base: str, head: str) -> dict[str, Any]:
-    """Compare exported functions and classes in two commits from a Git repository."""
+def _compare(
+    repo: str | Path,
+    base: str,
+    head: str,
+    *,
+    paths: Iterable[str | Path] | str | Path | None = None,
+    python_only: bool = False,
+) -> dict[str, Any]:
     project = Path(repo).expanduser().resolve()
     report: dict[str, Any] = {
         "available": False,
@@ -396,13 +472,33 @@ def compare(repo: str | Path, base: str, head: str) -> dict[str, Any]:
         report["reason"] = f"仓库目录不存在：{project}"
         return report
     try:
+        scopes = _normalise_paths(paths)
         root = Path(
             _git(project, "rev-parse", "--show-toplevel").decode().strip()
         ).resolve()
         base_commit = _commit(root, base)
         head_commit = _commit(root, head)
-        base_api = _api(_source_files(root, base_commit), root.name)
-        head_api = _api(_source_files(root, head_commit), root.name)
+        base_files = _source_files(root, base_commit, scopes)
+        head_files = _source_files(root, head_commit, scopes)
+        rust_visibility_files = None
+        if scopes is not None and not python_only:
+            rust_visibility_files = _source_files(root, base_commit)
+        base_api = _api(
+            base_files,
+            root.name,
+            include_rust=not python_only,
+            python_functions_only=python_only,
+            rust_visibility_files=rust_visibility_files,
+        )
+        if scopes is not None and not python_only:
+            rust_visibility_files = _source_files(root, head_commit)
+        head_api = _api(
+            head_files,
+            root.name,
+            include_rust=not python_only,
+            python_functions_only=python_only,
+            rust_visibility_files=rust_visibility_files,
+        )
         remote = _remote_url(root)
     except (ValueError, OSError, subprocess.TimeoutExpired) as error:
         report["reason"] = str(error)
@@ -445,6 +541,28 @@ def compare(repo: str | Path, base: str, head: str) -> dict[str, Any]:
         )
     report["changes"] = changes
     return report
+
+
+def compare(
+    repo: str | Path,
+    base: str,
+    head: str,
+    *,
+    paths: Iterable[str | Path] | str | Path | None = None,
+) -> dict[str, Any]:
+    """Compare exported Python and Rust functions/classes, optionally by path."""
+    return _compare(repo, base, head, paths=paths)
+
+
+def compare_python(
+    repo: str | Path,
+    base: str,
+    head: str,
+    *,
+    paths: Iterable[str | Path] | str | Path | None = None,
+) -> dict[str, Any]:
+    """Compare exported Python functions and class methods, optionally by path."""
+    return _compare(repo, base, head, paths=paths, python_only=True)
 
 
 def _link(location: dict[str, Any] | None) -> str:
@@ -491,4 +609,4 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-__all__ = ["compare", "render_markdown"]
+__all__ = ["compare", "compare_python", "render_markdown", "render_terminal"]

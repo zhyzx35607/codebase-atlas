@@ -1725,10 +1725,16 @@ uv sync --frozen --dev
 uv run pytest
 uv run python scripts/smoke_ci_recovery.py
 uv run python scripts/smoke_removed_renamed_impact.py
-python scripts/smoke_git_change_impact.py
+uv run python scripts/smoke_git_change_impact.py
 uv run ruff check .
 uv run ruff format --check .
 uv build
+```
+
+安装完成后，可运行以下恢复冒烟脚本。脚本会在临时项目中通过正式 CLI 运行 `traceback`，并核对源码导航结果中的文件路径和行号。
+
+```sh
+uv run python scripts/smoke_atlas_format_ci_recovery.py
 ```
 
 以下冒烟脚本通过命令行入口验证临时项目。增量刷新冒烟会实际调用 CLI 建立索引、查询符号、修改文件并刷新索引，再次查询以确认文件路径、符号和源码均已更新。其他脚本检查索引搜索结果的源码位置，以及多文件符号调用路径中的上下游关系、行号和调用语句：

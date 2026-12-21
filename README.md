@@ -6,7 +6,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [项目模块导览](#生成项目模块导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [比较 Git 提交的模块影响](#比较-git-提交的模块影响) · [比较 Git 版本的模块依赖边](#比较-git-版本的模块依赖边) · [Git 改动影响](#查看-git-改动影响) · [分别分析暂存与未暂存改动](#分别分析暂存与未暂存改动) · [变更文件的模块影响](#查询变更文件的模块影响) · [模块依赖路径](#查询模块之间的依赖路径) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [项目模块导览](#生成项目模块导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [比较 Git 提交的模块影响](#比较-git-提交的模块影响) · [比较 Git 版本的模块依赖边](#比较-git-版本的模块依赖边) · [Git 改动影响](#查看-git-改动影响) · [分别分析暂存与未暂存改动](#分别分析暂存与未暂存改动) · [变更文件的模块影响](#查询变更文件的模块影响) · [模块依赖路径](#查询模块之间的依赖路径) · [模块循环](#查询模块的实际闭合循环) · [开发](#开发)
 
 ## 功能亮点
 
@@ -24,6 +24,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可编辑、可分享的 Mermaid 模块依赖图，或可离线浏览的 HTML 图表。Mermaid 节点显示直接依赖与被依赖数量，帮助定位依赖集中的模块。`graph` 还可同时导出 JSON 数据。
 - 使用 `module-deps` 查询指定模块的依赖关系，或用 `module-impact` 查找依赖该模块的直接模块；结果可在终端查看或导出。
 - 使用 `module-route` 查找两个模块之间的静态依赖路径，并以文本或 JSON 格式输出路径结果。
+- 使用 `module-cycles` 查找实际闭合且经过指定模块的静态依赖循环，可限制结果数量并导出 Markdown。
 - 使用 `change-module-impact` 按指定文件、当前工作区或 Git 基准/目标版本分析变更文件的模块影响，并可导出 Markdown 或 JSON。
 - 使用 `revision-dependency-diff` 比较两个 Git 版本的静态模块依赖边，列出新增和移除的边，并可导出 Markdown 报告。
 - 使用 `change-impact-query` 根据已索引文件、符号或 Git 工作区中的已跟踪改动查询直接调用者和受影响模块，并可将 Markdown 报告导出到文件。
@@ -939,6 +940,55 @@ atlas module-route <项目目录> <起始模块> <目标模块> [--format text|j
 起始模块和目标模块可使用模块 ID（例如 `shop.app`），或项目根目录下精确的相对 `.py` 路径（例如 `shop/app.py`）。默认以文本输出到终端；`--format json` 输出 JSON，`--out PATH` 可将所选格式写入文件。文本结果会列出路径上的导入语句及其文件行号。
 
 查询范围仅包括项目内可静态解析的 Python 导入；不会覆盖 Rust、外部依赖、动态导入、反射或其他运行时关系，也不会把函数调用关系当作模块依赖。这里展示的是静态依赖关系，不是程序运行时调用链。若起始模块无法到达目标模块，会明确显示无路径并附诊断信息；模块选择器无效时会报错并提供候选模块。
+
+## 查询模块的实际闭合循环
+
+`module-cycles` 分析项目中的 Python 和 Rust 静态模块依赖，只报告**经过所选模块并最终回到该模块**的闭合循环。依赖边按解析方向展示：导入方 → 被导入模块，或调用方所在模块 → 被调用符号所在模块。仅从所选模块出发但没有回到它的依赖链，不算循环；与所选模块无关的其他循环也不会混入结果。报告为循环中的静态依赖边提供解析器找到的源码位置；若某条边无法关联到位置，会明确注明位置不可用，不会推测行号。
+
+下面用 shell 命令在系统临时目录创建一个小型 Python 项目：`app.alpha → app.beta → app.gamma → app.alpha` 是经过 `app.alpha` 的闭合循环；`app.alpha → app.branch → app.leaf` 只是未闭合依赖链；`app.side_x ↔ app.side_y` 虽然闭合，但不经过 `app.alpha`，因此两者都不会出现在该查询的循环结果中。
+
+```sh
+ATLAS_DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/atlas-module-cycles.XXXXXX")
+PROJECT="$ATLAS_DEMO_DIR/project"
+mkdir -p "$PROJECT/app"
+cat > "$PROJECT/app/__init__.py" <<'PY'
+PY
+cat > "$PROJECT/app/alpha.py" <<'PY'
+from . import beta
+from . import branch
+PY
+cat > "$PROJECT/app/beta.py" <<'PY'
+from . import gamma
+PY
+cat > "$PROJECT/app/gamma.py" <<'PY'
+from . import alpha
+PY
+cat > "$PROJECT/app/branch.py" <<'PY'
+from . import leaf
+PY
+cat > "$PROJECT/app/leaf.py" <<'PY'
+PY
+cat > "$PROJECT/app/side_x.py" <<'PY'
+from . import side_y
+PY
+cat > "$PROJECT/app/side_y.py" <<'PY'
+from . import side_x
+PY
+
+atlas module-cycles "$PROJECT" app.alpha
+atlas module-cycles "$PROJECT" app.alpha --limit 20 --format markdown --out "$ATLAS_DEMO_DIR/cycles.md"
+cat "$ATLAS_DEMO_DIR/cycles.md"
+```
+
+命令形式为：
+
+```text
+atlas module-cycles <project> <module> [--limit N] [--format text|markdown] [--out PATH]
+```
+
+`<module>` 支持精确模块 ID 或项目相对路径，例如 `app.alpha` 或 `app/alpha.py`。默认以文本形式输出，`--limit N` 要求 `N` 为正整数，默认最多列出 `10` 个循环；符合条件的结果超过上限时，只显示最多 `N` 个，并在报告中说明结果已截断。`--format markdown` 生成 Markdown，`--out PATH` 将所选格式写入指定文件，并在终端提示写入位置。分析过程直接读取项目源码并在内存中构建索引，不要求先运行 `scan`，也不改写源码或创建、更新磁盘上的 Atlas 索引；只有显式指定 `--out` 才会写报告，且输出路径必须位于被分析项目目录之外，命令会拒绝向项目内导出。
+
+分析仅覆盖解析器能够从项目内 Python 和 Rust 源码中静态确认的导入与符号调用关系，不执行项目代码，也不等同于运行时追踪。动态导入、反射、宏展开或条件构建等无法由当前静态解析确定的关系，以及项目外部依赖，可能缺失；因此没有报告循环不代表运行时绝对不存在循环。
 
 ## 生成模块变更风险热力图
 

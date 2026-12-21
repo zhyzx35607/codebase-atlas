@@ -1495,8 +1495,13 @@ def _parser() -> argparse.ArgumentParser:
 
     working_tree_impact_command = commands.add_parser(
         "working-tree-impact",
-        help="分别分析暂存或未暂存的工作区改动影响",
-        description="使用已有 Atlas 索引分析 Git 暂存区或未暂存改动；不会自动刷新索引。",
+        help="分析暂存快照模块引用或已有索引的改动影响",
+        description=(
+            "staged 默认比较 HEAD 与 Git index，生成变更文件及其直接引用模块的审查导航。"
+            "显式指定 --atlas 时使用已有索引分析符号影响。"
+            "unstaged 使用已有索引分析 Git index 与工作区差异。"
+        ),
+        chinese_errors=True,
     )
     working_tree_impact_command.add_argument(
         "--repo",
@@ -1510,19 +1515,22 @@ def _parser() -> argparse.ArgumentParser:
         choices=("staged", "unstaged"),
         required=True,
         metavar="范围",
-        help="改动范围：staged（暂存区）或 unstaged（未暂存工作区）",
+        help="选择 staged（HEAD → Git index）或 unstaged（Git index → 工作区）",
     )
     working_tree_impact_command.add_argument(
         "--atlas",
         type=Path,
         metavar="索引路径",
-        help="已有 Atlas 目录或 index.json（默认：仓库/.atlas；不会重新索引）",
+        help=(
+            "已有 Atlas 目录或 index.json。staged 显式指定时分析符号影响，"
+            "unstaged 默认使用仓库/.atlas"
+        ),
     )
     working_tree_impact_command.add_argument(
         "--output",
         type=Path,
         metavar="报告路径",
-        help="将 Markdown 检查清单写入指定路径（默认仅输出终端报告）",
+        help="同时导出 Markdown 检查清单，目标路径须位于仓库、Git 元数据和 Atlas 索引目录外",
     )
 
     impact_command = commands.add_parser(
@@ -2044,18 +2052,25 @@ def _write_change_review_map(repo: Path, output: Path, content: str) -> Path:
 
 
 def _write_working_tree_impact_checklist(
-    repo: Path, index_path: Path, output: Path, content: str
+    repo: Path, index_path: Path | None, output: Path, content: str
 ) -> Path:
     repo = repo.expanduser().resolve()
     output = output.expanduser()
-    _, atlas_directory, _ = _read_atlas_index(index_path)
+    protected = [repo]
     try:
+        if index_path is not None:
+            atlas_path = index_path.expanduser().resolve()
+            atlas_directory = (
+                atlas_path.parent
+                if not atlas_path.is_dir() and atlas_path.suffix.lower() == ".json"
+                else atlas_path
+            )
+            protected.append(atlas_directory)
         target = output.resolve()
         parent = output.parent.resolve()
     except RuntimeError as error:
         raise ValueError(f"无法解析检查清单路径：{output}") from error
 
-    protected = [repo, atlas_directory.resolve()]
     for option in ("--absolute-git-dir", "--git-common-dir"):
         result = subprocess.run(
             ["git", "-C", str(repo), "rev-parse", option],
@@ -2073,6 +2088,8 @@ def _write_working_tree_impact_checklist(
         raise ValueError("检查清单必须写在仓库、Git 元数据和 Atlas 索引目录之外。")
     if target.exists() and not target.is_file():
         raise ValueError(f"检查清单路径必须指向普通文件：{target}")
+    if index_path is not None:
+        _read_atlas_index(index_path)
 
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
@@ -2140,6 +2157,7 @@ def main(argv: list[str] | None = None) -> int:
         "revision-dependency-diff",
         "module-cycles",
         "traceback",
+        "working-tree-impact",
     }:
         parser.chinese_errors = True
     args = parser.parse_args(arguments)
@@ -3639,9 +3657,14 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(render_working_tree_impact_text(report), end="")
             if args.output is not None:
+                index_path = (
+                    Path(report["index_path"])
+                    if report.get("index_path") is not None
+                    else None
+                )
                 output = _write_working_tree_impact_checklist(
                     Path(report["project"]),
-                    args.atlas or Path(report["project"]) / ".atlas",
+                    index_path,
                     args.output,
                     render_working_tree_impact_checklist(report),
                 )

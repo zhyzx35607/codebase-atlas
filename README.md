@@ -31,7 +31,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `change-module-impact` 按指定文件、当前工作区或 Git 基准/目标版本分析变更文件的模块影响，并可导出 Markdown 或 JSON。
 - 使用 `revision-dependency-diff` 比较两个 Git 版本的静态模块依赖边，列出新增和移除的边，并可导出 Markdown 报告。
 - 使用 `change-impact-query` 根据已索引文件、符号或 Git 工作区中的已跟踪改动查询直接调用者和受影响模块，并可将 Markdown 报告导出到文件。
-- 分别分析 Git 暂存区和未暂存工作区改动时，使用本地已生成的 Atlas 索引解析可识别的静态影响；具体命令用法见下文。
+- 使用 `working-tree-impact --scope staged` 从 Git 暂存快照列出改动文件及直接引用它们的模块，提供仓库相对路径和源码行号，无需预建 Atlas 索引。
 - 使用 `module-risk-heatmap` 综合模块依赖复杂度与近期提交频率，排序查看值得优先关注的变更风险模块，并可导出 Markdown。
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
@@ -1606,20 +1606,36 @@ atlas change-impact --repo /path/to/repo --working-tree --file src/service.py --
 
 ## 分别分析暂存与未暂存改动
 
-`atlas working-tree-impact --repo PATH --scope staged|unstaged [--atlas INDEX] [--output REPORT.md]` 分开分析 Git 暂存区与未暂存的改动：`staged` 检查暂存区相对 `HEAD` 的变化，`unstaged` 检查工作区相对暂存区的变化。命令读取已有的本地 Atlas 索引，默认使用仓库内的 `.atlas`；不会自动扫描或刷新索引。由于命令按差异旧侧的行号映射索引符号，索引必须对应所选范围的旧侧基准：`staged` 对应 `HEAD`，`unstaged` 对应暂存区内容。应在目标改动前为对应基准快照建立并保留索引；不要在改动后直接对工作区重扫并将新索引用作旧侧索引，否则行号可能错位。用 `--atlas` 可指定该索引。命令通过 `git diff --no-renames` 获取改动，因此重命名按旧路径删除（`D`）和新路径新增（`A`）分别报告；删除及重命名旧路径的符号和直接调用方依赖对应旧侧 Atlas 索引，新路径若未收录则只标明无法映射，不推断新旧符号对应关系。未跟踪文件不在分析范围内。
+`atlas working-tree-impact --repo PATH --scope staged` 比较 `HEAD` 和 Git 暂存区，为提交前审查列出暂存改动和直接引用变更模块的位置。要把新文件纳入报告，请先用 `git add` 暂存。省略 `--atlas` 即可直接分析 Git 暂存快照，无需运行 `scan`。即使仓库里已有 `.atlas`，报告仍直接从暂存快照读取源码和模块关系。
 
-例如，以下命令假设两个索引分别按对应范围的旧侧快照预先建立；若暂存区内容与 `HEAD` 相同，可以共用一个索引。`--output` 可将 Markdown 检查清单写入文件，终端报告仍会显示：
+```sh
+REPO=/path/to/repo
+report_dir=$(mktemp -d "${TMPDIR:-/tmp}/atlas-staged-review.XXXXXX")
+atlas working-tree-impact --repo "$REPO" --scope staged --output "$report_dir/review.md"
+```
+
+终端和 Markdown 都显示引用模块、仓库相对路径、暂存快照行号和引用语句。未暂存编辑可能使工作区的行号偏移，可用 `git -C "$REPO" show ":相对路径"` 查看暂存源码。对已删除模块，命令用 `HEAD` 中的模块信息查找暂存快照里仍引用旧模块的语句。Git 识别到重命名时，报告以 `R` 同时列出新旧路径，并检查对新模块和旧模块的引用。
+
+报告列出可静态解析的 Python `import` 和 Rust `use` 等直接模块引用，动态导入、运行时派发和间接依赖可能超出分析范围。遇到不支持的文件类型、无法解析的源码、符号链接或子模块等情况，报告会标明未分析原因。没有暂存改动时，命令会提示“没有发现暂存文件。”。
+
+命令以只读方式分析仓库。可选的 `--output` 将 Markdown 同时写到被分析仓库和 Git 元数据目录之外。可在临时仓库里复现暂存与工作区行号差异。[暂存审查示例](examples/staged_review/README.md)
+
+运行 `uv run python scripts/smoke_atlas_staged_review.py` 可验证无预建索引时的暂存改动、直接引用位置、Markdown 导出和 Git 只读性。
+
+### 使用已有索引检查符号影响
+
+`staged --atlas INDEX` 使用对应 `HEAD` 的旧侧 Atlas 索引检查 Python 符号及其直接调用者。`unstaged` 比较 Git 暂存区与工作区，读取对应 Git 暂存快照的索引，默认使用仓库下的 `.atlas`，也可通过 `--atlas INDEX` 指定索引目录或 `index.json`。按差异旧侧的行号查找符号时，索引应由该侧的源码快照预先生成。若 Git 暂存区与 `HEAD` 相同，两个范围可共用同一索引。
 
 ```sh
 REPO=/path/to/repo
 INDEX_HEAD=/tmp/atlas-index-head
 INDEX_STAGED=/tmp/atlas-index-staged
-uv run atlas working-tree-impact --repo "$REPO" --scope staged --atlas "$INDEX_HEAD"
-uv run atlas working-tree-impact --repo "$REPO" --scope unstaged \
+atlas working-tree-impact --repo "$REPO" --scope staged --atlas "$INDEX_HEAD"
+atlas working-tree-impact --repo "$REPO" --scope unstaged \
   --atlas "$INDEX_STAGED" --output /tmp/unstaged-impact.md
 ```
 
-所选范围没有改动时会提示“没有发现差异文件。”；删除文件、静态分析不支持的文件及无法映射到索引符号的改动会在清单中标注相应状态或原因，不能据此视为已获得完整的符号级影响结论。Git diff 不包含未跟踪文件；先将新文件加入 Git 索引后再分析。分析结果基于静态索引，只能列出可解析的定义和直接调用，可能遗漏反射、动态导入、运行时派发等关系，不等同于完整的运行时调用链。命令不会改动源码、Git 状态或索引；指定 `--output` 时会额外写入报告文件。
+在 Atlas 源码仓库中运行以上示例时，可用 `uv run atlas` 代替 `atlas`。使用已有索引时，`--output` 还需指向 Atlas 索引目录之外。索引模式将重命名按旧路径删除（`D`）和新路径新增（`A`）分别报告。删除和重命名旧路径的符号及其调用方来自索引对应的旧快照，未收录的新路径会标明无法映射。所选范围没有改动时，索引模式会提示“没有发现差异文件。”。
 
 运行 `uv run python scripts/smoke_working_tree_impact.py` 可在临时 Git 仓库中用真实 Atlas CLI 验证暂存和未暂存基线、行号与源码片段、删除和不支持文件、无改动提示及 Markdown 输出；脚本同时确认分析前后工作树和 Git 索引保持不变。
 

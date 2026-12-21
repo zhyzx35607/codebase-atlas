@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import ast
+import io
 import os
 import re
 import subprocess
+import tempfile
+import tokenize
 from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from atlas.change_impact import _git_environment
 from atlas.change_impact_query import analyze as analyze_change_impact
+from codebase_atlas import indexer
+from codebase_atlas.architecture.graph import build_graph
 from codebase_atlas.indexer import _read_atlas_index, parse_module
 
 __all__ = ["analyze", "render_checklist", "render_text"]
@@ -20,6 +27,7 @@ _STATIC_LIMITATION = (
     "运行时派发及其他动态关系；结果不等同于完整的运行时调用链。"
 )
 _UNTRACKED_LIMITATION = "Git diff 不包含未跟踪文件；请先将新文件加入 Git 索引后再分析。"
+_STAGED_MODE = "staged_module_references"
 
 
 def _git(
@@ -36,6 +44,7 @@ def _git(
         ],
         capture_output=True,
         check=False,
+        env=_git_environment(),
     )
     if check and result.returncode:
         message = result.stderr.decode("utf-8", errors="replace").strip()
@@ -402,6 +411,406 @@ def _file_reason(
     return None
 
 
+def _staged_paths(repo: Path, head: str | None) -> list[dict[str, Any]]:
+    arguments = [
+        "diff",
+        "--cached",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--find-renames",
+        "--no-relative",
+        "--name-status",
+        "-z",
+    ]
+    if head:
+        arguments.append(head)
+    fields = _git(repo, *arguments, "--").stdout.split(b"\0")
+    changed = []
+    cursor = 0
+    while cursor < len(fields) and fields[cursor]:
+        status = fields[cursor].decode("ascii")[:1]
+        cursor += 1
+        old_path = None
+        if status in {"R", "C"}:
+            old_path = os.fsdecode(fields[cursor])
+            cursor += 1
+        path = os.fsdecode(fields[cursor])
+        cursor += 1
+        changed.append({"path": path, "status": status, "old_path": old_path})
+    return sorted(changed, key=lambda item: item["path"])
+
+
+def _staged_entries(repo: Path) -> dict[str, list[tuple[str, str, int]]]:
+    entries: dict[str, list[tuple[str, str, int]]] = {}
+    for entry in _git(repo, "ls-files", "--stage", "-z").stdout.split(b"\0"):
+        if not entry:
+            continue
+        metadata, raw_path = entry.split(b"\t", 1)
+        mode, object_id, stage = metadata.split()
+        entries.setdefault(os.fsdecode(raw_path), []).append(
+            (mode.decode("ascii"), object_id.decode("ascii"), int(stage))
+        )
+    return entries
+
+
+def _head_entries(repo: Path, head: str) -> dict[str, list[tuple[str, str, int]]]:
+    entries: dict[str, list[tuple[str, str, int]]] = {}
+    tree = _git(repo, "ls-tree", "-r", "-z", "--full-tree", head).stdout
+    for entry in tree.split(b"\0"):
+        if not entry:
+            continue
+        metadata, raw_path = entry.split(b"\t", 1)
+        mode, _, object_id = metadata.split()
+        entries[os.fsdecode(raw_path)] = [
+            (mode.decode("ascii"), object_id.decode("ascii"), 0)
+        ]
+    return entries
+
+
+def _snapshot_candidates(
+    entries: dict[str, list[tuple[str, str, int]]],
+) -> tuple[dict[str, str], dict[str, str]]:
+    sources = {}
+    skipped = {}
+    for path, versions in entries.items():
+        relative = PurePosixPath(path)
+        if relative.is_absolute() or ".." in relative.parts:
+            skipped[path] = "Git 路径无法安全映射到临时源码快照。"
+        elif any(stage != 0 for _, _, stage in versions):
+            skipped[path] = (
+                "该文件存在未解决的合并阶段，暂存区缺少唯一的 stage 0 内容。"
+            )
+        elif versions[0][0] == "120000":
+            skipped[path] = "该暂存文件是符号链接，当前模块分析仅解析普通源码文件。"
+        elif versions[0][0] == "160000":
+            skipped[path] = "该暂存条目是 Git 子模块，当前模块分析仅覆盖本仓库源码。"
+        elif versions[0][0] not in {"100644", "100755"}:
+            skipped[path] = "该 Git 文件模式尚未纳入源码快照分析。"
+        elif any(
+            part in indexer.SKIP_DIRECTORIES or part == ".atlas"
+            for part in relative.parts[:-1]
+        ):
+            skipped[path] = "该文件位于 Atlas 跳过的目录中，当前模块分析未覆盖此路径。"
+        elif relative.suffix not in {".py", ".rs"}:
+            skipped[path] = "当前模块分析仅支持 Python（.py）和 Rust（.rs）源码文件。"
+        else:
+            sources[path] = versions[0][1]
+    return sources, skipped
+
+
+def _snapshot_blobs(
+    repo: Path, object_ids: set[str]
+) -> tuple[dict[str, bytes], dict[str, str]]:
+    if not object_ids:
+        return {}, {}
+    ordered = sorted(object_ids)
+    batch = subprocess.run(
+        [
+            "git",
+            "--no-optional-locks",
+            "-C",
+            str(repo),
+            "cat-file",
+            "--batch",
+        ],
+        input="".join(f"{object_id}\n" for object_id in ordered).encode("ascii"),
+        capture_output=True,
+        check=False,
+        env=_git_environment(),
+    )
+    if batch.returncode:
+        message = batch.stderr.decode("utf-8", errors="replace").strip()
+        raise ValueError(message or "读取已捕获的 Git 源码对象失败")
+    blobs = {}
+    missing = {}
+    cursor = 0
+    for object_id in ordered:
+        header_end = batch.stdout.find(b"\n", cursor)
+        if header_end < 0:
+            raise ValueError("Git 源码对象响应缺少完整的对象头")
+        header = batch.stdout[cursor:header_end].split()
+        cursor = header_end + 1
+        if len(header) == 2 and header[1] == b"missing":
+            missing[object_id] = "已捕获的源码对象在本地 Git 对象库中不可用。"
+            continue
+        if (
+            len(header) != 3
+            or header[0].decode("ascii") != object_id
+            or header[1] != b"blob"
+        ):
+            raise ValueError(f"Git 源码对象响应无效：{object_id}")
+        size = int(header[2])
+        end = cursor + size
+        if end >= len(batch.stdout) or batch.stdout[end : end + 1] != b"\n":
+            raise ValueError(f"Git 源码对象内容不完整：{object_id}")
+        blobs[object_id] = batch.stdout[cursor:end]
+        cursor = end + 1
+    return blobs, missing
+
+
+def _index_snapshot(
+    destination: Path, sources: dict[str, str], blobs: dict[str, bytes]
+) -> dict[str, Any]:
+    destination.mkdir(parents=True)
+    for path, object_id in sources.items():
+        if object_id not in blobs:
+            continue
+        target = destination.joinpath(*PurePosixPath(path).parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(blobs[object_id])
+    (destination / ".git").mkdir()
+    return indexer.index_project(destination)
+
+
+def _import_key(imported: dict[str, Any]) -> tuple[Any, ...]:
+    return tuple(
+        imported.get(key) for key in ("line", "statement", "module", "name", "alias")
+    )
+
+
+def _python_import_sources(
+    module: dict[str, Any], contents: bytes
+) -> dict[tuple[Any, ...], list[dict[str, Any]]]:
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(contents).readline)
+    source = contents.decode(encoding)
+    tree = ast.parse(source, filename=module["path"])
+    package = (
+        module["name"]
+        if PurePosixPath(module["path"]).name == "__init__.py"
+        else module["name"].rpartition(".")[0]
+    )
+    statements: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        collector = indexer._ImportCollector(package)
+        collector.visit(node)
+        evidence = {
+            "line": node.lineno,
+            "end_line": node.end_lineno or node.lineno,
+            "statement": ast.get_source_segment(source, node) or "",
+        }
+        for imported in collector.imports:
+            statements.setdefault(_import_key(imported), []).append(evidence)
+    return statements
+
+
+def _staged_imports(
+    data: dict[str, Any], sources: dict[str, str], blobs: dict[str, bytes]
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    evidence = []
+    for module in data.get("modules", []):
+        if module.get("error"):
+            continue
+        contents = blobs[sources[module["path"]]]
+        if module.get("language") == "rust":
+            source = contents.decode("utf-8")
+            statements: dict[int, dict[str, Any]] = {}
+            pattern = re.compile(r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);")
+            for match in pattern.finditer(source):
+                parser_line = source.count("\n", 0, match.start()) + 1
+                start = match.start() + len(match.group()) - len(match.group().lstrip())
+                statements[parser_line] = {
+                    "line": source.count("\n", 0, start) + 1,
+                    "end_line": source.count("\n", 0, match.end()) + 1,
+                    "statement": source[start : match.end()],
+                }
+            for imported in module.get("imports", []):
+                statement = statements.get(imported["line"])
+                if statement:
+                    evidence.append(
+                        (
+                            imported,
+                            {
+                                "module": module["id"],
+                                "path": module["path"],
+                                **statement,
+                            },
+                        )
+                    )
+        else:
+            python_statements = _python_import_sources(module, contents)
+            for imported in module.get("imports", []):
+                for statement in python_statements.get(_import_key(imported), []):
+                    evidence.append(
+                        (
+                            imported,
+                            {
+                                "module": module["id"],
+                                "path": module["path"],
+                                **statement,
+                            },
+                        )
+                    )
+    return evidence
+
+
+def _module_references(
+    module: str | None,
+    previous_module: str | None,
+    imports: list[tuple[dict[str, Any], dict[str, Any]]],
+    import_edges: set[tuple[str, str]],
+) -> list[dict[str, Any]]:
+    references: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for imported, evidence in imports:
+        target = None
+        basis = "index"
+        if (
+            module
+            and imported.get("resolved")
+            and imported.get("target") == module
+            and (evidence["module"], module) in import_edges
+        ):
+            target = module
+        elif previous_module and evidence["module"] != previous_module:
+            base = imported.get("module") or ""
+            name = imported.get("name")
+            candidate = f"{base}.{name}" if base and name else name or base
+            if previous_module in {base, candidate}:
+                target = previous_module
+                basis = "head_identity"
+        if target is None:
+            continue
+        reference = {**evidence, "target": target, "basis": basis}
+        key = tuple(reference.values())
+        references[key] = reference
+    return sorted(
+        references.values(),
+        key=lambda item: (
+            item["path"],
+            item["line"],
+            item["end_line"],
+            item["statement"],
+            item["target"],
+        ),
+    )
+
+
+def _analyze_staged_default(project: Path) -> dict[str, Any]:
+    head_result = _git(
+        project,
+        "rev-parse",
+        "--verify",
+        "--end-of-options",
+        "HEAD^{commit}",
+        check=False,
+    )
+    head = (
+        head_result.stdout.decode("ascii").strip()
+        if not head_result.returncode
+        else None
+    )
+    changed = _staged_paths(project, head)
+    report: dict[str, Any] = {
+        "project": str(project),
+        "scope": "staged",
+        "index_path": None,
+        "mode": _STAGED_MODE,
+        "analysis_scope": _STAGED_MODE,
+        "changed_files": [],
+        "limitations": [
+            (
+                "分析依据已捕获 Git index 中可静态解析的直接模块 import/use 关系，"
+                "可能遗漏动态导入、运行时派发和间接引用。"
+            ),
+            "外部依赖及无法解析到仓库模块的导入未纳入普通模块引用关系。",
+        ],
+    }
+    if not changed:
+        return report
+    entries = _staged_entries(project)
+    sources, skipped = _snapshot_candidates(entries)
+    needs_head = any(item["status"] in {"D", "R", "C"} for item in changed)
+    old_sources, old_skipped = _snapshot_candidates(
+        _head_entries(project, head) if needs_head and head else {}
+    )
+    blobs, missing = _snapshot_blobs(
+        project, set(sources.values()) | set(old_sources.values())
+    )
+    for path, object_id in sources.items():
+        if object_id in missing:
+            skipped[path] = missing[object_id]
+    for path, object_id in old_sources.items():
+        if object_id in missing:
+            old_skipped[path] = missing[object_id]
+    with tempfile.TemporaryDirectory(prefix="atlas-staged-review-") as temporary:
+        root = Path(temporary)
+        data = _index_snapshot(root / "index" / project.name, sources, blobs)
+        graph = build_graph(data)
+        old_data = (
+            _index_snapshot(root / "head" / project.name, old_sources, blobs)
+            if needs_head and head
+            else {"modules": []}
+        )
+    modules = {module["path"]: module for module in data.get("modules", [])}
+    previous_modules = {
+        module["path"]: module for module in old_data.get("modules", [])
+    }
+    imports = _staged_imports(data, sources, blobs)
+    import_edges = {
+        (edge["source"], edge["target"])
+        for edge in graph.get("edges", [])
+        if "import" in edge.get("kinds", [])
+    }
+    failed_sources = sorted(
+        set(skipped).intersection(sources)
+        | {path for path, module in modules.items() if module.get("error")}
+    )
+    if failed_sources:
+        report["limitations"].append(
+            "部分暂存源码无法解析，引用范围受限。相关文件为 "
+            + "、".join(failed_sources)
+            + "。"
+        )
+    for item in changed:
+        path = item["path"]
+        status = item["status"]
+        old_path = item.get("old_path") or (path if status == "D" else None)
+        current = modules.get(path)
+        previous = previous_modules.get(old_path) if old_path else None
+        module = current["id"] if current else None
+        previous_module = previous["id"] if previous else None
+        reasons = []
+        if status == "D":
+            scope = "依据 HEAD 原模块身份，检查暂存源码中保留的直接导入。"
+            reasons.append("文件已暂存删除，分析限于 HEAD 原模块身份匹配的暂存导入。")
+        elif status in {"R", "C"}:
+            scope = "检查暂存新模块的直接引用，并匹配 HEAD 原模块身份的暂存导入。"
+            reasons.append("文件路径已变化，分析限于暂存新模块及 HEAD 原模块身份。")
+        else:
+            scope = "检查 Git index 快照中可静态解析的直接模块引用。"
+        if status != "D":
+            if path in skipped:
+                reasons.append(skipped[path])
+            elif current is None:
+                reasons.append("该文件无法映射到捕获的暂存源码模块。")
+            elif current.get("error"):
+                reasons.append(f"暂存源码解析失败，原因是 {current['error']}。")
+        if old_path:
+            if old_path in old_skipped:
+                reasons.append(old_skipped[old_path])
+            elif previous is None:
+                reasons.append("HEAD 中的原路径无法解析为受支持的模块身份。")
+            elif previous.get("error"):
+                reasons.append("HEAD 原模块源码解析受限，仅使用其路径模块身份。")
+        if failed_sources and module and not current.get("error"):
+            reasons.append("部分暂存源码无法解析，潜在直接引用方的覆盖范围受限。")
+        report["changed_files"].append(
+            {
+                **item,
+                "module": module,
+                "previous_module": previous_module,
+                "analysis_scope": scope,
+                "analysis_complete": not reasons,
+                "reason": " ".join(reasons) or None,
+                "references": _module_references(
+                    module, previous_module, imports, import_edges
+                ),
+            }
+        )
+    return report
+
+
 def analyze(
     repo: str | Path,
     *,
@@ -415,6 +824,8 @@ def analyze(
     if not requested_repo.is_dir():
         raise ValueError(f"仓库目录不存在：{requested_repo}")
     project = _repository_root(requested_repo)
+    if scope == "staged" and index_path is None:
+        return _analyze_staged_default(project)
     changed = _changed_paths(project, scope)
     atlas_path = (
         Path(index_path).expanduser() if index_path is not None else project / ".atlas"
@@ -553,8 +964,45 @@ def _scope_label(scope: str) -> str:
     )
 
 
+def _render_staged_text(report: dict[str, Any]) -> str:
+    changed = report.get("changed_files", [])
+    if not changed:
+        return "没有发现暂存文件。\n"
+    lines = ["暂存文件审查导航", f"暂存文件（{len(changed)}）"]
+    for item in changed:
+        path = item["path"]
+        if item.get("old_path"):
+            path = f"{item['old_path']} → {path}"
+        lines.append(f"- {path}（{item['status']}）")
+        if item.get("module"):
+            lines.append(f"  模块 {item['module']}")
+        if item.get("previous_module"):
+            lines.append(f"  HEAD 原模块 {item['previous_module']}")
+        lines.append(f"  分析范围 {item['analysis_scope']}")
+        if item.get("reason"):
+            lines.append(f"  分析受限 {item['reason']}")
+        references = item.get("references", [])
+        lines.append(f"  直接引用模块（静态，{len(references)}）")
+        for reference in references:
+            lines.append(
+                f"    {reference['module']}（{reference['path']}:{reference['line']}）"
+            )
+            if reference["basis"] == "head_identity":
+                lines.append("      依据 HEAD 原模块身份匹配暂存导入。")
+            lines.extend(
+                f"      {line}" for line in reference["statement"].splitlines()
+            )
+        if not references:
+            lines.append("    在上述范围内未发现可静态解析的直接模块引用。")
+    lines.append("分析限制")
+    lines.extend(f"- {limitation}" for limitation in report.get("limitations", []))
+    return "\n".join(lines) + "\n"
+
+
 def render_text(report: dict[str, Any]) -> str:
     """Render working-tree impact as a terminal-friendly report."""
+    if report.get("mode") == _STAGED_MODE:
+        return _render_staged_text(report)
     changed_files = report.get("changed_files", [])
     if not changed_files:
         return "没有发现差异文件。\n"
@@ -602,8 +1050,53 @@ def _fence(source: str) -> str:
     return "`" * max(3, longest + 1)
 
 
+def _render_staged_checklist(report: dict[str, Any]) -> str:
+    lines = ["# 暂存文件审查导航", ""]
+    changed = report.get("changed_files", [])
+    if not changed:
+        return "\n".join([*lines, "没有发现暂存文件。", ""])
+    for item in changed:
+        path = item["path"]
+        if item.get("old_path"):
+            path = f"{item['old_path']} → {path}"
+        heading = f"## [ ] `{path}`（{item['status']}）"
+        if item.get("reason"):
+            heading += f" {item['reason']}"
+        lines.extend([heading, ""])
+        if item.get("module"):
+            lines.extend([f"模块 `{item['module']}`", ""])
+        if item.get("previous_module"):
+            lines.extend([f"HEAD 原模块 `{item['previous_module']}`", ""])
+        lines.extend([f"分析范围 {item['analysis_scope']}", ""])
+        references = item.get("references", [])
+        lines.extend([f"### 直接引用模块（静态，{len(references)}）", ""])
+        for reference in references:
+            lines.extend(
+                [
+                    (
+                        f"- [ ] `{reference['module']}`"
+                        f"（`{reference['path']}:{reference['line']}`）"
+                    ),
+                    "",
+                ]
+            )
+            if reference["basis"] == "head_identity":
+                lines.extend(["依据 HEAD 原模块身份匹配暂存导入。", ""])
+            fence = _fence(reference["statement"])
+            language = "rust" if reference["path"].endswith(".rs") else "python"
+            lines.extend([f"{fence}{language}", reference["statement"], fence, ""])
+        if not references:
+            lines.extend(["在上述范围内未发现可静态解析的直接模块引用。", ""])
+    lines.extend(
+        ["## 分析限制", "", *[f"- {item}" for item in report.get("limitations", [])]]
+    )
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_checklist(report: dict[str, Any]) -> str:
     """Render a Markdown checklist for reviewing detected changes."""
+    if report.get("mode") == _STAGED_MODE:
+        return _render_staged_checklist(report)
     changed_files = report.get("changed_files", [])
     lines = ["# 工作区改动影响检查清单", ""]
     if not changed_files:

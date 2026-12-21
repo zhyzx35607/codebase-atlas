@@ -15,6 +15,11 @@ from atlas.affected import render_json as render_affected_json
 from atlas.affected import render_terminal as render_affected_terminal
 from atlas.api_diff import compare as compare_api_versions
 from atlas.api_diff import render_markdown as render_api_diff_markdown
+from atlas.api_diff import render_terminal as render_api_diff_terminal
+from atlas.signature_diff import compare as compare_signature_versions
+from atlas.signature_diff import render_json as render_signature_json
+from atlas.signature_diff import render_markdown as render_signature_markdown
+from atlas.signature_diff import render_terminal as render_signature_terminal
 from atlas.api_route_map import (
     render_html as render_route_map_html,
 )
@@ -1259,11 +1264,40 @@ def _parser() -> argparse.ArgumentParser:
     )
     api_diff_command.add_argument(
         "--format",
-        choices=("markdown", "json"),
+        choices=("markdown", "terminal", "json"),
         default="markdown",
-        help="报告格式（默认：markdown）",
+        help="报告格式（markdown、terminal 或 json；默认：markdown）",
     )
     api_diff_command.add_argument(
+        "--output", type=Path, help="报告保存路径（默认：输出到终端）"
+    )
+
+    signature_diff_command = commands.add_parser(
+        "signature-diff", help="比较两个 Git 版本的 Python 函数和方法签名"
+    )
+    signature_diff_command.add_argument(
+        "base", metavar="基准版本", help="基准提交、分支或标签"
+    )
+    signature_diff_command.add_argument(
+        "head", metavar="目标版本", help="目标提交、分支或标签"
+    )
+    signature_diff_command.add_argument(
+        "--repo", type=Path, required=True, help="本地 Git 仓库目录"
+    )
+    signature_diff_command.add_argument(
+        "--path",
+        action="append",
+        default=[],
+        metavar="路径",
+        help="限定仓库内的文件或目录（可重复；相对路径）",
+    )
+    signature_diff_command.add_argument(
+        "--format",
+        choices=("terminal", "markdown", "json"),
+        default="terminal",
+        help="报告格式（terminal、markdown 或 json；默认：terminal）",
+    )
+    signature_diff_command.add_argument(
         "--output", type=Path, help="报告保存路径（默认：输出到终端）"
     )
 
@@ -3352,6 +3386,8 @@ def main(argv: list[str] | None = None) -> int:
             content = (
                 render_api_diff_markdown(report)
                 if args.format == "markdown"
+                else render_api_diff_terminal(report)
+                if args.format == "terminal"
                 else json.dumps(report, ensure_ascii=False, indent=2)
             )
             if args.output is None:
@@ -3361,6 +3397,26 @@ def main(argv: list[str] | None = None) -> int:
                 output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_text(content, encoding="utf-8")
                 print(f"已生成公开接口差异报告：{output}")
+            return 0
+        if args.command == "signature-diff":
+            report = compare_signature_versions(
+                args.repo, args.base, args.head, paths=args.path
+            )
+            if not report.get("available"):
+                raise ValueError(report.get("reason") or "无法生成签名差异报告。")
+            renderers = {
+                "terminal": render_signature_terminal,
+                "markdown": render_signature_markdown,
+                "json": render_signature_json,
+            }
+            content = renderers[args.format](report)
+            if args.output is None:
+                print(content, end="" if content.endswith("\n") else "\n")
+            else:
+                output = args.output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(content, encoding="utf-8")
+                print(f"已生成公开签名差异报告：{output}")
             return 0
         if args.command == "git-changed-symbols":
             report = analyze_change_impact(

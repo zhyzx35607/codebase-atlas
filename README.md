@@ -1181,6 +1181,27 @@ uv run atlas api-diff v1 v3 --repo examples/api_diff/repository
 
 该比较应报告 13 项变化，包含新增、删除和签名变化。示例及预期变更清单见 [`examples/api_diff/`](examples/api_diff/README.md)。
 
+## 比较两个 Git 版本的 Python 签名
+
+`atlas signature-diff` 专门比较两个 Git 提交、分支或标签中的公开 Python 函数和方法签名；可用重复的 `--path` 将范围限定到仓库内的文件或目录。默认输出终端报告，也可用 `--format markdown` 或 `--format json`，并通过 `--output` 保存报告。
+
+下面的示例创建两个带标签的提交，并在第二个提交后留下一个未暂存的源码签名改动：
+
+```sh
+demo_dir=$(mktemp -d "${TMPDIR:-/tmp}/atlas-signature-diff.XXXXXX")
+repo="$demo_dir/repository"
+sh examples/signature_changes/setup_git.sh "$repo"
+git -C "$repo" status --short
+
+uv run atlas signature-diff v1.0.0 v1.1.0 --repo "$repo" \
+  --format markdown --output "$demo_dir/signature-diff.md"
+uv run atlas signature-diff v1.0.0 v1.1.0 --repo "$repo" \
+  --path src/signature_release/api.py --format json \
+  --output "$demo_dir/signature-diff.json"
+```
+
+比较结果包含 `get_order` 和 `Order.total` 的签名变化；仅函数体变化的 `body_only` 不会列出。未暂存的 `channel` 参数不属于 `v1.0.0` 或 `v1.1.0`，不会进入报告。该静态签名报告不证明运行时兼容性，也不覆盖函数行为或调用方实际用法。完整 fixture 和预期结果见 [`examples/signature_changes/`](examples/signature_changes/README.md)。
+
 运行端到端冒烟检查，自动验证接口差异报告：
 
 ```sh

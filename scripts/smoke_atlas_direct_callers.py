@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import shlex
 import shutil
@@ -59,6 +60,33 @@ def _line_number(source: Path, fragment: str) -> int:
     return matches[0]
 
 
+def _call_line_number(source: Path, caller: str, fragment: str) -> int:
+    source_lines = source.read_text(encoding="utf-8").splitlines()
+    module = ast.parse("\n".join(source_lines), filename=str(source))
+    definitions = [
+        node
+        for node in ast.walk(module)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == caller
+    ]
+    if len(definitions) != 1:
+        raise AssertionError(
+            f"预期在 {source} 中唯一找到函数 {caller!r}，实际定义数：{len(definitions)}"
+        )
+    definition = definitions[0]
+    matches = [
+        number
+        for number in range(definition.lineno, definition.end_lineno + 1)
+        if fragment in source_lines[number - 1]
+    ]
+    if len(matches) != 1:
+        raise AssertionError(
+            f"预期在 {source} 的函数 {caller!r} 中唯一找到 {fragment!r}，"
+            f"实际行号：{matches!r}"
+        )
+    return matches[0]
+
+
 def _assert_call(
     output: str,
     project: Path,
@@ -68,12 +96,13 @@ def _assert_call(
     fragment: str,
 ) -> None:
     source = project / path
+    module = ".".join(Path(path).with_suffix("").parts)
     definition_line = _line_number(source, f"def {caller}(")
-    call_line = _line_number(source, fragment)
+    call_line = _call_line_number(source, caller, fragment)
     expected = (
-        f"direct_caller_demo.{caller}（{path}:{definition_line}）",
+        f"{module}.{caller}（{path}:{definition_line}）",
         f"调用位置：{path}:{call_line}",
-        f"调用语句：{fragment}",
+        f"调用语句：{fragment.removeprefix('return ')}",
     )
     missing = [item for item in expected if item not in output]
     if missing:
@@ -99,9 +128,6 @@ def main() -> int:
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
         environment["PYTHONNOUSERSITE"] = "1"
         environment["PIP_CACHE_DIR"] = str(root / "pip-cache")
-        environment["UV_CACHE_DIR"] = str(
-            temporary_parent / "atlas-direct-callers-uv-cache"
-        )
         for variable in ("TMPDIR", "TEMP", "TMP"):
             environment[variable] = str(root)
 
@@ -197,7 +223,7 @@ def main() -> int:
         for expected in (
             dynamic_call,
             "动态调用或外部调用，无法静态解析",
-            f"调用语句：{dynamic_fragment}",
+            f"调用语句：{dynamic_fragment.removeprefix('return ')}",
             "所选函数内部的动态或未解析调用（不作为调用者计入调用链）：",
         ):
             if expected not in output:

@@ -914,6 +914,36 @@ def _parser() -> argparse.ArgumentParser:
     )
     module_route_command.add_argument("--out", type=Path, help="输出文件路径")
 
+    module_cycles_command = commands.add_parser(
+        "module-cycles",
+        help="列出经过指定模块的实际闭合静态依赖循环",
+        description=(
+            "只列出经过所选模块并回到该模块的闭合循环；每条依赖边按解析方向展示，"
+            "并附带可确认的源码位置。分析不会修改项目源码。"
+        ),
+        chinese_errors=True,
+    )
+    module_cycles_command.add_argument("project", type=Path, help="要分析的项目目录")
+    module_cycles_command.add_argument(
+        "module", help="模块 ID 或精确项目相对路径，例如 sample_store.checkout"
+    )
+    module_cycles_command.add_argument(
+        "--limit",
+        type=_positive_int,
+        default=10,
+        metavar="数量",
+        help="最多列出的闭合循环数量（默认：10）",
+    )
+    module_cycles_command.add_argument(
+        "--format",
+        choices=("text", "markdown"),
+        default="text",
+        help="输出格式（默认：text）",
+    )
+    module_cycles_command.add_argument(
+        "--out", type=Path, metavar="报告路径", help="将报告写入项目目录之外的文件"
+    )
+
     module_impact_command = commands.add_parser(
         "module-impact", help="分析指定模块的依赖方及影响范围"
     )
@@ -2076,7 +2106,11 @@ def _write_symbol_context_pack(index_path: Path, output: Path, content: str) -> 
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     arguments = sys.argv[1:] if argv is None else argv
-    if arguments and arguments[0] in {"focused-map", "revision-dependency-diff"}:
+    if arguments and arguments[0] in {
+        "focused-map",
+        "revision-dependency-diff",
+        "module-cycles",
+    }:
         parser.chinese_errors = True
     args = parser.parse_args(arguments)
     try:
@@ -2850,6 +2884,38 @@ def main(argv: list[str] | None = None) -> int:
                 output.parent.mkdir(parents=True, exist_ok=True)
                 output.write_text(contents, encoding="utf-8")
                 print(f"已写入模块依赖路径：{output}")
+            else:
+                print(contents, end="")
+            return 0
+        if args.command == "module-cycles":
+            from atlas.module_cycle_reading_list import (
+                analyze as analyze_module_cycles,
+            )
+            from atlas.module_cycle_reading_list import (
+                render_markdown as render_module_cycles_markdown,
+            )
+            from atlas.module_cycle_reading_list import (
+                render_text as render_module_cycles_text,
+            )
+
+            root = args.project.expanduser().resolve()
+            if not root.is_dir():
+                parser.error(f"项目目录不存在或不是目录：{root}")
+            if args.out is not None:
+                output = args.out.expanduser().resolve()
+                if output == root or root in output.parents:
+                    parser.error("报告输出路径必须位于被分析项目目录之外")
+
+            report = analyze_module_cycles(root, args.module, limit=args.limit)
+            contents = (
+                render_module_cycles_markdown(report)
+                if args.format == "markdown"
+                else render_module_cycles_text(report)
+            )
+            if args.out is not None:
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(contents, encoding="utf-8")
+                print(f"已写入模块循环阅读清单：{output}")
             else:
                 print(contents, end="")
             return 0
@@ -3821,6 +3887,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(
                 f"无法读取索引或写入 Markdown 文件：{error.filename or args.atlas}"
             )
+        if args.command == "module-cycles" and isinstance(error, OSError):
+            parser.error(f"无法读取项目或写入报告：{error.filename or args.project}")
         parser.error(str(error))
     return 2
 

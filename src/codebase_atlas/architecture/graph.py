@@ -6,6 +6,74 @@ from collections import defaultdict
 from typing import Any
 
 
+def cycle_info(
+    edges: list[dict[str, Any]],
+) -> tuple[set[str], set[tuple[str, str]]]:
+    """Return nodes and edges that participate in directed dependency cycles."""
+    adjacency: dict[str, list[str]] = defaultdict(list)
+    reverse_adjacency: dict[str, list[str]] = defaultdict(list)
+    nodes: set[str] = set()
+    for edge in edges:
+        source = edge["source"]
+        target = edge["target"]
+        nodes.update((source, target))
+        adjacency[source].append(target)
+        reverse_adjacency[target].append(source)
+
+    visited: set[str] = set()
+    finished: list[str] = []
+    for node in sorted(nodes):
+        if node in visited:
+            continue
+        visited.add(node)
+        stack = [(node, iter(adjacency[node]))]
+        while stack:
+            current, neighbors = stack[-1]
+            target = next(neighbors, None)
+            if target is None:
+                finished.append(current)
+                stack.pop()
+            elif target not in visited:
+                visited.add(target)
+                stack.append((target, iter(adjacency[target])))
+
+    component_by_node: dict[str, int] = {}
+    components: list[list[str]] = []
+    for node in reversed(finished):
+        if node in component_by_node:
+            continue
+        component_id = len(components)
+        component = []
+        stack = [node]
+        component_by_node[node] = component_id
+        while stack:
+            current = stack.pop()
+            component.append(current)
+            for source in reverse_adjacency[current]:
+                if source not in component_by_node:
+                    component_by_node[source] = component_id
+                    stack.append(source)
+        components.append(component)
+
+    cyclic_components = {
+        index
+        for index, component in enumerate(components)
+        if len(component) > 1 or any(node in adjacency[node] for node in component)
+    }
+    cyclic_nodes = {
+        node
+        for node, component_id in component_by_node.items()
+        if component_id in cyclic_components
+    }
+    cyclic_edges = {
+        (edge["source"], edge["target"])
+        for edge in edges
+        if component_by_node[edge["source"]] == component_by_node[edge["target"]]
+        and component_by_node[edge["source"]] in cyclic_components
+    }
+    return cyclic_nodes, cyclic_edges
+
+
 def _clusters(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     packages: dict[str, list[str]] = defaultdict(list)
     for node in nodes:

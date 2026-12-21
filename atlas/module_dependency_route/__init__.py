@@ -229,9 +229,7 @@ def render_text(report: dict[str, Any]) -> str:
                         "statement": edge.get("statement", ""),
                     }
                 ]
-            evidence = "；".join(
-                _reference_label(item) for item in references
-            )
+            evidence = "；".join(_reference_label(item) for item in references)
             lines.append(f"  {edge['source']} → {edge['target']}（{evidence}）")
     lines.extend(report.get("diagnostics", []))
     return "\n".join(lines) + "\n"

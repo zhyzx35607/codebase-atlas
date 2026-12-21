@@ -78,6 +78,8 @@ def _write_project(project: Path) -> None:
             "    return get_price() + PRICE\n"
         ),
         "service.py": "from .catalog import PRICE\n\ndef get_price():\n    return PRICE\n",
+        "cycle_a.py": "from .cycle_b import relay\n",
+        "cycle_b.py": "from .cycle_a import relay\nfrom .catalog import PRICE\n",
     }
     for filename, contents in modules.items():
         (package / filename).write_text(contents, encoding="utf-8")
@@ -149,10 +151,9 @@ def _assert_report_edges(
                 )
 
         first_reference = references[0]
-        if (
-            edge.get("line") != first_reference.get("line")
-            or edge.get("statement") != first_reference.get("statement")
-        ):
+        if edge.get("line") != first_reference.get("line") or edge.get(
+            "statement"
+        ) != first_reference.get("statement"):
             raise AssertionError(f"路径边摘要与引用不一致：{edge!r}")
 
 
@@ -208,9 +209,7 @@ def _assert_no_absolute_paths(
 def main() -> int:
     atlas_executable = shutil.which("atlas")
     if atlas_executable is None:
-        raise RuntimeError(
-            "当前 PATH 中找不到 atlas；请先激活已安装正式 CLI 的环境。"
-        )
+        raise RuntimeError("当前 PATH 中找不到 atlas；请先激活已安装正式 CLI 的环境。")
 
     temporary_base = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).resolve()
     temporary_base.mkdir(parents=True, exist_ok=True)
@@ -228,6 +227,30 @@ def main() -> int:
 
             outside = temporary_root / "outside-repository"
             outside.mkdir()
+            help_result = _run(
+                [atlas_executable, "--help"],
+                cwd=outside,
+                environment=environment,
+                temporary_root=temporary_root,
+            )
+            if (
+                "module-route" not in help_result.stdout
+                or "静态依赖路径" not in help_result.stdout
+            ):
+                raise AssertionError(
+                    f"正式 CLI 帮助缺少中文命令说明：{help_result.stdout}"
+                )
+            route_help = _run(
+                [atlas_executable, "module-route", "--help"],
+                cwd=outside,
+                environment=environment,
+                temporary_root=temporary_root,
+            )
+            if "起始模块 ID 或项目相对路径" not in route_help.stdout:
+                raise AssertionError(
+                    f"路径查询帮助缺少中文参数说明：{route_help.stdout}"
+                )
+
             project = temporary_root / "project"
             project.mkdir()
             _write_project(project)
@@ -282,6 +305,32 @@ def main() -> int:
                 source_snapshot=source_snapshot_before,
                 expected_path=[],
                 expected_relationship="no_path",
+            )
+            cycle = _query(
+                atlas_executable,
+                project,
+                "shop.cycle_a",
+                "shop.catalog",
+                cwd=outside,
+                environment=environment,
+                temporary_root=temporary_root,
+                scanned_modules=scanned_modules,
+                source_snapshot=source_snapshot_before,
+                expected_path=["shop.cycle_a", "shop.cycle_b", "shop.catalog"],
+                expected_relationship="indirect_dependency",
+            )
+            reverse_cycle = _query(
+                atlas_executable,
+                project,
+                "shop.cycle_b",
+                "shop.cycle_a",
+                cwd=outside,
+                environment=environment,
+                temporary_root=temporary_root,
+                scanned_modules=scanned_modules,
+                source_snapshot=source_snapshot_before,
+                expected_path=["shop.cycle_b", "shop.cycle_a"],
+                expected_relationship="direct_dependency",
             )
 
             text_result = _run(
@@ -391,7 +440,8 @@ def main() -> int:
                     path
                     for path in source_snapshot_before.keys()
                     | source_snapshot_after.keys()
-                    if source_snapshot_before.get(path) != source_snapshot_after.get(path)
+                    if source_snapshot_before.get(path)
+                    != source_snapshot_after.get(path)
                 )
                 raise AssertionError(f"查询前后源码快照发生变化：{changed_paths!r}")
 
@@ -399,6 +449,8 @@ def main() -> int:
                 "direct_route": direct["path"],
                 "shortest_route_over_longer_alternative": indirect["path"],
                 "unreachable_relationship": unreachable["relationship"],
+                "cycle_route": cycle["path"],
+                "reverse_cycle_route": reverse_cycle["path"],
                 "text_route": indirect["path"],
                 "markdown_stdout_file_equal": True,
                 "source_snapshot_unchanged": True,
@@ -430,7 +482,9 @@ def main() -> int:
     print(
         f"源码快照核验：前后完全一致，共 {verified['source_files_checked']} 个 Python 文件。"
     )
-    print("所有命令、退出码及脱敏输出已保存至：$TMPDIR/module_dependency_path_smoke.json")
+    print(
+        "所有命令、退出码及脱敏输出已保存至：$TMPDIR/module_dependency_path_smoke.json"
+    )
     return 0
 
 

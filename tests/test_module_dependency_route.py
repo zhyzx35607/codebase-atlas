@@ -162,9 +162,7 @@ def test_module_route_cli_formats_text_json_and_markdown(tmp_path: Path) -> None
     assert report["relationship"] == "indirect_dependency"
     assert report["hops"] == 2
 
-    markdown_result = _run(
-        project, "app.source", "app.target", "--format", "markdown"
-    )
+    markdown_result = _run(project, "app.source", "app.target", "--format", "markdown")
     assert markdown_result.returncode == 0, markdown_result.stderr
     assert "# 模块依赖路径阅读清单" in markdown_result.stdout
     assert "- 关系类型：间接依赖" in markdown_result.stdout
@@ -200,7 +198,9 @@ def test_module_route_cli_formats_text_json_and_markdown(tmp_path: Path) -> None
     assert unreachable_text.returncode == 0, unreachable_text.stderr
     assert "关系类型：无路径" in unreachable_text.stdout
     assert "总跳数：无路径" in unreachable_text.stdout
-    assert "当前已分析范围内未找到从 app.target 到 app.source" in unreachable_text.stdout
+    assert (
+        "当前已分析范围内未找到从 app.target 到 app.source" in unreachable_text.stdout
+    )
 
 
 def test_module_route_keeps_all_reference_locations_for_each_hop(
@@ -313,9 +313,7 @@ def test_module_route_keeps_dependency_without_source_line(
             "path": "app/source.py",
             "line": None,
             "statement": "",
-            "references": [
-                {"path": "app/source.py", "line": None, "statement": ""}
-            ],
+            "references": [{"path": "app/source.py", "line": None, "statement": ""}],
         }
     ]
 

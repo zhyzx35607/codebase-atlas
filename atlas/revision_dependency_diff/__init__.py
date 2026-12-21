@@ -14,7 +14,7 @@ from codebase_atlas.architecture.graph import build_graph
 
 _SCHEMA = "codebase-atlas.revision-dependency-diff.v1"
 _SUPPORTED_SUFFIXES = {".py", ".rs"}
-_SOURCE_SUFFIXES = {
+_SOURCE_SUFFIXES = _SUPPORTED_SUFFIXES | {
     ".bash",
     ".c",
     ".cc",
@@ -201,7 +201,7 @@ def _tree_unanalyzed(
         if not entry:
             continue
         metadata, raw_path = entry.split(b"\t", 1)
-        _, object_type, object_id = metadata.split()
+        _, object_type, _object_id = metadata.split()
         relative_name = raw_path.decode("utf-8", errors="surrogateescape")
         relative = PurePosixPath(relative_name)
         if (
@@ -237,20 +237,44 @@ def _uncertain_module_ids(
 ) -> set[str]:
     """Find modules whose edge changes may be hidden by an unindexed source."""
     uncertain_ids = set(parser_error_ids)
-    unsupported_stems = {
-        PurePosixPath(item["path"]).with_suffix("").as_posix()
-        for item in unanalyzed
-        if item["reason"].startswith("unsupported_language:")
+    indexed_revisions = dict(zip(("base", "head"), indexes))
+    analyzed_ids = {
+        label: {
+            str(module["id"])
+            for module in index.get("modules", [])
+            if module.get("id") is not None and not module.get("error")
+        }
+        for label, index in indexed_revisions.items()
     }
-    if not unsupported_stems:
-        return uncertain_ids
-
-    for index in indexes:
-        for module in index.get("modules", []):
+    unsupported_paths = {
+        label: {
+            item["path"]
+            for item in unanalyzed
+            if item["revision"] == label
+            and item["reason"].startswith("unsupported_language:")
+        }
+        for label in indexed_revisions
+    }
+    modules = [module for index in indexes for module in index.get("modules", [])]
+    for label, other_label in (("base", "head"), ("head", "base")):
+        unindexed_paths = {
+            item["path"]
+            for item in unanalyzed
+            if item["revision"] == label and item["reason"].startswith("not_indexed:")
+        }
+        unsupported_stems = {
+            PurePosixPath(path).with_suffix("").as_posix()
+            for path in unsupported_paths[label] - unsupported_paths[other_label]
+        }
+        for module in modules:
             module_id = module.get("id")
             module_path = str(module.get("path", "")).replace("\\", "/")
             module_stem = PurePosixPath(module_path).with_suffix("").as_posix()
-            if module_id is not None and module_stem in unsupported_stems:
+            if (
+                module_id is not None
+                and str(module_id) not in analyzed_ids[label]
+                and (module_path in unindexed_paths or module_stem in unsupported_stems)
+            ):
                 uncertain_ids.add(str(module_id))
     return uncertain_ids
 
@@ -266,7 +290,9 @@ def _renamed_unanalyzed_module_ids(
     uncertain_paths = {
         (item["revision"], item["path"])
         for item in unanalyzed
-        if item["reason"].startswith(("unsupported_language:", "not_indexed:"))
+        if item["reason"].startswith(
+            ("unsupported_language:", "not_indexed:", "parse_error:")
+        )
     }
     if not uncertain_paths:
         return set()
@@ -294,6 +320,14 @@ def _renamed_unanalyzed_module_ids(
             if module.get("id") is not None
         },
     }
+    analyzed_ids = {
+        label: {
+            str(module["id"])
+            for module in index.get("modules", [])
+            if module.get("id") is not None and not module.get("error")
+        }
+        for label, index in (("base", base_index), ("head", head_index))
+    }
     uncertain_ids: set[str] = set()
     position = 0
     while position < len(fields) and fields[position]:
@@ -307,9 +341,15 @@ def _renamed_unanalyzed_module_ids(
                 new_path,
             ) not in uncertain_paths:
                 continue
-            for revision, path in (("base", old_path), ("head", new_path)):
+            for revision, path, other_revision in (
+                ("base", old_path, "head"),
+                ("head", new_path, "base"),
+            ):
                 module_id = modules_by_path[revision].get(path)
-                if module_id is not None:
+                if (
+                    module_id is not None
+                    and module_id not in analyzed_ids[other_revision]
+                ):
                     uncertain_ids.add(module_id)
         else:
             position += 1
@@ -394,8 +434,10 @@ def _edge_text(edge: dict[str, Any], *, markdown: bool = False) -> list[str]:
     source, target = edge["source"], edge["target"]
     if markdown:
         lines = [
-            f"- `{source['id']}`（`{source['path']}`） → "
-            f"`{target['id']}`（`{target['path']}`）；类型：{', '.join(edge['kinds']) or '未知'}"
+            (
+                f"- `{source['id']}`（`{source['path']}`） → "
+                f"`{target['id']}`（`{target['path']}`）；类型：{', '.join(edge['kinds']) or '未知'}"
+            )
         ]
         if edge.get("evidence"):
             lines.extend(
@@ -406,8 +448,10 @@ def _edge_text(edge: dict[str, Any], *, markdown: bool = False) -> list[str]:
             lines.append("  - 证据：无可用源码行")
         return lines
     lines = [
-        f"  {source['id']}（{source['path']}） → "
-        f"{target['id']}（{target['path']}）；类型：{', '.join(edge['kinds']) or '未知'}"
+        (
+            f"  {source['id']}（{source['path']}） → "
+            f"{target['id']}（{target['path']}）；类型：{', '.join(edge['kinds']) or '未知'}"
+        )
     ]
     if edge.get("evidence"):
         lines.extend(
@@ -423,8 +467,10 @@ def render_text(report: dict[str, Any]) -> str:
     lines = [
         "Git 版本依赖边差异",
         f"仓库：{report.get('repo', '')}",
-        f"比较：{report.get('base', '')}（{report.get('base_revision', '')}） → "
-        f"{report.get('head', '')}（{report.get('head_revision', '')}）",
+        (
+            f"比较：{report.get('base', '')}（{report.get('base_revision', '')}） → "
+            f"{report.get('head', '')}（{report.get('head_revision', '')}）"
+        ),
     ]
     for key, label in (("added", "新增依赖边"), ("removed", "移除依赖边")):
         edges = report.get(key, [])

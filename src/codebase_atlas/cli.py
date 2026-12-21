@@ -1404,6 +1404,7 @@ def _parser() -> argparse.ArgumentParser:
             "解析失败或索引范围外的文件会列为未分析。与 change-module-impact 不同，"
             "本命令比较依赖边本身，不查询变更文件的影响范围。"
         ),
+        chinese_errors=True,
     )
     revision_dependency_diff_command.add_argument(
         "--repo", type=Path, required=True, metavar="仓库目录", help="本地 Git 仓库目录"
@@ -2075,7 +2076,7 @@ def _write_symbol_context_pack(index_path: Path, output: Path, content: str) -> 
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     arguments = sys.argv[1:] if argv is None else argv
-    if arguments and arguments[0] == "focused-map":
+    if arguments and arguments[0] in {"focused-map", "revision-dependency-diff"}:
         parser.chinese_errors = True
     args = parser.parse_args(arguments)
     try:

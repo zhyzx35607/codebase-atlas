@@ -1439,15 +1439,63 @@ python scripts/smoke_git_change_impact.py
 
 ## 比较 Git 版本的模块依赖边
 
-`revision-dependency-diff` 分别扫描 `--base` 和 `--head` 指定的本地 Git 版本，比较 Python、Rust 源码中静态识别到的模块依赖边，并列出新增边与移除边。它回答“两个版本的依赖关系变了什么”，不计算某个变更文件会影响哪些模块；后者请用 `change-module-impact`，该命令按变更文件沿已有 Atlas 索引查询影响范围。
+`revision-dependency-diff` 在临时目录分别扫描 `--base` 和 `--head` 指定的本地 Git 提交树，比较两个版本中静态识别到的模块依赖边，列出新增边、移除边和未分析文件。边的方向是“依赖方模块 → 被依赖模块”，帮助审查这次提交新增了哪些模块耦合、移除了哪些耦合。命令不需要先运行 `scan`，也不读取或更新已有 Atlas 索引；分析过程不会切换分支、改写工作区源码或访问网络，未提交、已暂存和未跟踪的文件不会混入版本比较。
+
+### 安装与运行
+
+先按[安装与快速开始](#安装与快速开始)安装 Atlas 并激活虚拟环境，需要 Python 3.10 或更新版本和 Git。`--repo` 指定目标 Git 仓库，`--base` 与 `--head` 都必填，可以是本地可解析的提交哈希、分支或标签；命令不会自动获取远程分支。
 
 ```sh
-uv run atlas revision-dependency-diff --repo . --base HEAD~1 --head HEAD
-uv run atlas revision-dependency-diff --repo . --base HEAD~1 --head HEAD \
+atlas revision-dependency-diff --repo /path/to/repo --base main --head feature
+atlas revision-dependency-diff --repo /path/to/repo --base main --head feature \
   --format markdown --out /tmp/revision-dependency-diff.md
 ```
 
-示例比较当前仓库最近两次提交；也可将 `.`、`HEAD~1` 和 `HEAD` 换成目标仓库路径及实际存在的本地提交、分支或标签。报告只覆盖静态分析可识别的依赖；动态导入、条件运行时加载等关系可能缺失。非 Python/Rust 源码、解析失败或其他未分析文件不会被视为“没有依赖”，请结合报告中的未分析文件清单和 Git 差异人工复核。
+将 `/path/to/repo`、`main` 和 `feature` 换成目标仓库路径及实际存在的本地版本。使用 uv 时，在 Atlas 源码仓库根目录将命令前缀改为 `uv run atlas`。比较当前仓库最近两次提交，可使用 `--repo . --base HEAD~1 --head HEAD`；仓库只有一次提交时，应改用其他实际存在的版本。
+
+输出默认为终端文本；`--format markdown` 生成 Markdown，省略 `--out` 时打印到终端，指定 `--out PATH` 时创建父目录并写入文件。报告按新增和移除分别列出两端模块 ID、项目相对路径、关系类型及可用的源码行证据。新增边的证据来自目标版本，移除边的证据来自基准版本。例如，某次提交为 `app/api.py` 增加了到 `app/service.py` 的导入，Markdown 报告的核心内容如下：
+
+```markdown
+# Git 版本依赖边差异
+
+比较：`main`（`基准提交哈希`） → `feature`（`目标提交哈希`）
+
+## 新增依赖边（1）
+
+- `app.api`（`app/api.py`） → `app.service`（`app/service.py`）；类型：import
+  - 证据：`app/api.py:1`
+
+## 移除依赖边（0）
+
+- 无。
+
+## 未分析文件（0）
+
+- 无。
+```
+
+### 与既有影响查询的区别
+
+| 命令 | 回答的问题 | 分析依据 |
+| --- | --- | --- |
+| `revision-dependency-diff` | 两个版本新增、移除了哪些模块依赖边？ | 分别扫描两个提交树，再比较依赖图；不需要预建索引 |
+| `impact --base BASE [--head HEAD]` | 提交中变更的模块可能影响哪些直接、间接依赖者？ | Git 文件差异与目标提交树的模块依赖；不需要预建索引 |
+| `change-module-impact` | 指定文件、工作区或版本差异会影响哪些下游模块？ | Git 文件差异或 `--file`，沿已有 Atlas 索引查找依赖路径 |
+| `change-impact-query` | 文件、符号或已跟踪的工作区改动有哪些直接调用方和受影响模块？ | 已有 Atlas 索引中的符号、调用与模块关系 |
+
+例如，只修改函数中的返回值时，模块仍可能出现在 `impact` 的影响范围中，但 `revision-dependency-diff` 可以没有新增或移除的依赖边。新增边也不表示完整的受影响代码清单；如需沿变更模块反向追踪影响，请使用相应的影响查询。
+
+### 支持语言与限制
+
+本命令支持 Python（`.py`）和 Rust（`.rs`）中 Atlas 可静态解析的项目内模块关系，将已解析导入以及已解析、非启发式的静态符号引用（如调用）聚合为模块边。边以“依赖方、被依赖模块”这一有向模块对比较；导入位置移动、重复导入数量改变或同一模块对的关系类型改变，不会单独形成新增或移除边。
+
+动态导入、反射、插件注册、条件运行时加载等关系可能无法识别，报告不等同于完整调用链或运行时追踪。对于检查范围内可识别的源码，未支持语言、解析失败或未收录情况会按 `base`、`head` 分别列入“未分析文件”，并说明原因；这些文件不会被视为“没有依赖”，解析失败或语言变化导致不确定的边也不会作为确定增删报告。项目外部依赖、未纳入提交树的生成文件、排除目录和符号链接等不保证覆盖。没有新增或移除边表示未观察到可确定的有向模块对增删；请结合未分析文件清单、Git 差异和测试复核。
+
+在 Atlas 源码仓库根目录可运行真实 Git/CLI 冒烟脚本，验证两个提交的依赖边变化、Markdown 导出和工作区只读：
+
+```sh
+python scripts/smoke_revision_dependency_diff.py
+```
 
 ## 查看 Git 改动影响
 

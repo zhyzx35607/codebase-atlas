@@ -9,15 +9,13 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-MODULE_IDS = (
-    "storefront.orders",
-    "storefront.catalog",
-    "storefront.tax",
-    "warehouse.inventory",
-)
+ORDERS_PATH = "storefront/orders.py"
+CHECKOUT_PATH = "storefront/checkout.py"
+LEGACY_PATH = "warehouse/legacy.go"
 
 
 def _run(
@@ -50,7 +48,7 @@ def _git(repository: Path, environment: dict[str, str], *arguments: str) -> str:
         ["git", "-C", str(repository), *arguments],
         cwd=repository.parent,
         environment=environment,
-    ).stdout.strip()
+    ).stdout.removesuffix("\n")
 
 
 def _write(repository: Path, relative_path: str, contents: str) -> None:
@@ -65,31 +63,42 @@ def _commit(repository: Path, environment: dict[str, str], message: str) -> str:
     return _git(repository, environment, "rev-parse", "HEAD")
 
 
-def _tree_snapshot(repository: Path) -> tuple[tuple[str, str], ...]:
-    files = sorted(
-        path
-        for path in repository.rglob("*")
-        if path.is_file() and ".git" not in path.relative_to(repository).parts
-    )
-    return tuple(
-        (
-            path.relative_to(repository).as_posix(),
-            hashlib.sha256(path.read_bytes()).hexdigest(),
-        )
-        for path in files
-    )
+def _tree_snapshot(
+    repository: Path, paths: Iterable[Path]
+) -> tuple[tuple[str, str], ...]:
+    snapshot = []
+    for path in sorted(paths):
+        relative = path.relative_to(repository).as_posix()
+        if path.is_symlink():
+            snapshot.append((relative, f"symlink:{os.readlink(path)}"))
+        elif path.is_file():
+            snapshot.append((relative, hashlib.sha256(path.read_bytes()).hexdigest()))
+    return tuple(snapshot)
 
 
 def _git_state(
     repository: Path,
     environment: dict[str, str],
     *,
-    include_tree: bool,
+    smoke_root: Path | None = None,
 ) -> tuple[object, ...]:
     git_directory = Path(
         _git(repository, environment, "rev-parse", "--absolute-git-dir")
     )
-    state: tuple[object, ...] = (
+    pathspec = ["--", "."]
+    if smoke_root is None:
+        paths = (
+            path
+            for path in repository.rglob("*")
+            if ".git" not in path.relative_to(repository).parts
+        )
+    else:
+        if smoke_root.is_relative_to(repository):
+            relative = smoke_root.relative_to(repository).as_posix()
+            pathspec.append(f":(exclude,literal){relative}")
+        tracked = _git(repository, environment, "ls-files", "--cached", "-z", *pathspec)
+        paths = (repository / path for path in tracked.split("\0") if path)
+    return (
         _git(repository, environment, "branch", "--show-current"),
         _git(repository, environment, "rev-parse", "HEAD"),
         _git(
@@ -101,12 +110,11 @@ def _git_state(
             "status",
             "--porcelain=v1",
             "--untracked-files=all",
+            *pathspec,
         ),
         hashlib.sha256((git_directory / "index").read_bytes()).hexdigest(),
+        _tree_snapshot(repository, paths),
     )
-    if include_tree:
-        state += (_tree_snapshot(repository),)
-    return state
 
 
 def _run_cli_read_only(
@@ -117,11 +125,11 @@ def _run_cli_read_only(
     fixture: Path,
 ) -> subprocess.CompletedProcess[str]:
     invocation_cwd = Path.cwd()
-    workspace_before = _git_state(REPOSITORY, environment, include_tree=True)
-    fixture_before = _git_state(fixture, environment, include_tree=True)
+    workspace_before = _git_state(REPOSITORY, environment, smoke_root=cwd)
+    fixture_before = _git_state(fixture, environment)
     result = _run(command, cwd=cwd, environment=environment)
-    workspace_after = _git_state(REPOSITORY, environment, include_tree=True)
-    fixture_after = _git_state(fixture, environment, include_tree=True)
+    workspace_after = _git_state(REPOSITORY, environment, smoke_root=cwd)
+    fixture_after = _git_state(fixture, environment)
     if Path.cwd() != invocation_cwd:
         raise AssertionError(
             f"CLI 执行改变了调用方工作目录：{invocation_cwd} -> {Path.cwd()}"
@@ -176,85 +184,65 @@ def _markdown_sections(markdown: str) -> list[tuple[str, str]]:
     return sections
 
 
-def _edge_section(
-    markdown: str, *, change: str, expected_count: int
-) -> tuple[str, str]:
-    aliases = ("新增", "增加") if change == "added" else ("移除", "删除")
+def _report_section(markdown: str, label: str, expected_count: int) -> list[str]:
     matches = [
         (title, content)
         for title, content in _markdown_sections(markdown)
-        if any(alias in title for alias in aliases) and "边" in title
+        if title.startswith(label)
     ]
-    if len(matches) != 1:
-        raise AssertionError(
-            f"Markdown 中应有唯一的{change}依赖边章节：{matches!r}\n{markdown}"
-        )
-    title, content = matches[0]
-    count = re.search(r"[（(](\d+)[）)]", title)
-    if count is None or int(count.group(1)) != expected_count:
-        raise AssertionError(f"{title!r} 的边数量不是 {expected_count}：\n{markdown}")
-    return title, content
+    title = f"{label}（{expected_count}）"
+    if len(matches) != 1 or matches[0][0] != title:
+        raise AssertionError(f"Markdown 中应有唯一的 {title!r} 章节：\n{markdown}")
+    return [line for line in matches[0][1].splitlines() if line.strip()]
 
 
 def _assert_change_report(
     markdown_path: Path,
     *,
-    expected_added: str | None,
-    expected_removed: str | None,
-    added_line: int | None = None,
-    removed_line: int | None = None,
+    expected_added: tuple[str, int] | None,
+    expected_removed: tuple[str, int] | None,
+    unanalyzed_revisions: tuple[str, ...],
 ) -> None:
     markdown = markdown_path.read_text(encoding="utf-8")
-    expected_count = int(expected_added is not None)
-    added_title, added_section = _edge_section(
-        markdown, change="added", expected_count=expected_count
-    )
-    expected_count = int(expected_removed is not None)
-    removed_title, removed_section = _edge_section(
-        markdown, change="removed", expected_count=expected_count
-    )
-    if "（0）" in added_title or "(0)" in added_title:
-        if expected_added is not None:
-            raise AssertionError(f"新增边章节意外显示零条：\n{markdown}")
-    if "（0）" in removed_title or "(0)" in removed_title:
-        if expected_removed is not None:
-            raise AssertionError(f"移除边章节意外显示零条：\n{markdown}")
-
-    source = "storefront.orders"
-    expected_by_section = (
-        (added_section, expected_added, "新增"),
-        (removed_section, expected_removed, "移除"),
-    )
-    for section, target, label in expected_by_section:
-        identifiers = [module_id for module_id in MODULE_IDS if module_id in section]
-        expected_identifiers = [] if target is None else [source, target]
-        if set(identifiers) != set(expected_identifiers):
-            raise AssertionError(
-                f"{label}边模块不精确：预期 {expected_identifiers!r}，"
-                f"实际 {identifiers!r}\n{markdown}"
-            )
-        if target is not None:
-            edge_lines = [
-                line
-                for line in section.splitlines()
-                if source in line and target in line
+    for label, expected in (
+        ("新增依赖边", expected_added),
+        ("移除依赖边", expected_removed),
+    ):
+        section = _report_section(markdown, label, int(expected is not None))
+        if expected is None:
+            expected_lines = ["- 无。"]
+        else:
+            target, line = expected
+            target_path = target.replace(".", "/") + ".py"
+            expected_lines = [
+                (
+                    f"- `storefront.orders`（`{ORDERS_PATH}`） → "
+                    f"`{target}`（`{target_path}`）；类型：import"
+                ),
+                f"  - 证据：`{ORDERS_PATH}:{line}`",
             ]
-            if len(edge_lines) != 1:
-                raise AssertionError(
-                    f"{label}边应恰好出现一次：{source} -> {target}\n{markdown}"
-                )
+        if section != expected_lines:
+            raise AssertionError(
+                f"{label}应包含 {expected_lines!r}，实际为 {section!r}：\n{markdown}"
+            )
 
-    evidence_checks = (
-        (added_section, expected_added, added_line, "新增"),
-        (removed_section, expected_removed, removed_line, "移除"),
-    )
-    for section, target, line, label in evidence_checks:
-        if target is not None and line is not None:
-            evidence = f"storefront/orders.py:{line}"
-            if evidence not in section:
-                raise AssertionError(
-                    f"{label}边缺少精确源码行证据 {evidence!r}：\n{markdown}"
-                )
+    expected_unanalyzed = []
+    for revision in unanalyzed_revisions:
+        expected_unanalyzed.extend(
+            (
+                re.escape(f"- `{revision}`：`{CHECKOUT_PATH}` — parse_error: ")
+                + r"\S.*",
+                re.escape(
+                    f"- `{revision}`：`{LEGACY_PATH}` — unsupported_language: .go"
+                ),
+            )
+        )
+    section = _report_section(markdown, "未分析文件", len(expected_unanalyzed))
+    if len(section) != len(expected_unanalyzed) or any(
+        re.fullmatch(pattern, line) is None
+        for pattern, line in zip(expected_unanalyzed, section)
+    ):
+        raise AssertionError(f"未分析文件的版本、路径或原因不符合预期：\n{markdown}")
 
 
 def _make_fixture(
@@ -283,15 +271,16 @@ def _make_fixture(
     )
     _write(
         fixture,
-        "storefront/orders.py",
+        ORDERS_PATH,
         "import storefront.catalog\nfrom storefront.tax import calculate_tax\n",
     )
+    _write(fixture, CHECKOUT_PATH, "import storefront.catalog\n")
     base = _commit(fixture, environment, "建立基础依赖")
     _git(fixture, environment, "branch", "-M", "main")
 
     _write(
         fixture,
-        "storefront/orders.py",
+        ORDERS_PATH,
         "import storefront.catalog\n"
         "from storefront.tax import calculate_tax\n"
         "from warehouse.inventory import reserve_stock\n",
@@ -300,15 +289,17 @@ def _make_fixture(
 
     _write(
         fixture,
-        "storefront/orders.py",
+        ORDERS_PATH,
         "import storefront.catalog\nfrom warehouse.inventory import reserve_stock\n",
     )
-    removal = _commit(fixture, environment, "移除税务依赖")
+    _write(fixture, CHECKOUT_PATH, "def checkout(:\n    pass\n")
+    _write(fixture, LEGACY_PATH, "package warehouse\n")
+    removal = _commit(fixture, environment, "移除税务依赖并加入无法分析的源码")
 
     _write(
         fixture,
-        "storefront/orders.py",
-        "# 订单依赖保持不变。\n"
+        ORDERS_PATH,
+        "# from storefront.tax import calculate_tax\n"
         "import storefront.catalog\n"
         "from warehouse.inventory import reserve_stock\n",
     )
@@ -324,7 +315,7 @@ def _make_fixture(
 
 
 def main() -> int:
-    temporary_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir()))
+    temporary_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).resolve()
     temporary_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
         prefix="atlas-revision-dependency-diff-", dir=temporary_root
@@ -337,7 +328,7 @@ def main() -> int:
         environment["PYTHONDONTWRITEBYTECODE"] = "1"
         environment["GIT_CONFIG_NOSYSTEM"] = "1"
         environment["GIT_OPTIONAL_LOCKS"] = "0"
-        environment["UV_CACHE_DIR"] = str(root / "uv-cache")
+        environment.setdefault("UV_CACHE_DIR", str(root / "uv-cache"))
         environment["PIP_CACHE_DIR"] = str(root / "pip-cache")
         for variable in ("TMPDIR", "TEMP", "TMP"):
             environment[variable] = str(root)
@@ -383,14 +374,14 @@ def main() -> int:
         added_line = _source_line(
             fixture,
             comments_only,
-            "storefront/orders.py",
+            ORDERS_PATH,
             "from warehouse.inventory import reserve_stock",
             environment,
         )
         removed_line = _source_line(
             fixture,
             base,
-            "storefront/orders.py",
+            ORDERS_PATH,
             "from storefront.tax import calculate_tax",
             environment,
         )
@@ -428,10 +419,9 @@ def main() -> int:
             )
         _assert_change_report(
             first_report,
-            expected_added="warehouse.inventory",
-            expected_removed="storefront.tax",
-            added_line=added_line,
-            removed_line=removed_line,
+            expected_added=("warehouse.inventory", added_line),
+            expected_removed=("storefront.tax", removed_line),
+            unanalyzed_revisions=("head",),
         )
 
         comment_report = root / "comment-only.md"
@@ -461,11 +451,12 @@ def main() -> int:
             comment_report,
             expected_added=None,
             expected_removed=None,
+            unanalyzed_revisions=("base", "head"),
         )
 
     print(
-        "依赖边差异冒烟通过：已安装正式 CLI 准确报告新增/移除边和源码行，"
-        "并忽略仅注释变化。"
+        "依赖边差异冒烟通过：已安装正式 CLI 准确报告新增/移除边、源码行和未分析文件，"
+        "并忽略仅注释变化及无法确定的移除边。"
     )
     return 0
 

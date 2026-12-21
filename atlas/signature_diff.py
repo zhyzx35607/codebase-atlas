@@ -23,6 +23,31 @@ def compare(
     return compare_python_versions(repo, base, head, paths=paths or None)
 
 
+def _display_report(report: dict[str, Any]) -> dict[str, Any]:
+    changes = report.get("changes")
+    if not isinstance(changes, list):
+        return report
+
+    display_changes = []
+    for change in changes:
+        if not isinstance(change, dict):
+            display_changes.append(change)
+            continue
+        display_change = dict(change)
+        module = display_change.get("module")
+        name = display_change.get("name")
+        if (
+            display_change.get("kind") == "函数"
+            and isinstance(module, str)
+            and isinstance(name, str)
+            and "." not in name
+            and module.rsplit(".", 1)[-1] == name
+        ):
+            display_change["module"] = module.rpartition(".")[0]
+        display_changes.append(display_change)
+    return {**report, "changes": display_changes}
+
+
 def _with_title(content: str) -> str:
     lines = content.splitlines()
     if lines:
@@ -33,11 +58,11 @@ def _with_title(content: str) -> str:
 
 
 def render_terminal(report: dict[str, Any]) -> str:
-    return _with_title(render_api_diff_terminal(report))
+    return _with_title(render_api_diff_terminal(_display_report(report)))
 
 
 def render_markdown(report: dict[str, Any]) -> str:
-    return _with_title(render_api_diff_markdown(report))
+    return _with_title(render_api_diff_markdown(_display_report(report)))
 
 
 def render_json(report: dict[str, Any]) -> str:

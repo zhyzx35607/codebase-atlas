@@ -75,6 +75,13 @@ def test_module_route_resolves_module_ids_and_normalized_relative_paths(
             "path": "app/source.py",
             "line": 2,
             "statement": "from .branch_two import relay",
+            "references": [
+                {
+                    "path": "app/source.py",
+                    "line": 2,
+                    "statement": "from .branch_two import relay",
+                }
+            ],
         },
         {
             "source": "app.branch_two",
@@ -82,6 +89,13 @@ def test_module_route_resolves_module_ids_and_normalized_relative_paths(
             "path": "app/branch_two.py",
             "line": 1,
             "statement": "from .target import finish",
+            "references": [
+                {
+                    "path": "app/branch_two.py",
+                    "line": 1,
+                    "statement": "from .target import finish",
+                }
+            ],
         },
     ]
 
@@ -106,8 +120,8 @@ def test_module_route_handles_same_module_cycles_and_unreachable_target(
     assert unreachable["edges"] == []
     assert unreachable["diagnostics"] == [
         (
-            "无路径：未找到从 app.source 到 app.isolated 的静态导入依赖路径。"
-            "当前分析仅覆盖可静态解析到项目内 Python 模块的导入。"
+            "无路径：当前已分析范围内未找到从 app.source 到 app.isolated "
+            "的静态导入依赖路径。分析范围仅覆盖可静态解析到项目内 Python 模块的导入。"
         )
     ]
 
@@ -116,13 +130,13 @@ def test_module_route_handles_same_module_cycles_and_unreachable_target(
     assert reverse["edges"] == []
     assert reverse["diagnostics"] == [
         (
-            "无路径：未找到从 app.target 到 app.source 的静态导入依赖路径。"
-            "当前分析仅覆盖可静态解析到项目内 Python 模块的导入。"
+            "无路径：当前已分析范围内未找到从 app.target 到 app.source "
+            "的静态导入依赖路径。分析范围仅覆盖可静态解析到项目内 Python 模块的导入。"
         )
     ]
 
 
-def test_module_route_cli_formats_text_and_json(tmp_path: Path) -> None:
+def test_module_route_cli_formats_text_json_and_markdown(tmp_path: Path) -> None:
     project = tmp_path / "project"
     project.mkdir()
     _create_project(project)
@@ -136,6 +150,7 @@ def test_module_route_cli_formats_text_and_json(tmp_path: Path) -> None:
         "app.source → app.branch_two（app/source.py:2，"
         "from .branch_two import relay）" in text_result.stdout
     )
+    assert "`app/source.py:2`" not in text_result.stdout
 
     json_result = _run(project, "app.source", "app.target", "--format", "json")
     assert json_result.returncode == 0, json_result.stderr
@@ -146,6 +161,28 @@ def test_module_route_cli_formats_text_and_json(tmp_path: Path) -> None:
     assert len(report["edges"]) == 2
     assert report["relationship"] == "indirect_dependency"
     assert report["hops"] == 2
+
+    markdown_result = _run(
+        project, "app.source", "app.target", "--format", "markdown"
+    )
+    assert markdown_result.returncode == 0, markdown_result.stderr
+    assert "# 模块依赖路径阅读清单" in markdown_result.stdout
+    assert "- 关系类型：间接依赖" in markdown_result.stdout
+    assert "`app.source` → `app.branch_two`" in markdown_result.stdout
+    assert "`app/source.py:2`" in markdown_result.stdout
+
+    markdown_path = tmp_path / "阅读清单.md"
+    written_markdown = _run(
+        project,
+        "app.source",
+        "app.target",
+        "--format",
+        "markdown",
+        "--out",
+        str(markdown_path),
+    )
+    assert written_markdown.returncode == 0, written_markdown.stderr
+    assert markdown_path.read_text(encoding="utf-8") == markdown_result.stdout
 
     direct_result = _run(project, "app.branch_two", "app.target", "--format", "json")
     assert direct_result.returncode == 0, direct_result.stderr
@@ -163,7 +200,41 @@ def test_module_route_cli_formats_text_and_json(tmp_path: Path) -> None:
     assert unreachable_text.returncode == 0, unreachable_text.stderr
     assert "关系类型：无路径" in unreachable_text.stdout
     assert "总跳数：无路径" in unreachable_text.stdout
-    assert "无路径：未找到从 app.target 到 app.source" in unreachable_text.stdout
+    assert "当前已分析范围内未找到从 app.target 到 app.source" in unreachable_text.stdout
+
+
+def test_module_route_keeps_all_reference_locations_for_each_hop(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "project"
+    package = project / "app"
+    package.mkdir(parents=True)
+    modules = {
+        "__init__.py": "",
+        "source.py": "from .target import first\nfrom .target import second\n",
+        "target.py": "first = 1\nsecond = 2\n",
+    }
+    for filename, source in modules.items():
+        (package / filename).write_text(source, encoding="utf-8")
+
+    report = analyze(project, "app.source", "app.target")
+    assert report["edges"][0]["references"] == [
+        {
+            "path": "app/source.py",
+            "line": 1,
+            "statement": "from .target import first",
+        },
+        {
+            "path": "app/source.py",
+            "line": 2,
+            "statement": "from .target import second",
+        },
+    ]
+
+    result = _run(project, "app.source", "app.target", "--format", "markdown")
+    assert result.returncode == 0, result.stderr
+    assert "`app/source.py:1`" in result.stdout
+    assert "`app/source.py:2`" in result.stdout
 
 
 def test_module_route_chooses_stable_shortest_path(tmp_path: Path) -> None:
@@ -242,6 +313,9 @@ def test_module_route_keeps_dependency_without_source_line(
             "path": "app/source.py",
             "line": None,
             "statement": "",
+            "references": [
+                {"path": "app/source.py", "line": None, "statement": ""}
+            ],
         }
     ]
 

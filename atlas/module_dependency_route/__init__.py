@@ -89,7 +89,7 @@ def analyze(root: str | Path, source: str, target: str) -> dict[str, Any]:
                 else ""
             ),
         }
-        _keep_first_edge(edge, edges_by_pair)
+        _keep_edge_reference(edge, edges_by_pair)
 
     for module_id, module in modules.items():
         for imported in module.get("imports", []):
@@ -121,8 +121,8 @@ def analyze(root: str | Path, source: str, target: str) -> dict[str, Any]:
             "edges": [],
             "diagnostics": [
                 (
-                    f"无路径：未找到从 {source_id} 到 {target_id} 的静态导入依赖路径。"
-                    "当前分析仅覆盖可静态解析到项目内 Python 模块的导入。"
+                    f"无路径：当前已分析范围内未找到从 {source_id} 到 {target_id} "
+                    "的静态导入依赖路径。分析范围仅覆盖可静态解析到项目内 Python 模块的导入。"
                 )
             ],
         }
@@ -145,18 +145,135 @@ def analyze(root: str | Path, source: str, target: str) -> dict[str, Any]:
     }
 
 
+def _reference_order(reference: dict[str, Any]) -> tuple[str, int, str]:
+    line = reference["line"] if isinstance(reference["line"], int) else 0
+    return reference["path"] or "", line, reference["statement"]
+
+
 def _edge_order(edge: dict[str, Any]) -> tuple[str, str, int, str]:
-    line = edge["line"] if isinstance(edge["line"], int) else 0
-    return edge["target"], edge["path"] or "", line, edge["statement"]
+    reference = edge["references"][0]
+    line = reference["line"] if isinstance(reference["line"], int) else 0
+    return edge["target"], reference["path"] or "", line, reference["statement"]
 
 
-def _keep_first_edge(
+def _keep_edge_reference(
     edge: dict[str, Any], edges_by_pair: dict[tuple[str, str], dict[str, Any]]
 ) -> None:
     pair = (edge["source"], edge["target"])
     current = edges_by_pair.get(pair)
-    if current is None or _edge_order(edge) < _edge_order(current):
+    reference = {
+        "path": edge["path"],
+        "line": edge["line"],
+        "statement": edge["statement"],
+    }
+    if current is None:
+        edge["references"] = [reference]
         edges_by_pair[pair] = edge
+        return
+
+    references = current["references"]
+    if reference not in references:
+        references.append(reference)
+        references.sort(key=_reference_order)
+    first_reference = references[0]
+    current.update(first_reference)
+
+
+def _reference_label(reference: dict[str, Any], *, markdown: bool = False) -> str:
+    path = reference.get("path")
+    line = reference.get("line")
+    if path and isinstance(line, int):
+        location = f"{path}:{line}"
+        if markdown:
+            location = f"`{location}`"
+    elif path:
+        location = f"{path}，行号不可用"
+    else:
+        location = "源码位置信息不可用"
+    statement = reference.get("statement")
+    return f"{location}，{statement}" if statement else location
+
+
+def _relationship(path: list[str], edges: list[dict[str, Any]]) -> str:
+    if not path:
+        return "无路径"
+    if not edges:
+        return "同一模块"
+    if len(edges) == 1:
+        return "直接依赖"
+    return "间接依赖"
+
+
+def render_text(report: dict[str, Any]) -> str:
+    """Render a dependency route with every known import location."""
+    path = report["path"]
+    edges = report["edges"]
+    hops: int | str = len(edges) if path else "无路径"
+    lines = [
+        f"模块依赖路径：{report['source']['id']} → {report['target']['id']}",
+        f"关系类型：{_relationship(path, edges)}",
+        f"总跳数：{hops}",
+        f"源模块：{report['source']['id']}（{report['source'].get('path') or '源码路径不可用'}）",
+        f"目标模块：{report['target']['id']}（{report['target'].get('path') or '源码路径不可用'}）",
+        f"路径：{' → '.join(path) if path else '（无）'}",
+    ]
+    if edges:
+        lines.append("依赖边：")
+        for edge in edges:
+            references = edge.get("references", [])
+            if not references:
+                references = [
+                    {
+                        "path": edge.get("path"),
+                        "line": edge.get("line"),
+                        "statement": edge.get("statement", ""),
+                    }
+                ]
+            evidence = "；".join(
+                _reference_label(item) for item in references
+            )
+            lines.append(f"  {edge['source']} → {edge['target']}（{evidence}）")
+    lines.extend(report.get("diagnostics", []))
+    return "\n".join(lines) + "\n"
+
+
+def render_markdown(report: dict[str, Any]) -> str:
+    """Render the terminal route details as a Markdown reading list."""
+    path = report["path"]
+    edges = report["edges"]
+    hops: int | str = len(edges) if path else "无路径"
+    lines = [
+        "# 模块依赖路径阅读清单",
+        "",
+        f"- 关系类型：{_relationship(path, edges)}",
+        f"- 总跳数：{hops}",
+        f"- 源模块：`{report['source']['id']}`（`{report['source'].get('path') or '源码路径不可用'}`）",
+        f"- 目标模块：`{report['target']['id']}`（`{report['target'].get('path') or '源码路径不可用'}`）",
+        f"- 路径：{' → '.join(f'`{module}`' for module in path) if path else '（无）'}",
+        "",
+        "## 逐跳阅读位置",
+        "",
+    ]
+    if edges:
+        for edge in edges:
+            references = edge.get("references", [])
+            if not references:
+                references = [
+                    {
+                        "path": edge.get("path"),
+                        "line": edge.get("line"),
+                        "statement": edge.get("statement", ""),
+                    }
+                ]
+            evidence = "；".join(
+                _reference_label(item, markdown=True) for item in references
+            )
+            lines.append(f"- `{edge['source']}` → `{edge['target']}`：{evidence}")
+    else:
+        lines.append("无路径。" if not path else "同一模块，无需跨模块跳转。")
+    if report.get("diagnostics"):
+        lines.extend(["", "## 说明", "", *report["diagnostics"]])
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def _source_line(
@@ -183,4 +300,4 @@ def _source_line(
     return ""
 
 
-__all__ = ["analyze"]
+__all__ = ["analyze", "render_markdown", "render_text"]

@@ -201,8 +201,8 @@ def main() -> int:
             raise AssertionError(f"反向查询应为无路径：{reverse!r}")
         if reverse.get("diagnostics") != [
             (
-                "无路径：未找到从 app.result 到 app.entry 的静态导入依赖路径。"
-                "当前分析仅覆盖可静态解析到项目内 Python 模块的导入。"
+                "无路径：当前已分析范围内未找到从 app.result 到 app.entry "
+                "的静态导入依赖路径。分析范围仅覆盖可静态解析到项目内 Python 模块的导入。"
             )
         ]:
             raise AssertionError(f"反向查询应说明无路径原因：{reverse!r}")

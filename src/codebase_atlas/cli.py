@@ -905,15 +905,24 @@ def _parser() -> argparse.ArgumentParser:
         "module-route",
         aliases=("module-dependency-route",),
         help="查询两个模块之间的静态依赖路径",
+        description=(
+            "从起始模块沿导入方向查询到目标模块的一条最短路径，并列出每跳已知源码位置。"
+            "结果仅代表当前静态分析范围内已解析的依赖。"
+        ),
+        epilog=(
+            "示例：\n"
+            "  atlas module-route ./项目 shop.checkout shop.catalog\n"
+            "  atlas module-route ./项目 shop.checkout shop.catalog --format markdown --out 阅读清单.md"
+        ),
     )
     module_route_command.add_argument("project", type=Path, help="要分析的项目目录")
     module_route_command.add_argument("source", help="起始模块 ID 或项目相对路径")
     module_route_command.add_argument("target", help="目标模块 ID 或项目相对路径")
     module_route_command.add_argument(
         "--format",
-        choices=("text", "json"),
+        choices=("text", "json", "markdown"),
         default="text",
-        help="输出格式（默认：text）",
+        help="输出格式：text（终端文本）、json 或 markdown 阅读清单（默认：text）",
     )
     module_route_command.add_argument("--out", type=Path, help="输出文件路径")
 
@@ -2869,7 +2878,15 @@ def main(argv: list[str] | None = None) -> int:
                 print(contents, end="")
             return 0
         if args.command in {"module-route", "module-dependency-route"}:
-            from atlas.module_dependency_route import analyze as analyze_module_route
+            from atlas.module_dependency_route import (
+                analyze as analyze_module_route,
+            )
+            from atlas.module_dependency_route import (
+                render_markdown as render_module_route_markdown,
+            )
+            from atlas.module_dependency_route import (
+                render_text as render_module_route_text,
+            )
 
             report = analyze_module_route(
                 args.project.expanduser().resolve(), args.source, args.target
@@ -2878,16 +2895,12 @@ def main(argv: list[str] | None = None) -> int:
             hops = len(report["edges"])
             if not path:
                 relationship = "no_path"
-                relationship_text = "无路径"
             elif hops == 0:
                 relationship = "same_module"
-                relationship_text = "同一模块"
             elif hops == 1:
                 relationship = "direct_dependency"
-                relationship_text = "直接依赖"
             else:
                 relationship = "indirect_dependency"
-                relationship_text = "间接依赖"
             if args.format == "json":
                 output_report = {
                     **report,
@@ -2897,38 +2910,10 @@ def main(argv: list[str] | None = None) -> int:
                 contents = (
                     json.dumps(output_report, ensure_ascii=False, indent=2) + "\n"
                 )
+            elif args.format == "markdown":
+                contents = render_module_route_markdown(report)
             else:
-                source = report["source"]
-                target = report["target"]
-                lines = [
-                    f"模块依赖路径：{source['id']} → {target['id']}",
-                    f"关系类型：{relationship_text}",
-                    f"总跳数：{hops if path else '无路径'}",
-                    f"源模块：{source['id']}（{source['path']}）",
-                    f"目标模块：{target['id']}（{target['path']}）",
-                ]
-                if path:
-                    lines.append(f"路径：{' → '.join(path)}")
-                else:
-                    lines.append("路径：（无）")
-
-                if report["edges"]:
-                    lines.append("依赖边：")
-                    for edge in report["edges"]:
-                        if isinstance(edge["line"], int):
-                            location = edge["path"] or "源码位置未知"
-                            location += f":{edge['line']}"
-                            if edge["statement"]:
-                                location += f"，{edge['statement']}"
-                        elif edge["path"]:
-                            location = f"{edge['path']}，行号不可用"
-                        else:
-                            location = "源码位置信息不可用"
-                        lines.append(
-                            f"  {edge['source']} → {edge['target']}（{location}）"
-                        )
-                lines.extend(report["diagnostics"])
-                contents = "\n".join(lines) + "\n"
+                contents = render_module_route_text(report)
 
             if args.out is not None:
                 output = args.out.expanduser()

@@ -26,7 +26,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `large-files` 按文件大小或源码行数排序，生成可筛选、可离线浏览并链接回源码的大文件审查清单。
 - 使用 `dependency-map` 为 Python 或 Rust 项目生成可编辑、可分享的 Mermaid 模块依赖图，或可离线浏览的 HTML 图表。Mermaid 节点显示直接依赖与被依赖数量，帮助定位依赖集中的模块。`graph` 还可同时导出 JSON 数据。
 - 使用 `module-deps` 查询指定模块的依赖关系，或用 `module-impact` 查找依赖该模块的直接模块；结果可在终端查看或导出。
-- 使用 `module-route` 查找两个模块之间的静态依赖路径，并以文本或 JSON 格式输出路径结果。
+- 使用 `module-route` 查找两个 Python 模块之间的静态依赖路径，并以文本、JSON 或 Markdown 格式查看或导出结果。
 - 使用 `module-cycles` 查找实际闭合且经过指定模块的静态依赖循环，可限制结果数量并导出 Markdown。
 - 使用 `change-module-impact` 按指定文件、当前工作区或 Git 基准/目标版本分析变更文件的模块影响，并可导出 Markdown 或 JSON。
 - 使用 `revision-dependency-diff` 比较两个 Git 版本的静态模块依赖边，列出新增和移除的边，并可导出 Markdown 报告。
@@ -933,16 +933,15 @@ uv run atlas module-impact examples/dependency_map/project sample_store/catalog.
 
 ## 查询模块之间的依赖路径
 
-`module-route` 从源码中的**导入方**沿着依赖方向查找目标模块，返回一条最短的静态导入路径，并标明直接依赖、间接依赖或无路径及总跳数。边的方向是“导入模块 → 被导入模块”，不是反向的“谁依赖了我”。该命令会直接分析项目源码，不依赖 `scan` 生成的索引；下面仍先运行 `scan`，演示陌生仓库常用的安装、扫描和查询流程。
+接手陌生 Python 代码库时，常要确认一个模块如何依赖到另一个模块；手动追踪多层导入容易漏掉中间模块，也容易把依赖方向看反。`module-route` 沿实际导入方向找一条最短路径，说明它是直接还是间接依赖、经过几跳，并逐跳列出导入语句及其源码位置。同一跳若有多个已识别的导入位置，会一并列出。方向是“导入模块 → 被导入模块”，不是反向的“谁依赖了我”。命令直接分析项目源码，无需先运行 `scan`。
 
-先按[安装与快速开始](#安装与快速开始)安装 Atlas，并激活安装时创建的虚拟环境。接着从仓库外运行以下完整示例：
+需要 Python 3.10 或更新版本和 Git。先按[安装与快速开始](#安装与快速开始)安装 Atlas，并在同一终端激活虚拟环境；随后可从任意目录复制运行下面的完整示例。它会在系统临时目录创建一个小型项目，不改动现有仓库。
 
-以下示例会在 `TMPDIR` 中创建一个包含三个业务模块的临时 Python 项目。`shop.app` 导入 `shop.service`，而 `shop.service` 再导入 `shop.catalog`，所以从 `shop.app` 到 `shop.catalog` 的路径为 `shop.app → shop.service → shop.catalog`：
+示例中 `shop.app` 导入 `shop.service`，而 `shop.service` 再导入 `shop.catalog`，所以从 `shop.app` 到 `shop.catalog` 的最短路径为两跳。`shop.service` 对 `shop.catalog` 有两条导入语句，可看到同一跳的多个源码位置：
 
 ```sh
 ATLAS_DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/atlas-module-route.XXXXXX")
 PROJECT="$ATLAS_DEMO_DIR/project"
-INDEX="$ATLAS_DEMO_DIR/index"
 mkdir -p "$PROJECT/shop"
 cat > "$PROJECT/shop/__init__.py" <<'PY'
 PY
@@ -951,37 +950,32 @@ from .service import get_price
 PY
 cat > "$PROJECT/shop/service.py" <<'PY'
 from .catalog import PRICE
+from .catalog import CURRENCY
 
 def get_price():
     return PRICE
 PY
 cat > "$PROJECT/shop/catalog.py" <<'PY'
 PRICE = 12
+CURRENCY = "USD"
 PY
 
 cd "$ATLAS_DEMO_DIR"
-atlas scan "$PROJECT" --out "$INDEX"
-atlas module-route "$PROJECT" shop.app shop.catalog
-atlas module-route "$PROJECT" shop.app shop.catalog --format json
+atlas module-route "$PROJECT" shop.app shop.catalog --format markdown
+atlas module-route "$PROJECT" shop.app shop.catalog --format markdown \
+  --out "$ATLAS_DEMO_DIR/module-route.md"
+cat "$ATLAS_DEMO_DIR/module-route.md"
 ```
 
-第一条查询会显示 `shop.app → shop.service → shop.catalog`，关系类型为“间接依赖”，总跳数为 `2`；若从 `shop.app` 查询到直接导入的模块，则标记为“直接依赖”，只有一跳。反向查询不会自动倒转边：只有从起点沿实际导入方向可达目标时才有路径。路径中的模块及导入位置均使用仓库相对路径，不会显示临时项目的绝对目录。
+Markdown 默认输出到终端；加上 `--out PATH` 后，报告内容与终端格式一致，只是写入指定文件。命令会显示关系类型、总跳数、完整模块路径和逐跳源码位置；若起点直接导入目标，则标记为“直接依赖”且为一跳。路径和位置使用项目相对路径。
 
-在仓库根目录运行以下命令，可通过隔离安装的正式 CLI 复验中文帮助、扫描索引中的真实有向边、直接依赖、间接最短路径、反向不可达和循环依赖。记录保存在 `TMPDIR`，未设置时使用系统默认临时目录：
-
-```sh
-uv run python scripts/smoke_module_dependency_path.py
-```
-
-常用命令形式如下：
+常用格式如下；省略 `--format` 时为终端文本，`--format json` 可供脚本读取，`--format markdown` 可在终端阅读或通过 `--out` 导出：
 
 ```text
-atlas module-route <项目目录> <起始模块> <目标模块> [--format text|json] [--out PATH]
+atlas module-route <项目目录> <起始模块> <目标模块> [--format text|json|markdown] [--out PATH]
 ```
 
-起始模块和目标模块可使用模块 ID（例如 `shop.app`），或项目根目录下精确的相对 `.py` 路径（例如 `shop/app.py`）。默认以文本输出到终端；`--format json` 输出 JSON，`--out PATH` 可将所选格式写入文件。文本结果会列出路径上的导入语句及其文件行号。
-
-查询范围仅包括项目内可静态解析的 Python 导入；不会覆盖 Rust、外部依赖、动态导入、反射或其他运行时关系，也不会把函数调用关系当作模块依赖。这里展示的是静态依赖关系，不是程序运行时调用链。若起始模块无法到达目标模块，会明确显示无路径并附诊断信息；模块选择器无效时会报错并提供候选模块。
+模块参数可使用模块 ID（如 `shop.app`），或项目根目录下精确的相对 `.py` 路径（如 `shop/app.py`）。结果只覆盖项目内可静态解析的 Python 导入，不包含 Rust、外部依赖、动态导入、反射或其他运行时关系，也不把函数调用当作模块依赖；因此这是静态导入路径，不是运行时调用链。显示“无路径”只表示在当前项目范围内未找到可静态解析的导入路径，不代表运行时绝无关联。反向查询也不会自动倒转导入方向。
 
 ## 查询模块的实际闭合循环
 

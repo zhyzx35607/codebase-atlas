@@ -16,10 +16,6 @@ from atlas.affected import render_terminal as render_affected_terminal
 from atlas.api_diff import compare as compare_api_versions
 from atlas.api_diff import render_markdown as render_api_diff_markdown
 from atlas.api_diff import render_terminal as render_api_diff_terminal
-from atlas.signature_diff import compare as compare_signature_versions
-from atlas.signature_diff import render_json as render_signature_json
-from atlas.signature_diff import render_markdown as render_signature_markdown
-from atlas.signature_diff import render_terminal as render_signature_terminal
 from atlas.api_route_map import (
     render_html as render_route_map_html,
 )
@@ -141,6 +137,10 @@ from atlas.revision_dependency_diff import (
 from atlas.revision_dependency_diff import (
     render_text as render_revision_dependency_diff_text,
 )
+from atlas.signature_diff import compare as compare_signature_versions
+from atlas.signature_diff import render_json as render_signature_json
+from atlas.signature_diff import render_markdown as render_signature_markdown
+from atlas.signature_diff import render_terminal as render_signature_terminal
 from atlas.symbol_calls import (
     analyze as analyze_symbol_calls,
 )

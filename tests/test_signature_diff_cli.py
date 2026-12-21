@@ -65,8 +65,7 @@ def test_signature_diff_filters_paths_and_ignores_body_only_changes(
     )
     beta = package / "beta.py"
     beta.write_text(
-        "def beta(value: int) -> int:\n"
-        "    return value\n",
+        "def beta(value: int) -> int:\n    return value\n",
         encoding="utf-8",
     )
     _git(repository, "add", "src")
@@ -81,8 +80,7 @@ def test_signature_diff_filters_paths_and_ignores_body_only_changes(
         encoding="utf-8",
     )
     beta.write_text(
-        "def beta(value: int, *, strict: bool = False) -> int:\n"
-        "    return value\n",
+        "def beta(value: int, *, strict: bool = False) -> int:\n    return value\n",
         encoding="utf-8",
     )
     _git(repository, "add", "src")
@@ -158,8 +156,7 @@ def test_signature_diff_reports_function_and_method_changes_without_mutating_rep
     )
     other_source = package / "other.py"
     other_source.write_text(
-        "def side(value: int) -> int:\n"
-        "    return value\n",
+        "def side(value: int) -> int:\n    return value\n",
         encoding="utf-8",
     )
     _git(repository, "add", "src")
@@ -183,8 +180,7 @@ def test_signature_diff_reports_function_and_method_changes_without_mutating_rep
         encoding="utf-8",
     )
     other_source.write_text(
-        "def side(value: str) -> str:\n"
-        "    return value\n",
+        "def side(value: str) -> str:\n    return value\n",
         encoding="utf-8",
     )
     _git(repository, "add", "src")

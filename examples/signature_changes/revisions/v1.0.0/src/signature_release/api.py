@@ -1,6 +1,6 @@
 """首个发布版本的公开订单接口。"""
 
-__all__ = ["get_order", "body_only", "Order"]
+__all__ = ["Order", "body_only", "get_order"]
 
 
 def get_order(order_id: int) -> dict[str, int]:

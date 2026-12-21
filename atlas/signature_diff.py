@@ -10,7 +10,9 @@ from atlas.api_diff import render_markdown as render_api_diff_markdown
 from atlas.api_diff import render_terminal as render_api_diff_terminal
 
 REPORT_TITLE = "Python 函数与方法签名差异报告"
-REPORT_NOTE = "说明：本报告仅对照静态签名（含注解），不判断运行时兼容性，也不推测符号重命名。"
+REPORT_NOTE = (
+    "说明：本报告仅对照静态签名（含注解），不判断运行时兼容性，也不推测符号重命名。"
+)
 
 
 def compare(

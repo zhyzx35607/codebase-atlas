@@ -7,8 +7,9 @@ import io
 import re
 import subprocess
 import tokenize
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
 
 from codebase_atlas.indexer import (
@@ -19,6 +20,7 @@ from codebase_atlas.indexer import (
     parse_module,
     parse_rust_module,
 )
+
 from .render import render_terminal
 
 
@@ -112,9 +114,7 @@ def _source_files(
             path = raw_path.decode("utf-8")
         except (ValueError, UnicodeDecodeError):
             continue
-        if Path(path).suffix not in {".py", ".rs"} or not _path_in_scopes(
-            path, paths
-        ):
+        if Path(path).suffix not in {".py", ".rs"} or not _path_in_scopes(path, paths):
             continue
         entries.append((object_id.decode("ascii"), path))
 
@@ -175,8 +175,7 @@ def _python_api(
         qualname = f"{parent}.{node.name}" if parent else node.name
         bases = [ast.unparse(base) for base in node.bases]
         keywords = [
-            f"{keyword.arg}={ast.unparse(keyword.value)}"
-            for keyword in node.keywords
+            f"{keyword.arg}={ast.unparse(keyword.value)}" for keyword in node.keywords
         ]
         arguments = ", ".join([*bases, *keywords])
         signatures[("class", qualname)] = (
@@ -202,9 +201,7 @@ def _python_api(
     for symbol in module["symbols"]:
         kind = symbol["kind"]
         qualname = symbol["qualname"]
-        if kind not in {"class", "function"} or (
-            functions_only and kind != "function"
-        ):
+        if kind not in {"class", "function"} or (functions_only and kind != "function"):
             continue
         pieces = qualname.split(".")
         top_level_name = pieces[0]

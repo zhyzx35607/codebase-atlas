@@ -8,7 +8,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 
 索引和报告保存在指定的本地目录中。命令只读取本机源码和 Git 数据，不会把项目源码上传到远程服务。
 
-[安装与快速开始](#安装与快速开始) · [根据 Python traceback 定位源码](#根据-python-traceback-定位源码) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [项目模块导览](#生成项目模块导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [比较 Git 提交的模块影响](#比较-git-提交的模块影响) · [比较 Git 版本的模块依赖边](#比较-git-版本的模块依赖边) · [Git 改动影响](#查看-git-改动影响) · [分别分析暂存与未暂存改动](#分别分析暂存与未暂存改动) · [变更文件的模块影响](#查询变更文件的模块影响) · [模块依赖路径](#查询模块之间的依赖路径) · [模块循环](#查询模块的实际闭合循环) · [开发](#开发)
+[安装与快速开始](#安装与快速开始) · [根据 Python traceback 定位源码](#根据-python-traceback-定位源码) · [搜索符号定义](#模糊搜索函数类方法和文件) · [搜索源码内容](#全文搜索与路径语言筛选) · [导出搜索 JSON](#导出-json-供脚本使用) · [导出 HTML 报告](#导出-html-离线报告) · [HTML 搜索阅读页](#在-html-阅读页中搜索并跳转源码) · [查看符号调用位置](#搜索符号定义并查看调用位置) · [生成符号上下文包](#生成符号上下文包) · [查询函数调用者](#查找-python-函数的调用者) · [模块概览](#生成模块概览) · [模块依赖图](#生成可分享的模块依赖图) · [仓库导览](#生成仓库导览) · [项目模块导览](#生成项目模块导览) · [大文件热点](#查看大文件与代码行数热点) · [变更审查地图](#变更审查地图) · [比较 Git 提交的模块影响](#比较-git-提交的模块影响) · [比较 Git 基准与当前工作区](#比较-git-基准与当前工作区) · [比较 Git 版本的模块依赖边](#比较-git-版本的模块依赖边) · [Git 改动影响](#查看-git-改动影响) · [分别分析暂存与未暂存改动](#分别分析暂存与未暂存改动) · [变更文件的模块影响](#查询变更文件的模块影响) · [模块依赖路径](#查询模块之间的依赖路径) · [模块循环](#查询模块的实际闭合循环) · [开发](#开发)
 
 ## 功能亮点
 
@@ -35,7 +35,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `module-risk-heatmap` 综合模块依赖复杂度与近期提交频率，排序查看值得优先关注的变更风险模块，并可导出 Markdown。
 - 使用 `architecture-diagram` 将已索引项目的模块依赖按目录层级汇总为 Mermaid 图，并标明循环依赖，便于继续编辑和分享。
 - 使用 `callers` 沿调用链查找 Python 函数的调用位置；使用 `impact` 和 `review` 分析符号影响范围与代码变更风险。
-- 使用 `impact --base BASE [--head HEAD]` 比较 Git 提交，直接扫描目标提交树中的模块依赖，列出变更模块及其直接、间接依赖者，不需要已有 Atlas 索引。
+- 使用 `impact --base BASE` 将 Git 基准与当前工作区比较，或使用 `impact --base BASE --head HEAD` 比较两个 Git 提交；两种模式都直接扫描 Python、Rust 源码中的静态模块依赖，不需要已有 Atlas 索引。
 - 使用 `change-review-map` 汇总当前工作区相对于 Git 基准版本的文件差异、变更符号、源码证据和直接调用者，生成 Markdown 或 JSON 报告。
 - 使用 `changed-files-test-map` 根据 Git 工作区或两个提交之间的文件改动查找相关测试，并可按文件筛选或导出 Markdown 报告。
 - 使用 `history file` 按路径查看 Git 提交时间、作者、说明和代码差异；也可生成离线报告，并用 `history view` 浏览文件、Python 类或函数的演进时间线。
@@ -1635,7 +1635,7 @@ atlas changed-files-test-map --repo . --working-tree --file src/codebase_atlas/c
 
 ## 比较 Git 提交的模块影响
 
-`atlas impact --base BASE [--head HEAD]` 比较两个本地 Git 提交的模块影响。`BASE` 必填，`HEAD` 默认是当前 `HEAD`；两者都可使用提交哈希、分支或标签。命令读取目标提交树中的源码与模块依赖，不需要先运行 `scan`，也不读取或更新已有 Atlas 索引。分析不会切换分支、修改工作区或访问网络，未提交、已暂存和未跟踪的工作区文件不会混入提交比较。
+`atlas impact --base BASE --head HEAD` 比较两个本地 Git 提交的模块影响。`BASE` 和 `HEAD` 都可使用提交哈希、分支或标签；显式指定 `--head` 表示只读取该目标提交树，不把工作区内容混入结果。命令不需要先运行 `scan`，也不读取或更新已有 Atlas 索引；分析不会切换分支、修改工作区或访问网络。
 
 先按[安装与快速开始](#安装与快速开始)激活已安装 Atlas 的虚拟环境，再复制以下命令。示例只在 `$TMPDIR` 下创建一个包含两次提交的小型 Git 仓库，不修改全局 Git 配置：
 
@@ -1667,11 +1667,30 @@ BASE=$(git -C "$IMPACT_REPO" rev-parse HEAD)
 printf 'def price():\n    return 120\n' > "$IMPACT_REPO/app/pricing.py"
 git -C "$IMPACT_REPO" add app/pricing.py
 git -C "$IMPACT_REPO" -c user.name='Atlas 示例' -c user.email='atlas@example.invalid' -c commit.gpgsign=false commit --quiet -m '调整价格'
-atlas impact "$IMPACT_REPO" --base "$BASE"
+atlas impact "$IMPACT_REPO" --base "$BASE" --head HEAD
 atlas impact --root "$IMPACT_REPO" --base "$BASE" --head HEAD
 ```
 
 两条 `impact` 命令比较相同的提交。也可以进入目标 Git 仓库后直接运行 `atlas impact --base BASE --head HEAD`，省略仓库路径。对自己的项目运行时，将 `BASE`、`HEAD` 换成实际存在的本地版本；命令不会自动获取远程分支。
+
+### 比较 Git 基准与当前工作区
+
+省略 `--head` 时，`atlas impact --base BASE` 将指定基准与当前工作区比较，适合分析尚未形成提交的改动；例如在自己的仓库根目录运行：
+
+```sh
+atlas impact --base HEAD
+```
+
+结果按工作区源码构建目标模块依赖图，不需要切换分支或先生成索引。Python、Rust 文件可映射为模块并参与直接、间接依赖分析；README 等无法映射到模块的文件会单独列为未匹配，不能据此断言它没有行为影响。该分析是静态模块依赖检查，不执行项目代码或构建，不等同于函数调用链、运行时追踪或完整测试影响分析；动态导入、反射和运行时构造的依赖可能无法识别。工作区没有相对基准的改动时，报告会显示未检测到变更文件。
+
+可复制运行仓库内的 Python、Rust、无关文件和干净工作区示例（详情见[Git 变更影响示例](examples/git_change_impact/README.md)）：
+
+```sh
+sh examples/git_change_impact/setup_git.sh
+atlas impact examples/git_change_impact/repository --base HEAD
+```
+
+示例初始化脚本在仓库内创建小型 Git 仓库，并留下未提交的 Python、Rust 和说明文件改动；第二条命令将它们与 `HEAD` 比较。运行 `git -C examples/git_change_impact/repository restore .` 后再次运行同一命令，可查看空工作区结果。此示例目录已加入 `.gitignore`。
 
 默认输出文本报告；可用 `--format json` 或 `--format markdown` 切换格式，并用 `--output PATH` 写入文件。提交比较不支持 HTML，也不能与 `--symbol`、`--depth`、`--scope` 等符号查询选项混用。
 
@@ -1731,7 +1750,7 @@ atlas revision-dependency-diff --repo /path/to/repo --base main --head feature \
 | 命令 | 回答的问题 | 分析依据 |
 | --- | --- | --- |
 | `revision-dependency-diff` | 两个版本新增、移除了哪些模块依赖边？ | 分别扫描两个提交树，再比较依赖图；不需要预建索引 |
-| `impact --base BASE [--head HEAD]` | 提交中变更的模块可能影响哪些直接、间接依赖者？ | Git 文件差异与目标提交树的模块依赖；不需要预建索引 |
+| `impact --base BASE [--head HEAD]` | 基准到工作区（省略 `--head`）或目标提交有哪些模块影响？ | Git 文件差异与 Python、Rust 静态模块依赖；不需要预建索引 |
 | `change-module-impact` | 指定文件、工作区或版本差异会影响哪些下游模块？ | Git 文件差异或 `--file`，沿已有 Atlas 索引查找依赖路径 |
 | `change-impact-query` | 文件、符号或已跟踪的工作区改动有哪些直接调用方和受影响模块？ | 已有 Atlas 索引中的符号、调用与模块关系 |
 

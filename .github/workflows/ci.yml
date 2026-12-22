@@ -57,6 +57,7 @@ jobs:
       - run: uv run python scripts/smoke_worktree_impact.py
       - run: uv run python scripts/smoke_removed_renamed_impact.py
       - run: uv run python scripts/smoke_git_change_impact.py
+      - run: uv run python scripts/smoke_atlas_git_impact.py
       - run: uv run python scripts/smoke_revision_dependency_diff.py
       - run: uv run ruff check .
       - run: uv run ruff format --check .

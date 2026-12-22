@@ -318,15 +318,17 @@ def main() -> int:
         )
 
         _dirty_worktree(project, environment)
-        default_head = _json_query(atlas, project, environment, "--base", base)
+        head_alias = _json_query(
+            atlas, project, environment, "--base", base, "--head", "HEAD"
+        )
         _assert_fields(
-            default_head,
+            head_alias,
             base=base,
             head="HEAD",
             base_revision=base,
             head_revision=target,
         )
-        _assert_chain(default_head)
+        _assert_chain(head_alias)
         explicit_head = _json_query(
             atlas, project, environment, "--base", base, "--head", target
         )
@@ -337,9 +339,9 @@ def main() -> int:
             base_revision=base,
             head_revision=target,
         )
-        if {**default_head, "head": target} != explicit_head:
-            raise AssertionError("省略 --head 的结果与显式 HEAD 提交不一致")
-        text = _query(atlas, project, environment, "--base", base)
+        if {**head_alias, "head": target} != explicit_head:
+            raise AssertionError("显式 HEAD 的结果与目标提交不一致")
+        text = _query(atlas, project, environment, "--base", base, "--head", "HEAD")
         _assert_text(
             text.stdout,
             f"提交范围：{base}（{base}） → HEAD（{target}）",
@@ -360,6 +362,8 @@ def main() -> int:
             environment,
             "--base",
             base,
+            "--head",
+            "HEAD",
             "--format",
             "markdown",
             "--output",

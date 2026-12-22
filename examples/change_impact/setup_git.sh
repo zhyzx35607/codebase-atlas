@@ -20,12 +20,14 @@ git -C "$repo_dir" init --quiet --initial-branch=main
 git -C "$repo_dir" config user.name "Atlas 示例"
 git -C "$repo_dir" config user.email "atlas-fixture"
 cp -R "$fixture_dir/revisions/main/." "$repo_dir/"
-git -C "$repo_dir" add src
+git -C "$repo_dir" add src rust_project
 git -C "$repo_dir" commit --quiet -m "feat: 新增折扣计算与结账调用"
 
 git -C "$repo_dir" switch --quiet --create feature
 cp "$fixture_dir/revisions/feature/src/shop/pricing.py" "$repo_dir/src/shop/pricing.py"
-git -C "$repo_dir" add src/shop/pricing.py
+cp "$fixture_dir/revisions/feature/rust_project/src/pricing.rs" \
+    "$repo_dir/rust_project/src/pricing.rs"
+git -C "$repo_dir" add src/shop/pricing.py rust_project/src/pricing.rs
 git -C "$repo_dir" commit --quiet -m "fix: 调整商品折扣比例"
 
 printf '已创建示例 Git 仓库：%s\n' "$repo_dir"

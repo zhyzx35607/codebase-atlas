@@ -304,6 +304,85 @@ def _tracked_working_tree_paths(repo: Path) -> list[str]:
     return sorted(paths)
 
 
+def _collect_change_impact_query_files(
+    repo: Path, paths: list[str], index_path: Path | None
+) -> tuple[list[dict[str, object]], list[dict[str, str]], list[tuple[str, object]]]:
+    reports: list[dict[str, object]] = []
+    unavailable: list[dict[str, str]] = []
+    entries: list[tuple[str, object]] = []
+    for path in paths:
+        try:
+            report = analyze_change_impact_query(
+                repo, file_query=path, index_path=index_path
+            )
+        except ValueError as error:
+            prefix = "索引中未找到文件："
+            if not str(error).startswith(prefix):
+                raise
+            target_path = str(error)[len(prefix) :]
+            message = (
+                f"该文件未收录于现有 Atlas 索引，无法分析：{target_path}。"
+                "请先运行 scan 更新索引后重试。"
+            )
+            item = {"path": target_path, "message": message}
+            unavailable.append(item)
+            entries.append(("unavailable", item))
+            continue
+        reports.append(report)
+        entries.append(("report", report))
+    return reports, unavailable, entries
+
+
+def _render_change_impact_query_entries(
+    entries: list[tuple[str, object]], format_name: str, message: str | None = None
+) -> str:
+    if not entries:
+        if format_name == "markdown":
+            title = "工作区变更影响查询" if message else "变更影响查询"
+            return f"# {title}\n\n{message or '没有可分析的文件。'}\n"
+        return f"{message or '没有可分析的文件。'}\n"
+
+    rendered: list[str] = []
+    for entry_type, value in entries:
+        if entry_type == "report":
+            report = value
+            if not isinstance(report, dict):
+                raise TypeError("变更影响查询报告格式无效")
+            if format_name == "markdown":
+                rendered.append(render_change_impact_query_markdown(report))
+            else:
+                rendered.append(render_change_impact_query_text(report))
+            continue
+
+        item = value
+        if not isinstance(item, dict):
+            raise TypeError("变更影响查询缺失文件格式无效")
+        path = str(item["path"])
+        unavailable_message = str(item["message"])
+        if format_name == "markdown":
+            rendered.append(f"# 变更影响：{path}\n\n{unavailable_message}\n")
+        else:
+            rendered.append(f"变更影响查询：{path}\n  {unavailable_message}\n")
+    return "\n".join(rendered)
+
+
+def _change_impact_query_json(
+    mode: str,
+    reports: list[dict[str, object]],
+    unavailable: list[dict[str, str]],
+    *,
+    message: str = "",
+) -> str:
+    result: dict[str, object] = {
+        "mode": mode,
+        "reports": reports,
+        "unavailable": unavailable,
+    }
+    if message:
+        result["message"] = message
+    return json.dumps(result, ensure_ascii=False, indent=2) + "\n"
+
+
 def _impact_root_from_cwd() -> Path:
     current = Path.cwd().resolve()
     try:
@@ -1399,6 +1478,7 @@ def _parser() -> argparse.ArgumentParser:
         "change-impact-query",
         help="按文件、符号或工作区改动查询直接调用方和受影响模块",
         description="使用现有 Atlas 索引查询文件、符号或工作区改动的直接调用方和影响模块。",
+        chinese_errors=True,
     )
     change_impact_query_command.add_argument(
         "--repo", type=Path, required=True, metavar="仓库目录", help="本地项目目录"
@@ -1406,7 +1486,13 @@ def _parser() -> argparse.ArgumentParser:
     impact_query = change_impact_query_command.add_mutually_exclusive_group(
         required=True
     )
-    impact_query.add_argument("--file", metavar="路径", help="项目内文件路径")
+    impact_query.add_argument(
+        "--file",
+        action="append",
+        default=[],
+        metavar="路径",
+        help="项目内文件路径，可重复指定",
+    )
     impact_query.add_argument("--symbol", metavar="符号", help="符号名称或限定名")
     impact_query.add_argument(
         "--working-tree", action="store_true", help="查询工作区已跟踪文件改动的影响"
@@ -1415,6 +1501,12 @@ def _parser() -> argparse.ArgumentParser:
         "--atlas",
         type=Path,
         help="已有 Atlas 索引目录或 index.json（默认：仓库/.atlas；不会重新索引）",
+    )
+    change_impact_query_command.add_argument(
+        "--format",
+        choices=("text", "json", "markdown"),
+        default="text",
+        help="标准输出格式（text、json 或 markdown；默认：text）",
     )
     change_impact_query_command.add_argument(
         "--markdown", type=Path, metavar="报告路径", help="同时导出 Markdown 报告"
@@ -2209,6 +2301,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     arguments = sys.argv[1:] if argv is None else argv
     if arguments and arguments[0] in {
+        "change-impact-query",
         "focused-map",
         "revision-dependency-diff",
         "module-cycles",
@@ -3611,63 +3704,52 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "change-impact-query":
             if args.working_tree:
-                changed_files = _tracked_working_tree_paths(args.repo)
-                if not changed_files:
-                    text = "当前工作区没有已跟踪文件的改动。\n"
-                    markdown = (
-                        "# 工作区变更影响查询\n\n当前工作区没有已跟踪文件的改动。\n"
-                    )
-                else:
-                    text_reports = []
-                    markdown_reports = []
-                    for changed_file in changed_files:
-                        try:
-                            report = analyze_change_impact_query(
-                                args.repo,
-                                file_query=changed_file,
-                                index_path=args.atlas,
-                            )
-                        except ValueError as error:
-                            if not str(error).startswith("索引中未找到文件："):
-                                raise
-                            message = (
-                                f"该文件未收录于现有 Atlas 索引，无法分析：{changed_file}。"
-                                f"请先运行 scan 更新索引后重试。"
-                            )
-                            text_reports.append(
-                                f"变更影响查询：{changed_file}\n  {message}\n"
-                            )
-                            markdown_reports.append(
-                                f"# 变更影响：{changed_file}\n\n{message}\n"
-                            )
-                            continue
-                        text_reports.append(render_change_impact_query_text(report))
-                        markdown_reports.append(
-                            render_change_impact_query_markdown(report)
-                        )
-                    text = "\n".join(text_reports)
-                    markdown = "\n".join(markdown_reports)
-                print(text, end="")
-                if args.markdown is not None:
-                    output = args.markdown.expanduser()
-                    output.parent.mkdir(parents=True, exist_ok=True)
-                    output.write_text(markdown, encoding="utf-8")
-                    print(f"已写入 Markdown 报告：{output}")
-                return 0
-            report = analyze_change_impact_query(
-                args.repo,
-                file_query=args.file,
-                symbol_query=args.symbol,
-                index_path=args.atlas,
-            )
-            print(render_change_impact_query_text(report), end="")
+                mode = "working-tree"
+                paths = _tracked_working_tree_paths(args.repo)
+                clean_message = (
+                    "当前工作区没有已跟踪文件的改动。" if not paths else None
+                )
+                reports, unavailable, entries = _collect_change_impact_query_files(
+                    args.repo, paths, args.atlas
+                )
+            elif args.file:
+                mode = "file"
+                clean_message = None
+                reports, unavailable, entries = _collect_change_impact_query_files(
+                    args.repo, args.file, args.atlas
+                )
+            else:
+                mode = "symbol"
+                clean_message = None
+                report = analyze_change_impact_query(
+                    args.repo,
+                    symbol_query=args.symbol,
+                    index_path=args.atlas,
+                )
+                reports = [report]
+                unavailable = []
+                entries = [("report", report)]
+
+            if args.format == "json":
+                content = _change_impact_query_json(
+                    mode,
+                    reports,
+                    unavailable,
+                    message=clean_message or "",
+                )
+            else:
+                content = _render_change_impact_query_entries(
+                    entries, args.format, clean_message
+                )
+            print(content, end="")
             if args.markdown is not None:
                 output = args.markdown.expanduser()
                 output.parent.mkdir(parents=True, exist_ok=True)
-                output.write_text(
-                    render_change_impact_query_markdown(report), encoding="utf-8"
+                markdown = _render_change_impact_query_entries(
+                    entries, "markdown", clean_message
                 )
-                print(f"已写入 Markdown 报告：{output}")
+                output.write_text(markdown, encoding="utf-8")
+                print(f"已写入 Markdown 报告：{output}", file=sys.stderr)
             return 0
         if args.command == "change-review-map":
             try:

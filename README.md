@@ -41,7 +41,7 @@ Codebase Atlas 是一款在本机运行的静态代码浏览与分析工具。�
 - 使用 `history file` 按路径查看 Git 提交时间、作者、说明和代码差异；也可生成离线报告，并用 `history view` 浏览文件、Python 类或函数的演进时间线。
 - 使用 `git-ownership` 按日期汇总目录贡献者、提交数和最近提交时间，可限定仓库子路径并生成离线 HTML 排行报告。
 - 使用 `churn` 按提交范围或日期统计变更最频繁的文件，快速定位需要重点审阅的代码区域，并导出 Markdown 报告。
-- 使用 `api-diff` 比较两个 Git 版本的公开函数和类，查看新增、删除及签名变化。
+- 使用 `api-diff` 比较本地 Git 仓库中两个版本的公开函数和类，查看新增、删除及签名变化，并导出 Markdown 报告。
 - 使用 `module-reference` 为指定 Python 模块生成中文接口速查页，集中查看公开类、函数、参数和可跳转的源码位置。
 - 使用 `config-usage` 静态查询 Python 环境变量的读取位置与源码默认值，也可列出项目识别到的变量。
 - 使用 `change-impact` 读取 Git 差异，按符号汇总变更和调用者，并导出带源码行号定位的离线 HTML 报告。
@@ -1245,28 +1245,27 @@ uv run atlas large-files /path/to/repository --sort size --limit 10 --html /tmp/
 
 省略 `--html` 时，报告写入项目的 `.atlas/large-files.html`。命令会显示实际输出路径；用浏览器打开 HTML，即可筛选文件并点击相对路径查看对应源码。该报告关注单个文件的规模，不重复展示 `dependency-map` 的模块依赖关系。
 
-## 比较两个版本的公开接口
+## 比较本地两个版本的公开接口
 
-`atlas api-diff` 会比较指定 Git 仓库中两个提交、分支或标签的公开函数和类，列出新增、删除及签名变化，并为每项标出文件位置和对应版本的源码链接。可使用 `--format json` 输出机器可读结果。
-
-```sh
-uv run atlas api-diff BASE HEAD --repo /path/to/repository
-```
-
-默认输出 Markdown；使用 `--output` 可将报告保存为 Markdown 文件：
+`atlas api-diff` 会比较本地 Git 仓库中两个提交、分支或标签的公开函数和类，列出新增、删除及签名变化，并为每项标出文件位置和对应版本的源码链接。可使用 `--format json` 输出机器可读结果；需要评审或分享时，可使用 `--format markdown --output` 导出 Markdown 文件。
 
 ```sh
-uv run atlas api-diff v1 v3 --repo examples/api_diff/repository --output /tmp/api-diff.md
+uv run atlas api-diff BASE HEAD --repo /path/to/local-repository \
+  --format markdown --output /tmp/api-diff.md
 ```
 
-仓库附带一个包含新增、删除和签名修改的原创 Git 示例。初始化示例后运行真实 CLI，并核对接口变化报告：
+仓库附带本地两版本 API 变更评审示例，`before` 和 `after` 快照包含 Python 与 Rust API 的新增、删除和签名变化。针对你自己的本地 Git 仓库，可将两个版本替换为提交、分支或标签名：
 
 ```sh
-sh examples/api_diff/setup_git.sh
-uv run atlas api-diff v1 v3 --repo examples/api_diff/repository
+uv run atlas api-diff before after --repo /path/to/local-repository \
+  --format markdown --output /tmp/api-change-review.md
 ```
 
-该比较应报告 13 项变化，包含新增、删除和签名变化。示例及预期变更清单见 [`examples/api_diff/`](examples/api_diff/README.md)。
+示例快照的结构、比较方式和预期结果见 [`examples/api_change_review/`](examples/api_change_review/README.md)。运行端到端冒烟检查，可在临时本地 Git 仓库中验证两版本公开 API 差异及 Markdown 导出：
+
+```sh
+uv run python scripts/smoke_atlas_api_change_review.py
+```
 
 ## 比较两个 Git 版本的 Python 签名
 
@@ -1288,12 +1287,6 @@ uv run atlas signature-diff v1.0.0 v1.1.0 --repo "$repo" \
 ```
 
 比较结果包含 `get_order` 和 `Order.total` 的签名变化；仅函数体变化的 `body_only` 不会列出。未暂存的 `channel` 参数不属于 `v1.0.0` 或 `v1.1.0`，不会进入报告。该静态签名报告不证明运行时兼容性，也不覆盖函数行为或调用方实际用法。完整 fixture 和预期结果见 [`examples/signature_changes/`](examples/signature_changes/README.md)。
-
-运行端到端冒烟检查，自动验证接口差异报告：
-
-```sh
-python scripts/smoke_api_change_report.py
-```
 
 ## 生成模块接口速查页
 

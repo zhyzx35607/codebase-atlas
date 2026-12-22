@@ -31,11 +31,15 @@ def _index_symbols(data: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _references(data: dict[str, Any]) -> list[dict[str, Any]]:
-    references = [
-        reference
-        for reference in data.get("references", [])
-        if isinstance(reference, dict)
-    ] if isinstance(data.get("references"), list) else []
+    references = (
+        [
+            reference
+            for reference in data.get("references", [])
+            if isinstance(reference, dict)
+        ]
+        if isinstance(data.get("references"), list)
+        else []
+    )
     references.extend(
         reference
         for module in data.get("modules", [])
@@ -186,13 +190,9 @@ def _uncertain_references(
     module_by_path: dict[str, str],
     target_modules: set[str],
 ) -> list[dict[str, Any]]:
-    target_ids = {
-        str(symbol.get("id")) for symbol in targets if symbol.get("id")
-    }
+    target_ids = {str(symbol.get("id")) for symbol in targets if symbol.get("id")}
     target_by_id = {
-        str(symbol["id"]): symbol
-        for symbol in targets
-        if symbol.get("id") is not None
+        str(symbol["id"]): symbol for symbol in targets if symbol.get("id") is not None
     }
     symbols_by_id = {
         str(symbol["id"]): symbol for symbol in symbols if symbol.get("id") is not None
@@ -255,7 +255,9 @@ def _uncertain_references(
                 target_name = (
                     _symbol_label(outgoing_symbol)
                     if outgoing_symbol
-                    else str(reference.get("target") or incoming_target_id or "未知目标")
+                    else str(
+                        reference.get("target") or incoming_target_id or "未知目标"
+                    )
                 )
             item = {
                 "direction": direction,

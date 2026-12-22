@@ -73,7 +73,7 @@ def _assert_html(report: Path) -> None:
     links.feed(html)
     _assert_contains(
         html,
-        "<html lang=\"zh-CN\">",
+        '<html lang="zh-CN">',
         "rust_project.pricing",
         "rust_project.checkout",
         "src/shop/pricing.py:1",
@@ -92,7 +92,9 @@ def _assert_html(report: Path) -> None:
     for anchor in ("symbol-source-1", "symbol-source-2"):
         if anchor not in links.ids:
             raise AssertionError(f"HTML 报告缺少源码锚点：{anchor}")
-    caller_anchors = [item for item in links.hrefs if item.startswith("#caller-source-")]
+    caller_anchors = [
+        item for item in links.hrefs if item.startswith("#caller-source-")
+    ]
     if len(caller_anchors) != 2:
         raise AssertionError(f"HTML 报告应有两个调用者源码链接：{caller_anchors}")
 
@@ -149,7 +151,9 @@ def main() -> int:
             raise AssertionError("报告不应把间接调用者 submit_invoice 列为直接调用者")
         _assert_html(report)
 
-    print("Atlas 改动影响冒烟通过：已核对 Python/Rust 变更函数、直接调用者、模块摘要和 HTML 源码导航。")
+    print(
+        "Atlas 改动影响冒烟通过：已核对 Python/Rust 变更函数、直接调用者、模块摘要和 HTML 源码导航。"
+    )
     return 0
 
 

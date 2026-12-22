@@ -209,7 +209,9 @@ def test_json_stdout_and_markdown_export_are_independent(tmp_path: Path) -> None
     assert json.loads(result.stdout)["reports"][0]["target_file"] == "app/core.py"
     assert "已写入 Markdown 报告" in result.stderr
     assert "已写入 Markdown 报告" not in result.stdout
-    assert markdown_path.read_text(encoding="utf-8").startswith("# 变更影响：app/core.py")
+    assert markdown_path.read_text(encoding="utf-8").startswith(
+        "# 变更影响：app/core.py"
+    )
 
 
 @pytest.mark.parametrize("absolute_path", [False, True], ids=["relative", "absolute"])

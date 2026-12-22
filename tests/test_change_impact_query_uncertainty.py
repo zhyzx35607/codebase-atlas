@@ -20,9 +20,7 @@ def _symbol(
     }
 
 
-def _install_index(
-    monkeypatch: Any, data: dict[str, Any]
-) -> list[Path]:
+def _install_index(monkeypatch: Any, data: dict[str, Any]) -> list[Path]:
     read_paths: list[Path] = []
 
     def read_index(path: str | Path) -> tuple[None, None, dict[str, Any]]:
@@ -33,7 +31,9 @@ def _install_index(
     monkeypatch.setattr(
         codebase_atlas.indexer,
         "scan",
-        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("unexpected scan")),
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("unexpected scan")
+        ),
     )
     return read_paths
 
@@ -222,7 +222,9 @@ def test_reads_legacy_nested_references_and_deduplicates_flattened_copy(
     assert report["uncertain_references"][0]["caller"] == "app.core.<module>"
 
 
-def test_legacy_nested_only_references_are_reported(tmp_path: Path, monkeypatch: Any) -> None:
+def test_legacy_nested_only_references_are_reported(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
     target = _symbol("app.core.target", "target", "app.core", "app/core.py", 1)
     caller = _symbol("app.client.caller", "caller", "app.client", "app/client.py", 4)
     data = {
@@ -255,4 +257,3 @@ def test_legacy_nested_only_references_are_reported(tmp_path: Path, monkeypatch:
     assert len(report["uncertain_references"]) == 1
     assert report["uncertain_references"][0]["direction"] == "incoming"
     assert report["uncertain_references"][0]["caller"] == "app.client.caller"
-

@@ -49,6 +49,7 @@ def test_symbol_usage_cli_reports_cross_file_calls_and_name_references(
 
     output = capsys.readouterr().out
     assert "定义位置：`provider.py:1`" in output
+    assert "语言：Python" in output
     assert "consumer.py:4" in output
     assert "consumer.py:7" in output
     assert "resolve_item(value)" in output

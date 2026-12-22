@@ -1222,10 +1222,13 @@ def parse_rust_module(
             }
         )
 
-    use_pattern = re.compile(r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);")
+    use_pattern = re.compile(
+        r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?"
+        r"(?P<keyword>use)\s+(?P<path>[^;]+);"
+    )
     for match in use_pattern.finditer(source):
-        line = source.count("\n", 0, match.start()) + 1
-        path_text = match.group(1).strip()
+        line = source.count("\n", 0, match.start("keyword")) + 1
+        path_text = match.group("path").strip()
         group = re.match(r"(.+?)::\{([^{}]+)\}", path_text)
         if group:
             prefix = group.group(1)

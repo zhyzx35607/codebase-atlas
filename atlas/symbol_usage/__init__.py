@@ -47,6 +47,20 @@ def _find_symbol(data: dict[str, Any], query: str) -> dict[str, Any]:
     return matches[0]
 
 
+def _language_label(language: object) -> str:
+    normalized = str(language or "").lower()
+    return {"python": "Python", "rust": "Rust"}.get(normalized, "未知")
+
+
+def _source_language(path: object, language: object = None) -> str:
+    detected = language or {
+        ".py": "python",
+        ".pyi": "python",
+        ".rs": "rust",
+    }.get(Path(str(path or "")).suffix.lower())
+    return _language_label(detected)
+
+
 def _symbol_summary(symbol: dict[str, Any] | None) -> dict[str, Any] | None:
     if symbol is None:
         return None
@@ -58,6 +72,7 @@ def _symbol_summary(symbol: dict[str, Any] | None) -> dict[str, Any] | None:
         "kind": symbol.get("kind"),
         "path": symbol.get("path"),
         "line": symbol.get("lineno"),
+        "language": _source_language(symbol.get("path"), symbol.get("language")),
     }
 
 
@@ -91,6 +106,7 @@ def _reference_usage(
         "match": "name" if matched_by_name else "id",
         "path": str(reference.get("path", "")),
         "line": int(reference.get("line") or 1),
+        "language": _source_language(reference.get("path")),
         "target": str(reference.get("target", "")),
         "source": str(source),
         "from": _symbol_summary(symbols_by_id.get(str(reference.get("from"))))
@@ -215,6 +231,9 @@ def analyze(symbol: str, *, index_path: str | Path) -> dict[str, Any]:
                     "match": "id" if resolved else "name",
                     "path": str(module.get("path", "")),
                     "line": int(imported.get("line") or 1),
+                    "language": _source_language(
+                        module.get("path"), module.get("language")
+                    ),
                     "target": _import_statement(imported),
                     "source": _import_statement(imported),
                     "from": None,
@@ -260,7 +279,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         "",
         f"项目：{_code_span(report.get('project', ''))}",
         f"符号 ID：{_code_span(symbol.get('id', ''))}",
-        f"定义位置：{_code_span(definition_location)}",
+        f"定义位置：{_code_span(definition_location)}（语言：{symbol.get('language', '未知')}）",
         "",
         "## 引用位置",
         "",
@@ -282,7 +301,8 @@ def render_markdown(report: dict[str, Any]) -> str:
         lines.append(
             f"- **{usage.get('kind', 'reference')}**（{relation}，置信度："
             f"{usage.get('confidence', 'unknown')}），引用方 {_code_span(owner_name)}，"
-            f"位置 {_code_span(location)}，目标 {_code_span(usage.get('target', ''))}"
+            f"位置 {_code_span(location)}（语言：{usage.get('language', '未知')}），"
+            f"目标 {_code_span(usage.get('target', ''))}"
         )
         source = str(usage.get("source", "")).strip()
         if source and source != usage.get("target"):

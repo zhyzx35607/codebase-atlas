@@ -3,10 +3,32 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from codebase_atlas.indexer import scan
+from codebase_atlas.indexer import parse_rust_module, scan
 
 
 class ScanTest(unittest.TestCase):
+    def test_rust_import_line_uses_use_keyword_after_blank_lines(self) -> None:
+        module = parse_rust_module(
+            Path("src/main.rs"),
+            "sample.main",
+            "sample",
+            b"mod pricing;\n\nuse crate::pricing::score_items;\n",
+        )
+
+        self.assertEqual(
+            module["imports"][0],
+            {
+                "module": "sample.pricing",
+                "name": "score_items",
+                "alias": "score_items",
+                "line": 3,
+                "scope": None,
+                "statement": "from",
+                "level": 0,
+                "language": "rust",
+            },
+        )
+
     def test_indexes_definitions_imported_calls_and_heuristic_method_calls(
         self,
     ) -> None:

@@ -137,6 +137,26 @@ def test_dependency_map_cli_reports_empty_project_in_mermaid(tmp_path: Path) -> 
     assert "-->" not in result.stdout
 
 
+@pytest.mark.parametrize("output_format", ["mermaid", "html"])
+def test_dependency_map_cli_reports_source_parse_failures(
+    tmp_path: Path, project: Path, output_format: str
+) -> None:
+    broken_file = project / "sample_app" / "broken.py"
+    broken_file.write_text("def broken(:\n", encoding="utf-8")
+    options = (
+        ("--format", "mermaid")
+        if output_format == "mermaid"
+        else ("--format", "html", "--out", str(tmp_path / "dependencies.html"))
+    )
+
+    result = _run(project, *options)
+
+    assert result.returncode == 0, result.stderr
+    assert "依赖图未完整分析" in result.stderr
+    assert "sample_app/broken.py" in result.stderr
+    assert "SyntaxError" in result.stderr
+
+
 @pytest.mark.parametrize("mermaid", [True, False], ids=["mermaid-html", "out-html"])
 def test_dependency_map_cli_rejects_conflicting_options_before_scanning(
     tmp_path: Path, mermaid: bool

@@ -23,5 +23,8 @@ packages = ["src/codebase_atlas", "atlas"]
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.14"]
 
+[tool.ruff]
+extend-exclude = ["examples/module_graph/sample_project/sample_app/parse_failure.py"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests", "atlas/endpoint_explorer/tests"]

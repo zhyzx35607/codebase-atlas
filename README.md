@@ -785,6 +785,15 @@ uv run atlas module-overview --atlas .atlas --output reports/module-overview.md
 
 箭头从引用方指向被依赖模块，同一模块对的导入和调用关系会合并，依赖数量按不同模块统计。Mermaid 节点显示完整模块名、直接依赖数和被依赖数，便于定位依赖较多的模块，以及被多个模块共同使用的模块。图中只包含可静态解析的项目内关系。
 
+先按[安装与快速开始](#安装与快速开始)完成安装，并在仓库根目录运行以下命令，分别导出 Mermaid 和可离线打开的 HTML：
+
+```sh
+uv run atlas dependency-map examples/module_graph/sample_project --format mermaid --out /tmp/module-graph.mmd
+uv run atlas dependency-map examples/module_graph/sample_project --html /tmp/module-graph.html
+```
+
+HTML 页面可交互地按软件包、目录或语言筛选；这些是页面筛选项，不是 `dependency-map` 的命令行参数。Mermaid 是静态导出，不提供交互筛选。示例中的 `parse_failure.py` 故意包含语法错误；命令会把解析诊断写到标准错误并继续生成图，但不会在图中附带失败文件清单，因此请将结果视为不完整分析，而不要把缺失关系当成“无依赖”。
+
 从仓库根目录运行以下命令，在终端查看 Mermaid 图，或将图保存为文件。
 
 ```sh
@@ -830,6 +839,12 @@ HTML 省略输出路径时，默认写入项目的 `.atlas/dependency-map.html`�
 ```sh
 python scripts/smoke_module_dependency_map.py
 python scripts/smoke_dependency_graph.py
+```
+
+`module-deps` 的文本输出、Mermaid 直接依赖边和无效模块提示可另用以下冒烟脚本检查：
+
+```sh
+python scripts/smoke_module_dependency_graph.py
 ```
 
 ## 导出聚焦模块的局部 Mermaid 图

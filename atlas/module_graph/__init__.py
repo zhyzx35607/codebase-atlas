@@ -12,8 +12,15 @@ from codebase_atlas.indexer import index_project
 
 
 def analyze(root: str | Path) -> dict[str, Any]:
-    """Index a repository and return its resolved module dependency graph."""
-    return build_graph(index_project(root))
+    """Index a repository and return its graph and source parse failures."""
+    index = index_project(root)
+    graph = build_graph(index)
+    graph["parse_errors"] = [
+        {"path": module.get("path", ""), "error": module["error"]}
+        for module in index.get("modules", [])
+        if module.get("error")
+    ]
+    return graph
 
 
 def direct_dependencies(graph: dict[str, Any], module: str) -> dict[str, Any]:
@@ -86,4 +93,9 @@ def _module_suggestions(
     return suggestions
 
 
-__all__ = ["analyze", "build_graph", "direct_dependencies", "filter_graph"]
+__all__ = [
+    "analyze",
+    "build_graph",
+    "direct_dependencies",
+    "filter_graph",
+]

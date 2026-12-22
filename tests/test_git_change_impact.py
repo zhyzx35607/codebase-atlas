@@ -250,6 +250,54 @@ def test_git_impact_compares_head_from_git_root_and_reports_empty_diff(
     assert not (project / ".atlas").exists()
 
 
+def test_git_impact_compares_head_with_staged_and_unstaged_worktree_changes(
+    tmp_path: Path,
+) -> None:
+    project = _repository(tmp_path / "project")
+    base = _git(project, "rev-parse", "HEAD")
+
+    _write(project, {"app/core.py": "def selected():\n    return 2\n"})
+    _git(project, "add", "app/core.py")
+    _write(
+        project,
+        {
+            "app/service.py": (
+                "from app.core import selected\n\n"
+                "def prepare():\n    return selected() + 1\n"
+            ),
+            "app/new.py": "def added():\n    return None\n",
+        },
+    )
+    (project / "app/orphan.py").unlink()
+    (project / "app/alternate.py").rename(project / "app/relocated.py")
+    _git(project, "add", "-A", "--", "app/alternate.py", "app/relocated.py")
+
+    status = _git(project, "status", "--porcelain=v1", "--untracked-files=all")
+    assert "M  app/core.py" in status
+    assert " M app/service.py" in status
+    assert "?? app/new.py" in status
+
+    report = _report(str(project), "--base", "HEAD", "--format", "json")
+
+    assert report["base_revision"] == base
+    assert report["head"] == "当前工作区"
+    assert report["head_revision"] is None
+    assert report["files"] == [
+        {"status": "D", "path": "app/alternate.py"},
+        {"status": "M", "path": "app/core.py"},
+        {"status": "A", "path": "app/new.py"},
+        {"status": "D", "path": "app/orphan.py"},
+        {"status": "A", "path": "app/relocated.py"},
+        {"status": "M", "path": "app/service.py"},
+    ]
+    assert report["deleted_files"] == ["app/alternate.py", "app/orphan.py"]
+    assert _impact_paths(report) == {
+        ("app.service", "app.core"): ["app.service", "app.core"],
+        ("app.api", "app.core"): ["app.api", "app.service", "app.core"],
+        ("app.api", "app.service"): ["app.api", "app.service"],
+    }
+
+
 @pytest.mark.parametrize(
     ("arguments", "diagnostic"),
     [

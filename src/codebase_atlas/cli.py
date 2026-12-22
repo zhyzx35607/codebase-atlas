@@ -985,6 +985,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     module_deps_command.add_argument("--out", type=Path, help="输出文件路径")
 
+    file_deps_command = commands.add_parser(
+        "file-deps", help="查询指定文件的直接依赖和被依赖关系"
+    )
+    file_deps_command.add_argument("project", type=Path, help="要分析的项目目录")
+    file_deps_command.add_argument("file", help="项目内文件的相对路径")
+
     module_route_command = commands.add_parser(
         "module-route",
         aliases=("module-dependency-route",),
@@ -2302,6 +2308,7 @@ def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     if arguments and arguments[0] in {
         "change-impact-query",
+        "file-deps",
         "focused-map",
         "revision-dependency-diff",
         "module-cycles",
@@ -3039,6 +3046,54 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"已写入{label}：{output.resolve()}")
             else:
                 print(contents, end="")
+            return 0
+        if args.command == "file-deps":
+            from atlas.file_dependencies import analyze_file_dependencies
+
+            root = args.project.expanduser().resolve()
+            try:
+                result = analyze_file_dependencies(root, args.file)
+            except FileNotFoundError as error:
+                raise ValueError(f"未找到项目内文件：{args.file}") from error
+
+            file_info = result["file"]
+            lines = [
+                (
+                    f"文件：{file_info.get('path', args.file)}（语言："
+                    f"{file_info.get('language') or '未知'}）"
+                )
+            ]
+            for key, label in (
+                ("dependencies", "直接依赖"),
+                ("dependents", "被依赖"),
+            ):
+                relations = result.get(key, [])
+                lines.append(f"{label}（{len(relations)}）：")
+                if not relations:
+                    lines.append("  （无已解析的项目内关系）")
+                    continue
+                for relation in relations:
+                    module = relation["module"]
+                    module_id = module.get("id", module.get("path", "未知文件"))
+                    module_path = module.get("path", "路径未知")
+                    language = module.get("language") or "未知"
+                    source_lines = (
+                        "、".join(str(line) for line in relation.get("lines", []))
+                        or "未知"
+                    )
+                    lines.append(
+                        f"  {module_id}（{module_path}；语言：{language}；"
+                        f"行号：{source_lines}）"
+                    )
+            if result.get("ambiguous_relations_omitted"):
+                lines.append("提示：模块标识重复导致部分关系有歧义，已省略以避免误报。")
+            lines.extend(
+                [
+                    "",
+                    "提示：无法静态解析的导入不会列出；外部包、动态导入和 Rust 宏展开不在分析范围内。",
+                ]
+            )
+            print("\n".join(lines))
             return 0
         if args.command in {"module-route", "module-dependency-route"}:
             from atlas.module_dependency_route import analyze as analyze_module_route

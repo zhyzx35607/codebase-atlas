@@ -878,6 +878,34 @@ python scripts/smoke_dependency_graph.py
 python scripts/smoke_module_dependency_graph.py
 ```
 
+## 查询单个文件的依赖关系
+
+`atlas file-deps PROJECT FILE` 查询一个 Python 或 Rust 源文件的直接依赖关系。结果分为“直接依赖”和“被依赖”两节，分别列出该文件静态导入的项目内文件，以及项目内直接导入该文件的文件；每条关系附模块标识、相对路径、语言和导入行号，不展开传递依赖。`FILE` 使用相对于 `PROJECT` 的源码路径，因此同名文件也能通过完整路径区分。
+
+从仓库根目录运行以下命令，可查询 Python 和 Rust 示例中的跨目录引用、同名 `catalog` 文件，以及独立文件：
+
+```sh
+uv run atlas file-deps examples/file_dependencies/project python_shop/orders/checkout.py
+uv run atlas file-deps examples/file_dependencies/project python_shop/products/catalog.py
+uv run atlas file-deps examples/file_dependencies/project python_shop/reports/catalog.py
+uv run atlas file-deps examples/file_dependencies/project rust_shop/src/orders/checkout.rs
+uv run atlas file-deps examples/file_dependencies/project python_shop/standalone.py
+```
+
+结果只覆盖静态解析可确认的项目内直接导入，不代表运行时影响分析。外部包、动态导入和 Rust 宏展开不在分析范围内；静态解析无法确认的关系可能缺失。若索引中的模块标识重复，查询会拒绝有歧义的目标文件，或省略无法可靠归属的关系，避免把同名文件误报为依赖。示例项目见 [`examples/file_dependencies/`](examples/file_dependencies/README.md)。
+
+例如，查询 `python_shop/products/catalog.py` 会显示它依赖的货币格式化文件，以及直接导入它的结账文件：
+
+```text
+文件：python_shop/products/catalog.py（语言：python）
+直接依赖（1）：
+  python_shop.shared.currency（python_shop/shared/currency.py；语言：python；行号：1）
+被依赖（1）：
+  python_shop.orders.checkout（python_shop/orders/checkout.py；语言：python；行号：1）
+
+提示：无法静态解析的导入不会列出；外部包、动态导入和 Rust 宏展开不在分析范围内。
+```
+
 ## 导出聚焦模块的局部 Mermaid 图
 
 当完整的模块依赖图过大，只想围绕一个模块查看附近关系时，可以先用 `scan` 建立索引，再用 `focused-map` 从该索引导出局部 Mermaid 图和路径清单。该命令不重新扫描源码，也不会重建 Git 影响或依赖路径报告。

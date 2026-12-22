@@ -1670,9 +1670,9 @@ def _parser() -> argparse.ArgumentParser:
         help="查看符号影响，或比较两个 Git 提交的模块影响",
         description=(
             "符号查询：impact 符号 [--root 仓库目录]，兼容 impact 项目目录 --symbol 符号。"
-            "提交比较：impact [仓库目录] --base 基准版本 [--head 目标版本]，"
-            "或 impact --root 仓库目录 --base 基准版本。目标版本默认为 HEAD；"
-            "仅扫描目标提交，不读取或写入 Atlas 索引，不切换工作区，不联网。"
+            "Git 比较：impact [仓库目录] --base 基准版本 [--head 目标提交]，"
+            "或 impact --root 仓库目录 --base 基准版本。省略 --head 时比较当前工作区；"
+            "指定 --head 时比较两个本地提交。不切换工作区或联网。"
         ),
     )
     impact_command.add_argument(
@@ -1692,7 +1692,7 @@ def _parser() -> argparse.ArgumentParser:
     impact_command.add_argument(
         "--head",
         metavar="目标版本",
-        help="比较模块影响的目标提交、分支或标签（需指定 --base；默认：HEAD）",
+        help="比较模块影响的本地提交、分支或标签（需指定 --base；省略时比较当前工作区）",
     )
     impact_command.add_argument(
         "--symbol",
@@ -3937,7 +3937,7 @@ def main(argv: list[str] | None = None) -> int:
                 report = analyze_git_module_change_impact(
                     repository,
                     base=args.base,
-                    head=args.head or "HEAD",
+                    head=args.head,
                 )
                 git_renderers = {
                     "text": render_module_change_impact_text,

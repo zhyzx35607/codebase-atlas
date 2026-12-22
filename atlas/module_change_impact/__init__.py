@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import Any
 
 from atlas.change_impact import _changed_paths, _git, _index_revision, _resolve_revision
+from codebase_atlas import indexer
 from codebase_atlas.architecture.graph import build_graph
 
 _LIMITATIONS = [
-    "仅基于目标提交中 Python/Rust 的既有静态解析与已解析模块依赖，报告是静态候选影响，不保证覆盖全部运行时行为。",
+    "仅基于目标提交或当前工作区中 Python/Rust 的静态解析与已解析模块依赖，报告是静态候选影响，不保证覆盖全部运行时行为。",
     "动态导入、反射、插件、配置、生成代码及未解析依赖可能遗漏；未匹配文件不能据此判定为没有影响。",
     "删除文件不在目标提交依赖图中，单独列出，不推断其删除前的下游影响；重命名按删除和新增分别处理。",
 ]
@@ -106,8 +107,40 @@ def analyze(index: dict[str, Any], changed_files: list[str]) -> dict[str, Any]:
     }
 
 
-def analyze_git(repo: str | Path, *, base: str, head: str = "HEAD") -> dict[str, Any]:
-    """Compare local Git commit trees and analyze the target tree's dependencies."""
+def _working_tree_paths(repo: Path, base: str) -> list[dict[str, str]]:
+    result = _git(
+        repo,
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--no-relative",
+        "--name-status",
+        "-z",
+        base,
+        "--",
+    )
+    fields = result.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+    changed = [
+        {"status": fields[cursor][0], "path": fields[cursor + 1]}
+        for cursor in range(0, len(fields) - 1, 2)
+    ]
+    changed_paths = {item["path"] for item in changed}
+    untracked = _git(repo, "ls-files", "--others", "--exclude-standard", "-z")
+    changed.extend(
+        {"status": "A", "path": path}
+        for path in untracked.stdout.decode("utf-8", errors="surrogateescape").split(
+            "\0"
+        )
+        if path and path not in changed_paths
+    )
+    return sorted(changed, key=lambda item: item["path"])
+
+
+def analyze_git(
+    repo: str | Path, *, base: str, head: str | None = None
+) -> dict[str, Any]:
+    """Compare a commit with the worktree or two local commits."""
     project = Path(repo).expanduser().resolve()
     if not project.is_dir():
         raise ValueError(f"仓库目录不存在：{project}")
@@ -123,34 +156,39 @@ def analyze_git(repo: str | Path, *, base: str, head: str = "HEAD") -> dict[str,
         base_revision = _resolve_revision(project, base)
     except ValueError as error:
         raise ValueError(f"无法解析 base 修订 {base!r}：{error}") from error
-    try:
-        head_revision = _resolve_revision(project, head)
-    except ValueError as error:
-        raise ValueError(f"无法解析 head 修订 {head!r}：{error}") from error
-    files = sorted(
-        _changed_paths(project, base_revision, head_revision),
-        key=lambda item: item["path"],
-    )
+    if head is None:
+        files = _working_tree_paths(project, base_revision)
+        index = indexer.index_project(project)
+        head_revision = None
+    else:
+        try:
+            head_revision = _resolve_revision(project, head)
+        except ValueError as error:
+            raise ValueError(f"无法解析 head 修订 {head!r}：{error}") from error
+        files = sorted(
+            _changed_paths(project, base_revision, head_revision),
+            key=lambda item: item["path"],
+        )
+        with tempfile.TemporaryDirectory(
+            prefix="atlas-module-impact-", dir=os.environ.get("TMPDIR")
+        ) as temporary:
+            index = _index_revision(project, head_revision, Path(temporary))
     deleted_files = [item["path"] for item in files if item["status"] == "D"]
     changed_files = [item["path"] for item in files if item["status"] != "D"]
-    with tempfile.TemporaryDirectory(
-        prefix="atlas-module-impact-", dir=os.environ.get("TMPDIR")
-    ) as temporary:
-        index = _index_revision(project, head_revision, Path(temporary))
-        report = analyze(
-            {
-                **index,
-                "modules": [
-                    module for module in index["modules"] if not module.get("error")
-                ],
-            },
-            changed_files,
-        )
+    report = analyze(
+        {
+            **index,
+            "modules": [
+                module for module in index["modules"] if not module.get("error")
+            ],
+        },
+        changed_files,
+    )
     report.update(
         {
             "repo": str(project),
             "base": base,
-            "head": head,
+            "head": head if head is not None else "当前工作区",
             "base_revision": base_revision,
             "head_revision": head_revision,
             "files": files,
@@ -173,10 +211,14 @@ def render_text(report: dict[str, Any]) -> str:
     changed_modules = report.get("changed_modules", [])
     impacts = report.get("impacts", [])
     lines = []
-    if "base_revision" in report:
+    if report.get("head_revision") is not None:
         lines.append(
             f"提交范围：{report['base']}（{report['base_revision']}） → "
             f"{report['head']}（{report['head_revision']}）"
+        )
+    elif "base_revision" in report:
+        lines.append(
+            f"工作区范围：{report['base']}（{report['base_revision']}） → 当前工作区"
         )
     lines.append(f"变更文件（{len(changed_files)}）")
     lines.extend(f"  {path}" for path in changed_files)
@@ -234,13 +276,20 @@ def render_markdown(report: dict[str, Any]) -> str:
     changed_modules = report.get("changed_modules", [])
     impacts = report.get("impacts", [])
     lines = ["# 模块变更影响", ""]
-    if "base_revision" in report:
+    if report.get("head_revision") is not None:
         lines.extend(
             [
                 (
                     f"提交范围：`{report['base']}`（`{report['base_revision']}`） → "
                     f"`{report['head']}`（`{report['head_revision']}`）"
                 ),
+                "",
+            ]
+        )
+    elif "base_revision" in report:
+        lines.extend(
+            [
+                f"工作区范围：`{report['base']}`（`{report['base_revision']}`） → 当前工作区",
                 "",
             ]
         )

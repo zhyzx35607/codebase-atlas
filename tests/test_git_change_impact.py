@@ -171,7 +171,9 @@ def test_git_impact_retains_deleted_and_unsupported_paths_without_inventing_modu
     )
     _commit(project, "删除源码并修改非模块文件")
 
-    report = _report("--root", str(project), "--base", base, "--format", "json")
+    report = _report(
+        "--root", str(project), "--base", base, "--head", "HEAD", "--format", "json"
+    )
 
     assert report["changed_files"] == ["README.md", "app/data.json", "app/deleted.py"]
     assert report["deleted_files"] == ["app/deleted.py"]
@@ -205,7 +207,7 @@ def test_git_impact_tracks_each_changed_module_through_cycles_only_once(
     )
     _commit(project, "同时修改循环依赖链的两个目标模块")
 
-    report = _report(str(project), "--base", base, "--json")
+    report = _report(str(project), "--base", base, "--head", "HEAD", "--json")
 
     assert report["changed_files"] == ["app/left.py", "app/right.py"]
     assert [module["id"] for module in report["changed_modules"]] == [
@@ -230,7 +232,7 @@ def test_git_impact_tracks_each_changed_module_through_cycles_only_once(
     )
 
 
-def test_git_impact_defaults_to_head_and_git_root_and_reports_empty_diff(
+def test_git_impact_compares_head_from_git_root_and_reports_empty_diff(
     tmp_path: Path,
 ) -> None:
     project = _repository(tmp_path / "project")
@@ -238,8 +240,8 @@ def test_git_impact_defaults_to_head_and_git_root_and_reports_empty_diff(
     _write(project, {"app/core.py": "def selected():\n    return 2\n"})
     head = _commit(project, "修改默认目标版本")
 
-    report = _report("--base", base, "--json", cwd=project / "app")
-    empty = _report("--base", head, "--json", cwd=project / "app")
+    report = _report("--base", base, "--head", "HEAD", "--json", cwd=project / "app")
+    empty = _report("--base", head, "--head", "HEAD", "--json", cwd=project / "app")
 
     assert report["changed_files"] == ["app/core.py"]
     assert ("app.api", "app.core") in _impact_paths(report)
@@ -248,10 +250,58 @@ def test_git_impact_defaults_to_head_and_git_root_and_reports_empty_diff(
     assert not (project / ".atlas").exists()
 
 
+def test_git_impact_compares_head_with_staged_and_unstaged_worktree_changes(
+    tmp_path: Path,
+) -> None:
+    project = _repository(tmp_path / "project")
+    base = _git(project, "rev-parse", "HEAD")
+
+    _write(project, {"app/core.py": "def selected():\n    return 2\n"})
+    _git(project, "add", "app/core.py")
+    _write(
+        project,
+        {
+            "app/service.py": (
+                "from app.core import selected\n\n"
+                "def prepare():\n    return selected() + 1\n"
+            ),
+            "app/new.py": "def added():\n    return None\n",
+        },
+    )
+    (project / "app/orphan.py").unlink()
+    (project / "app/alternate.py").rename(project / "app/relocated.py")
+    _git(project, "add", "-A", "--", "app/alternate.py", "app/relocated.py")
+
+    status = _git(project, "status", "--porcelain=v1", "--untracked-files=all")
+    assert "M  app/core.py" in status
+    assert " M app/service.py" in status
+    assert "?? app/new.py" in status
+
+    report = _report(str(project), "--base", "HEAD", "--format", "json")
+
+    assert report["base_revision"] == base
+    assert report["head"] == "当前工作区"
+    assert report["head_revision"] is None
+    assert report["files"] == [
+        {"status": "D", "path": "app/alternate.py"},
+        {"status": "M", "path": "app/core.py"},
+        {"status": "A", "path": "app/new.py"},
+        {"status": "D", "path": "app/orphan.py"},
+        {"status": "A", "path": "app/relocated.py"},
+        {"status": "M", "path": "app/service.py"},
+    ]
+    assert report["deleted_files"] == ["app/alternate.py", "app/orphan.py"]
+    assert _impact_paths(report) == {
+        ("app.service", "app.core"): ["app.service", "app.core"],
+        ("app.api", "app.core"): ["app.api", "app.service", "app.core"],
+        ("app.api", "app.service"): ["app.api", "app.service"],
+    }
+
+
 @pytest.mark.parametrize(
     ("arguments", "diagnostic"),
     [
-        (("--base", "missing-base-ref"), "missing-base-ref"),
+        (("--base", "missing-base-ref", "--head", "HEAD"), "missing-base-ref"),
         (("--base", "HEAD", "--head", "missing-head-ref"), "missing-head-ref"),
         (("--head", "HEAD"), "--base"),
     ],

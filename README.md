@@ -1827,3 +1827,11 @@ uv run python scripts/smoke_installed_cli_first_use.py
 ```sh
 uv run python scripts/smoke_atlas_clean_install.py
 ```
+
+要验证安装后的 `atlas direct-callers` 能否准确输出目标函数及真实调用位置的源码文件、行号和调用语句，运行：
+
+```sh
+uv run python scripts/smoke_atlas_direct_callers.py
+```
+
+此冒烟会构建 wheel，在仓库外的独立环境中安装，并通过正式 `atlas` 命令查询仓库自带的直接调用者样例；若找不到 `atlas`，请先确认已激活安装环境且其 `bin` 目录位于 `PATH`，再从仓库根目录运行上述命令。

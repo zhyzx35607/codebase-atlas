@@ -18,6 +18,7 @@ _KIND_LABELS = {
     "route": "路由",
     "type": "类型",
 }
+_LANGUAGE_LABELS = {"python": "Python", "rust": "Rust", "unknown": "未知"}
 
 
 def _index_for_search(data: dict[str, Any]) -> dict[str, Any]:
@@ -58,6 +59,22 @@ def _symbol_line(symbol: dict[str, Any]) -> int:
         return int(symbol.get("lineno") or symbol.get("line") or 1)
     except (TypeError, ValueError):
         return 1
+
+
+def _symbol_language(
+    symbol: dict[str, Any], modules_by_path: dict[str, dict[str, Any]]
+) -> str:
+    path = str(symbol.get("path") or "")
+    language = symbol.get("language") or modules_by_path.get(path, {}).get("language")
+    if language:
+        normalized = str(language).casefold()
+        return {"py": "python", "rs": "rust"}.get(normalized, normalized)
+    return {
+        ".py": "python",
+        ".pyi": "python",
+        ".pyw": "python",
+        ".rs": "rust",
+    }.get(Path(path).suffix.casefold(), "unknown")
 
 
 def _call_sites(
@@ -152,6 +169,9 @@ def analyze(
         for symbol in index["symbols"]
         if symbol.get("id") is not None
     }
+    modules_by_path = {
+        str(module.get("path") or ""): module for module in index["modules"]
+    }
     references = _references(data) if with_calls else []
     results = []
     for match in matches:
@@ -164,6 +184,7 @@ def analyze(
             "module": str(symbol.get("module") or ""),
             "path": match["path"],
             "line": match["line"],
+            "language": _symbol_language(symbol, modules_by_path),
             "source": match["source"],
             "calls": [],
         }
@@ -201,7 +222,14 @@ def render_text(report: dict[str, Any]) -> str:
         qualname = str(result.get("qualname") or result.get("name") or "")
         display_name = f"{module}.{qualname}" if module else qualname
         line = int(result.get("line") or 1)
-        lines.append(f"{kind_label}  {display_name}  {result.get('path', '')}:{line}")
+        language = _LANGUAGE_LABELS.get(
+            str(result.get("language") or "unknown"),
+            str(result.get("language") or "未知"),
+        )
+        lines.append(
+            f"{kind_label}  {display_name}  {result.get('path', '')}:{line}  "
+            f"[语言：{language}]"
+        )
         source = str(result.get("source") or "")
         if source:
             source_lines = source.splitlines()

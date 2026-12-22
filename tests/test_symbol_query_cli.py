@@ -115,6 +115,65 @@ def test_symbol_query_text_shows_definitions_and_resolved_call_locations(
     assert "仅已静态解析的直接调用" in output
 
 
+def test_symbol_query_reports_python_and_rust_languages(tmp_path: Path, capsys) -> None:
+    project = tmp_path / "polyglot"
+    project.mkdir()
+    rust_source = project / "src" / "lib.rs"
+    rust_source.parent.mkdir()
+    rust_source.write_text(
+        "pub fn calculate_total(items: &[u32]) -> u32 {\n    items.iter().sum()\n}\n",
+        encoding="utf-8",
+    )
+    (project / "pricing.py").write_text(
+        "def calculate_total(items: list[int]) -> int:\n    return sum(items)\n",
+        encoding="utf-8",
+    )
+    atlas = tmp_path / "atlas"
+    scan(project, atlas)
+
+    assert (
+        main(
+            [
+                "symbol-query",
+                "calculate_total",
+                "--atlas",
+                str(atlas),
+                "--kind",
+                "function",
+                "--exact",
+                "--format",
+                "json",
+            ]
+        )
+        == 0
+    )
+    report = json.loads(capsys.readouterr().out)["data"]
+    results = {result["path"]: result for result in report["results"]}
+    assert set(results) == {"pricing.py", "src/lib.rs"}
+    assert results["pricing.py"]["line"] == 1
+    assert results["pricing.py"]["language"] == "python"
+    assert results["src/lib.rs"]["line"] == 1
+    assert results["src/lib.rs"]["language"] == "rust"
+
+    assert (
+        main(
+            [
+                "symbol-query",
+                "calculate_total",
+                "--atlas",
+                str(atlas),
+                "--kind",
+                "function",
+                "--exact",
+            ]
+        )
+        == 0
+    )
+    text = capsys.readouterr().out
+    assert "pricing.py:1  [语言：Python]" in text
+    assert "src/lib.rs:1  [语言：Rust]" in text
+
+
 def test_symbol_query_exact_matches_identity_and_filters_path(
     tmp_path: Path, capsys
 ) -> None:

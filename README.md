@@ -476,7 +476,21 @@ uv run python scripts/smoke_symbol_search.py
 
 ## 搜索符号定义并查看调用位置
 
-`atlas symbol-query QUERY --atlas INDEX` 在已有索引中进行不区分大小写的模糊搜索，并显示符号限定名、项目相对路径、定义行号和源码片段。添加 `--exact` 可改为区分大小写地完整匹配符号名称、限定名、`module.qualname` 或符号 ID；添加 `--path` 可按项目相对路径片段或 glob 筛选，便于区分同名定义。添加 `--calls` 后，每项定义还会显示按符号 ID 关联的已静态解析的直接调用位置，包括调用者限定名、文件、行号和调用代码片段。该命令不会扫描项目，需先用 `scan` 建立索引。
+`atlas symbol-query QUERY --atlas INDEX` 在已有索引中进行不区分大小写的模糊搜索，并显示符号限定名、项目相对路径、定义行号、语言和源码片段。添加 `--exact` 可改为区分大小写地完整匹配符号名称、限定名、`module.qualname` 或符号 ID；添加 `--path` 可按项目相对路径片段或 glob 筛选，便于区分同名定义。添加 `--calls` 后，每项定义还会显示按符号 ID 关联的已静态解析的直接调用位置，包括调用者限定名、文件、行号和调用代码片段。该命令不会扫描项目，需先用 `scan` 建立索引。
+
+### 跨 Python 与 Rust 查找
+
+`examples/symbol_lookup/project/` 在 Python 与 Rust 文件中分别定义了 `calculate_total`。扫描该示例后，精确查询会同时列出两个定义；文本结果标注语言，JSON 每项结果提供 `path`、`line` 和 `language`：
+
+```sh
+uv run atlas scan examples/symbol_lookup/project --out .atlas
+uv run atlas symbol-query calculate_total --atlas .atlas --kind function --exact
+uv run atlas symbol-query calculate_total --atlas .atlas --kind function --exact --format json
+uv run atlas symbol-query missing_symbol --atlas .atlas --exact
+uv run python scripts/smoke_atlas_symbol_lookup.py
+```
+
+烟测会通过正式 CLI 建立临时索引，验证 Python 和 Rust 定义的路径、行号、语言，以及无匹配提示；临时索引会在结束后清理。
 
 在仓库根目录运行以下示例；示例项目中的 `sample_store.pricing` 和 `sample_store.reporting` 各有一个 `calculate_discount` 定义：
 

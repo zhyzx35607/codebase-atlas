@@ -529,6 +529,23 @@ uv run atlas symbol-usage load_library --atlas .atlas --output .atlas/load-libra
 
 运行 `python scripts/smoke_symbol_usage_report.py` 可在临时多文件项目中通过真实 CLI 验证函数和类的定义位置、跨文件导入与调用行号、Markdown 导出及无匹配提示；临时项目和索引会在脚本结束时清理。
 
+### 查询混合 Python 与 Rust 项目
+
+`scan` 可以把同一项目目录中的 Python 与 Rust 源码放入一个索引；之后用 `symbol-usage` 查询目标符号，会列出该符号在已索引文件中的静态可解析导入与调用位置。下面的内置示例包含两个独立的小项目：Python 的 `total_price` 与 Rust 的 `score_items` 各自在本语言文件中被导入和调用。这展示的是混合语言索引与逐符号查询，不表示 Python 和 Rust 之间存在跨语言调用关系。
+
+从仓库根目录运行以下命令，索引和 Markdown 报告均写入临时目录：
+
+```sh
+ATLAS_REFERENCE_DIR=${ATLAS_REFERENCE_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/atlas-references.XXXXXX")}
+uv run atlas scan examples/symbol_references/project --out "$ATLAS_REFERENCE_DIR/index"
+uv run atlas symbol-usage total_price --atlas "$ATLAS_REFERENCE_DIR/index" \
+  --output "$ATLAS_REFERENCE_DIR/total-price.md"
+uv run atlas symbol-usage score_items --atlas "$ATLAS_REFERENCE_DIR/index" \
+  --output "$ATLAS_REFERENCE_DIR/score-items.md"
+```
+
+`total-price.md` 会列出 `python_shop/pricing.py` 中的定义，以及 `python_shop/checkout.py` 中的导入和调用；`score-items.md` 会列出 `rust_shop/src/pricing.rs` 中的定义，以及 `rust_shop/src/main.rs` 中的导入和调用。静态解析不能确认的动态或间接关系不会作为已解析引用报告；不同语言中的同名符号仍是不同定义，查询存在歧义时请使用符号限定名或 ID。
+
 ## 生成符号上下文包
 
 `atlas symbol-context SYMBOL --atlas INDEX [--output PATH]` 以指定索引为准，将函数或类型的定义、项目相对路径、行号、直接引用位置及代码片段汇总为 Markdown。定义和普通调用片段取自索引快照；对于导入引用，命令只读访问索引收录的项目内源码文件，并仅在文件 SHA-256 与索引记录一致时提取原始导入语句，否则明确标注片段不可用。命令不会重新扫描项目或上传代码；写入报告时也不会覆盖已索引源码或索引文件。报告会单独标注索引中可识别但无法解析到确定目标的引用，并说明静态索引覆盖范围有限；未列出的代码位置不代表仓库中不存在引用。

@@ -145,6 +145,28 @@ atlas --version
 
 后续以 `uv run atlas` 开头的示例，在已激活上述虚拟环境时可直接写成 `atlas`，`uv run python` 同理可改为 `python`；无需再运行 `uv sync`。若选择继续用 uv，请保留上面设置的 `UV_PROJECT_ENVIRONMENT`、`UV_CACHE_DIR` 和 `UV_PYTHON_INSTALL_DIR`。更换终端后，请用安装时记录的实际路径重新激活环境，例如 `. "/path/to/atlas-demo/venv/bin/activate"`，再运行 `command -v atlas` 和 `atlas --version` 确认命令来自该环境。继续使用 uv 时，先恢复上面记录的环境变量，再在仓库根目录运行 `uv run atlas --version`。如果提示找不到 `atlas`，先确认已激活安装环境且其 `bin` 目录位于 `PATH`；入口未找到时无需重新扫描项目。
 
+### 构建依赖与网络不可用时恢复
+
+仓库使用内置的 `build_backend.py` 生成 wheel 和 sdist，构建阶段不需要下载 `hatchling` 等外部构建依赖。Python 3.11 及更新版本自带 `tomllib`，运行时不需要 `tomli`。Python 3.10 仍需要 `tomli>=2`。在完全离线的 Python 3.10 环境中，请提前准备匹配版本的 `tomli` wheel，或使用 Python 3.11 及更新版本。
+
+源码已经在本机且使用 Python 3.11 及更新版本时，可以使用以下命令关闭构建隔离和索引访问并直接安装。
+
+```sh
+python -m pip install --no-build-isolation --no-index --no-deps .
+```
+
+需要同时支持 Python 3.10 或希望把依赖集中准备时，可在联网机器上创建 wheelhouse，再将整个目录带到离线机器。可以执行以下命令。
+
+```sh
+WHEELHOUSE="${TMPDIR:-/tmp}/atlas-wheelhouse"
+mkdir -p "$WHEELHOUSE"
+python -m pip wheel --no-build-isolation --wheel-dir "$WHEELHOUSE" .
+python -m pip install --no-index --find-links "$WHEELHOUSE" \
+  "$WHEELHOUSE"/codebase_atlas-*.whl
+```
+
+在 Python 3.10 上确认 wheelhouse 中包含匹配版本的 `tomli`。如果使用 uv，`uv sync --frozen --dev` 仍可能需要下载 `uv.lock` 中的 `pytest`、`ruff`、Python 3.10 下的 `tomli` 或缺少的 Python 解释器。缓存不完整时，`uv sync --offline --dev` 只会禁止联网，不能补齐缺失缓存。联网机器应在相同的 `UV_CACHE_DIR` 和 `UV_PYTHON_INSTALL_DIR` 下先执行 `uv sync --frozen --dev`，再将缓存和需要的 Python 安装目录带到离线环境，恢复相同的 `UV_*` 环境变量后重试。网络恢复后可直接重新运行 `uv sync --frozen --dev`，无需删除源码或已有索引。
+
 ### 一键运行内置示例
 
 安装后在同一终端、仓库根目录运行以下命令，为自带的图书馆项目建立索引，查询定义和源码内容、导出 JSON 与 HTML，再启动本地阅读页。示例输出放在临时目录中，不会改动示例源码。
@@ -577,6 +599,23 @@ python examples/callers/smoke.py
 
 ```sh
 uv run atlas direct-callers examples/direct_callers/project --symbol direct_caller_demo.pricing.target
+```
+
+已激活 pip 或 uv 创建的虚拟环境时，也可以直接运行 `atlas`。
+
+```sh
+atlas direct-callers examples/direct_callers/project \
+  --symbol direct_caller_demo.pricing.target
+```
+
+需要复用已经生成的索引时，可以显式传入索引目录或其中的 `index.json`。
+
+```sh
+ATLAS_DEMO_DIR=${ATLAS_DEMO_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/atlas-demo.XXXXXX")}
+atlas scan examples/direct_callers/project --out "$ATLAS_DEMO_DIR/direct-callers-index"
+atlas direct-callers examples/direct_callers/project \
+  --atlas "$ATLAS_DEMO_DIR/direct-callers-index" \
+  --symbol direct_caller_demo.pricing.target
 ```
 
 上面的查询只列出 `imported_alias_caller`、`module_alias_caller` 和 `same_module_caller`，不会继续展开更上游的调用者。文本结果包含目标定义位置、固定的展开深度 `1`、调用者定义位置，以及调用语句所在行和代码片段：
@@ -1783,6 +1822,8 @@ uv run atlas change-impact-query --repo examples/callers/project \
 ## 开发
 
 在干净环境中准备 Python 3.10 或更新版本和 uv，然后在仓库根目录运行以下命令。虚拟环境、Python 下载与缓存均放在 `$TMPDIR` 下，不在仓库创建 `.venv`。同步会安装项目及 `pytest`、`ruff` 开发依赖；后续命令复验 CI 的测试、恢复冒烟、代码检查和构建步骤。恢复冒烟在临时目录创建 Python 源码，调用 `atlas scan` 建立索引，再通过 `atlas search` 核对函数定义的文件路径和行号。
+
+构建依赖与网络不可用时的处理见[构建依赖与网络不可用时恢复](#构建依赖与网络不可用时恢复)。
 
 ```sh
 export TMPDIR="${TMPDIR:-/tmp}"

@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPOSITORY = Path(__file__).parents[1]
 
 
@@ -104,3 +106,25 @@ def test_module_deps_reports_empty_dependencies_and_unknown_module_candidates(
     assert missing.returncode != 0
     assert "未找到模块：app.strat" in missing.stderr
     assert "app.start" in missing.stderr
+
+
+@pytest.mark.parametrize("output_format", ["text", "mermaid"])
+def test_module_deps_reports_source_parse_failures(
+    tmp_path: Path, output_format: str
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    _create_project(project)
+    (project / "app" / "broken.py").write_text("def broken(:\n", encoding="utf-8")
+    options = ("--format", "mermaid") if output_format == "mermaid" else ()
+
+    result = _run(project, "app.start", *options)
+
+    assert result.returncode == 0, result.stderr
+    assert "依赖图未完整分析" in result.stderr
+    assert "app/broken.py" in result.stderr
+    assert "SyntaxError" in result.stderr
+    if output_format == "mermaid":
+        assert result.stdout.startswith("flowchart LR\n")
+    else:
+        assert "模块：app.start（app/start.py）" in result.stdout

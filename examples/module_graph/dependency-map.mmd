@@ -1,0 +1,16 @@
+flowchart LR
+  subgraph c0["sample_app"]
+    n0["sample_app · 直接依赖 0 · 被依赖 0 · 无已解析的项目内直接依赖"]
+    n1["sample_app.app · 直接依赖 2 · 被依赖 0"]
+    n2["sample_app.catalog · 直接依赖 1 · 被依赖 2"]
+    n3["sample_app.checkout · 直接依赖 2 · 被依赖 1"]
+    n4["sample_app.inventory · 直接依赖 0 · 被依赖 1 · 无已解析的项目内直接依赖"]
+    n5["sample_app.parse_failure · 直接依赖 0 · 被依赖 0 · 无已解析的项目内直接依赖"]
+    n6["sample_app.pricing · 直接依赖 0 · 被依赖 1 · 无已解析的项目内直接依赖"]
+    n7["sample_app.standalone · 直接依赖 0 · 被依赖 0 · 无已解析的项目内直接依赖"]
+  end
+  n1 --> n2
+  n1 --> n3
+  n2 --> n4
+  n3 --> n2
+  n3 --> n6

@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 from collections import Counter
+from pathlib import Path
 from typing import Any
 
+from atlas.module_graph import analyze as analyze_module_graph
 from codebase_atlas.architecture.render import render_mermaid as _render_mermaid
+
+
+def analyze(root: str | Path) -> dict[str, Any]:
+    """Build a dependency graph and retain source parse failures for reporting."""
+    return analyze_module_graph(root)
 
 
 def render_mermaid(graph: dict[str, Any]) -> str:

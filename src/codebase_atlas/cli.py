@@ -2908,6 +2908,11 @@ def main(argv: list[str] | None = None) -> int:
 
             root = args.project.expanduser().resolve()
             graph = analyze_module_graph(root)
+            for diagnostic in graph["parse_errors"]:
+                print(
+                    f"依赖图未完整分析：{diagnostic['path']}：{diagnostic['error']}",
+                    file=sys.stderr,
+                )
             result = direct_dependencies(graph, args.module)
             if args.format == "mermaid":
                 contents = render_mermaid(result)
@@ -3099,14 +3104,19 @@ def main(argv: list[str] | None = None) -> int:
                     "--html 仅适用于 HTML 输出，请将 Mermaid 输出路径传给 --out"
                 )
 
-            from atlas.dependency_map import analyze as analyze_dependency_map
             from atlas.dependency_map import render_html as render_dependency_map_html
             from atlas.dependency_map import (
                 render_mermaid as render_dependency_map_mermaid,
             )
+            from codebase_atlas.dependency_map import analyze as analyze_dependency_map
 
             root = args.project.expanduser().resolve()
             graph = analyze_dependency_map(root)
+            for diagnostic in graph["parse_errors"]:
+                print(
+                    f"依赖图未完整分析：{diagnostic['path']}：{diagnostic['error']}",
+                    file=sys.stderr,
+                )
             if args.format == "mermaid":
                 contents = render_dependency_map_mermaid(graph)
                 if args.out is None:
